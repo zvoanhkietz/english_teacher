@@ -1,0 +1,334 @@
+/** The grade of one lesson: overall, speaking, listening, what went well, what to practise. */
+import type { LessonDetail, Metrics } from "../api/schemas";
+import { el } from "../ui/dom";
+import { type LineIcon, lineIcon } from "../ui/icons";
+import { skillTriangle } from "../ui/radar";
+
+export type ReportState = "grading" | "skipped" | "failed" | "evaluated";
+
+export interface ScoreBar {
+  readonly key: string;
+  readonly label: string;
+  readonly value: number;
+}
+
+export interface ReportView {
+  readonly state: ReportState;
+  readonly overall: number | null;
+  readonly speaking: number | null;
+  readonly listening: number | null;
+  readonly speakingParts: readonly ScoreBar[];
+  readonly listeningParts: readonly ScoreBar[];
+  readonly summary: string;
+  readonly strengths: readonly string[];
+  readonly focus: readonly string[];
+  readonly newWords: readonly { readonly en: string; readonly vi: string }[];
+  readonly measured: readonly string[];
+  readonly note: string | null;
+  readonly canRegrade: boolean;
+  readonly level: string | null;
+  /** Claude's vocabulary ("range") part, for the triangle. */
+  readonly vocabulary: number | null;
+  /** A scored challenge: its score and each round. */
+  readonly challenge: {
+    readonly score: number;
+    readonly passed: boolean;
+    readonly rounds: readonly {
+      readonly title: string;
+      readonly detail: string;
+      readonly points: string;
+    }[];
+  } | null;
+}
+
+function roundRow(r: {
+  kind: string;
+  item: string;
+  points: number;
+  max_points: number;
+  meaning_vi: string;
+  hints: number;
+  solved: boolean;
+  percent: number | null;
+  said: string;
+}): { title: string; detail: string; points: string } {
+  if (r.kind === "shadow")
+    return { title: r.item, detail: "Nói theo", points: `${r.percent ?? 0}%` };
+  if (r.kind === "vocab") {
+    const how = !r.solved ? "chưa đoán ra" : r.hints === 0 ? "đúng ngay" : `${r.hints} gợi ý`;
+    return {
+      title: r.item,
+      detail: [r.meaning_vi, how].filter(Boolean).join(" · "),
+      points: `${r.points}/${r.max_points}`,
+    };
+  }
+  if (r.kind === "story") {
+    return {
+      title: r.said || r.item,
+      detail: r.solved ? "Đoạn kể" : "Lạc khỏi câu chuyện",
+      points: `${r.points}/${r.max_points}`,
+    };
+  }
+  if (r.kind === "clarify") {
+    return {
+      title: r.item,
+      detail: r.said ? `Bạn hỏi: ${r.said}` : "Chưa hỏi lại",
+      points: `${r.points}/${r.max_points}`,
+    };
+  }
+  return {
+    title: r.item,
+    detail: r.solved ? "Đúng" : "Chưa đúng",
+    points: `${r.points}/${r.max_points}`,
+  };
+}
+
+const LABELS: Readonly<Record<string, string>> = {
+  fluency: "Trôi chảy",
+  clarity: "Rõ ràng",
+  accuracy: "Chính xác",
+  range: "Vốn từ",
+  interaction: "Tương tác",
+  coherence: "Mạch lạc",
+  comprehension: "Hiểu ý",
+  reaction: "Phản xạ",
+  independence: "Tự lực",
+};
+const SPEAKING = ["fluency", "clarity", "accuracy", "range", "interaction", "coherence"];
+const LISTENING = ["comprehension", "reaction", "independence"];
+
+const NOTES: Readonly<Record<ReportState, string | null>> = {
+  grading: "Emma đang chấm buổi học này, thường mất 10–30 giây…",
+  skipped: "Buổi học quá ngắn nên không chấm điểm. Nói ít nhất 3 lượt và hơn 1,5 phút nhé.",
+  failed: "Chưa chấm được bằng AI. Điểm dưới đây chỉ tính từ số đo trên máy.",
+  evaluated: null,
+};
+
+function stateOf(status: string): ReportState {
+  if (status === "skipped" || status === "failed" || status === "evaluated") return status;
+  return "grading";
+}
+
+function bars(parts: Readonly<Record<string, number>>, keys: readonly string[]): ScoreBar[] {
+  return keys
+    .filter((key) => parts[key] !== undefined)
+    .map((key) => ({ key, label: LABELS[key] ?? key, value: parts[key] ?? 0 }));
+}
+
+/** Plain-language numbers measured on this Mac. */
+export function measuredFacts(m: Metrics | null): string[] {
+  if (m === null) return [];
+  const facts = [`${m.learner_turns} lượt nói`, `${m.words} từ`];
+  if (m.wpm !== null) facts.push(`${Math.round(m.wpm)} từ/phút`);
+  if (m.clarity !== null) facts.push(`nghe rõ ${Math.round(m.clarity * 100)}%`);
+  if (m.median_latency_ms !== null) {
+    facts.push(`phản xạ ${(m.median_latency_ms / 1000).toFixed(1).replace(".", ",")} giây`);
+  }
+  if (m.talk_share !== null) facts.push(`bạn nói ${Math.round(m.talk_share * 100)}% thời gian`);
+  if (m.hints > 0) facts.push(`${m.hints} lần gợi ý`);
+  if (m.vi_turns > 0) facts.push(`${m.vi_turns} lượt tiếng Việt`);
+  return facts;
+}
+
+export function reportView(detail: LessonDetail): ReportView {
+  const state = stateOf(detail.lesson.status);
+  const scores = detail.report?.scores ?? null;
+  const ai = detail.report?.ai ?? null;
+  const parts = scores?.parts ?? {};
+  return {
+    state,
+    overall: scores?.overall ?? null,
+    speaking: scores?.speaking ?? null,
+    listening: scores?.listening ?? null,
+    speakingParts: bars(parts, SPEAKING),
+    listeningParts: bars(parts, LISTENING),
+    summary: ai?.summary_vi ?? "",
+    strengths: ai?.strengths_vi ?? [],
+    focus: ai?.focus_vi ?? [],
+    newWords: ai?.new_words ?? [],
+    measured: measuredFacts(detail.metrics),
+    note: NOTES[state],
+    canRegrade: state === "failed" || state === "grading",
+    level: ai?.cefr || null,
+    vocabulary: parts.range ?? null,
+    challenge: detail.report?.challenge
+      ? {
+          score: detail.report.challenge.score,
+          passed: detail.report.challenge.passed,
+          rounds: detail.report.challenge.items.map(roundRow),
+        }
+      : null,
+  };
+}
+
+/** A labelled 0..100 bar that screen readers announce as a progress bar. */
+export function meter(label: string, value: number, big = false): HTMLElement {
+  const clamped = Math.max(0, Math.min(100, Math.round(value)));
+  const fill = el("span", { class: "meter-fill" });
+  fill.style.width = `${clamped}%`;
+  return el("div", { class: big ? "meter big" : "meter" }, [
+    el("span", { class: "meter-label", text: label }),
+    el(
+      "span",
+      {
+        class: "meter-track",
+        role: "progressbar",
+        "aria-label": label,
+        "aria-valuemin": "0",
+        "aria-valuemax": "100",
+        "aria-valuenow": String(clamped),
+      },
+      [fill],
+    ),
+    el("span", { class: "meter-value", text: String(clamped) }),
+  ]);
+}
+
+function list(
+  title: string,
+  items: readonly string[],
+  kind: string,
+  icon: LineIcon,
+): HTMLElement | null {
+  if (items.length === 0) return null;
+  return el("div", { class: `report-list ${kind}` }, [
+    el("h3", {}, [el("span", { class: `icon-badge ${kind}` }, [lineIcon(icon, 16)]), title]),
+    el(
+      "ul",
+      {},
+      items.map((item) => el("li", { text: item })),
+    ),
+  ]);
+}
+
+function scoreGroup(title: string, value: number | null, parts: readonly ScoreBar[]): HTMLElement {
+  const details = el("details", { class: "score-group" }, [
+    el("summary", {}, [meter(title, value ?? 0, true)]),
+    el(
+      "div",
+      { class: "score-parts" },
+      parts.map((p) => meter(p.label, p.value)),
+    ),
+  ]);
+  return details;
+}
+
+function challengeBox(c: NonNullable<ReportView["challenge"]>): HTMLElement {
+  return el("section", { class: "challenge-box", "data-testid": "challenge" }, [
+    el("div", { class: "challenge-top" }, [
+      el("span", { class: `icon-badge ${c.passed ? "teal" : "coral"}` }, [
+        lineIcon(c.passed ? "trophy" : "target", 18),
+      ]),
+      el("strong", { text: String(c.score) }),
+      el("span", { text: c.passed ? "Đạt thử thách" : "Chưa đạt (cần 4 vòng và 60 điểm)" }),
+    ]),
+    el(
+      "ul",
+      { class: "round-list" },
+      c.rounds.map((r) =>
+        el("li", {}, [
+          el("strong", { text: r.title }),
+          el("span", { class: "muted", text: r.detail }),
+          el("span", { class: "pts", text: r.points }),
+        ]),
+      ),
+    ),
+  ]);
+}
+
+function highlight(title: string, text: string, tone: string, icon: LineIcon): HTMLElement | null {
+  if (!text) return null;
+  return el("div", { class: `highlight ${tone}` }, [
+    el("span", { class: `icon-badge ${tone}` }, [lineIcon(icon, 18)]),
+    el("div", {}, [el("strong", { text: title }), el("p", { text })]),
+  ]);
+}
+
+export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement {
+  const children: Node[] = [];
+  if (vm.overall !== null) {
+    const ring = el("div", { class: "score-ring big", "aria-label": `Tổng điểm ${vm.overall}` }, [
+      el("span", { class: "overall-value", text: String(vm.overall) }),
+      el("span", { class: "overall-label", text: "điểm" }),
+    ]);
+    ring.style.setProperty("--p", String(vm.overall));
+    children.push(
+      el("div", { class: "report-head" }, [
+        ring,
+        skillTriangle(
+          { speaking: vm.speaking ?? 0, listening: vm.listening ?? 0, vocabulary: vm.vocabulary },
+          "Điểm buổi học",
+        ),
+      ]),
+    );
+  }
+  if (vm.state === "grading") {
+    children.push(el("div", { class: "skeleton", "aria-hidden": "true" }));
+  }
+  if (vm.note) children.push(el("p", { class: "muted report-note", text: vm.note }));
+  if (vm.canRegrade) {
+    const again = el("button", { class: "ghost", type: "button", "data-testid": "regrade" }, [
+      lineIcon("refresh", 16),
+      el("span", { text: vm.state === "failed" ? "Chấm lại" : "Chấm ngay" }),
+    ]);
+    again.addEventListener("click", () => {
+      again.disabled = true;
+      onRegrade();
+    });
+    children.push(again);
+  }
+  if (vm.challenge) children.push(challengeBox(vm.challenge));
+  // at a glance: one line each; everything else waits behind "Xem nhận xét chi tiết"
+  const glance = [
+    highlight("Điểm mạnh", vm.strengths[0] ?? "", "teal", "sparkles"),
+    highlight("Cần luyện", vm.focus[0] ?? "", "coral", "target"),
+    highlight(
+      "Từ mới",
+      vm.newWords.length > 0
+        ? `${vm.newWords.length} từ: ${vm.newWords.map((w) => w.en).join(", ")}`
+        : "",
+      "violet",
+      "book",
+    ),
+  ].filter((x): x is HTMLElement => x !== null);
+  if (glance.length > 0) children.push(el("div", { class: "highlights" }, glance));
+  const more: Node[] = [];
+  if (vm.overall !== null) {
+    more.push(
+      el("div", { class: "score-groups" }, [
+        scoreGroup("Nói", vm.speaking, vm.speakingParts),
+        scoreGroup("Nghe", vm.listening, vm.listeningParts),
+      ]),
+    );
+  }
+  if (vm.summary) more.push(el("p", { class: "report-summary", text: vm.summary }));
+  const lists = [
+    list("Điểm mạnh", vm.strengths, "teal", "sparkles"),
+    list("Cần luyện", vm.focus, "coral", "target"),
+    list(
+      "Từ mới",
+      vm.newWords.map((w) => (w.vi ? `${w.en} — ${w.vi}` : w.en)),
+      "violet",
+      "book",
+    ),
+  ].filter((x): x is HTMLElement => x !== null);
+  if (lists.length > 0) more.push(el("div", { class: "report-lists" }, lists));
+  if (vm.measured.length > 0) {
+    more.push(el("p", { class: "muted report-measured", text: vm.measured.join(" · ") }));
+  }
+  if (more.length > 0) {
+    children.push(
+      el("details", { class: "report-more" }, [
+        el("summary", {}, [lineIcon("chevron", 16), el("span", { text: "Xem nhận xét chi tiết" })]),
+        ...more,
+      ]),
+    );
+  }
+  return el("section", { class: "sheet report", "data-testid": "report" }, [
+    el("header", { class: "card-head" }, [
+      el("span", { class: "icon-badge sun" }, [lineIcon("trophy", 18)]),
+      el("h2", { class: "section-title", text: "Kết quả buổi học" }),
+    ]),
+    ...children,
+  ]);
+}

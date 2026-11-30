@@ -1,0 +1,112 @@
+"""What the lesson engine tells the learner store while a lesson runs.
+
+The orchestrator only knows this interface (like it knows `Journal`). Recording must never slow
+down or break a lesson: calls return at once and failures are logged, not raised.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from tutor.learner.challenges import Round
+
+Notify = Callable[[str], None]  # called with a lesson id once its report is ready
+RoundNotify = Callable[["Round"], None]  # a challenge round was just scored
+
+
+@dataclass(frozen=True, slots=True)
+class LessonStartInfo:
+    lesson_id: str | None = None
+    profile_text: str | None = None  # goes into the first <ctx> as learner_profile
+    mission_text: str | None = None
+    mission_type: str | None = None
+    keep_audio: bool = True  # lessons without a profile keep the old behaviour
+
+
+@dataclass(frozen=True, slots=True)
+class LearnerTurnStats:
+    lang: str = "en"
+    seconds: float = 0.0
+    mean_p: float | None = None
+    latency_ms: int | None = None
+
+
+class LessonRecorder(Protocol):
+    def on_graded(self, notify: Notify) -> None: ...
+
+    def on_round(self, notify: RoundNotify) -> None: ...
+
+    def round(self, attrs: dict[str, str]) -> None:
+        """Emma's <round …/> tag: one challenge round finished."""
+        ...
+
+    async def begin(self, profile_id: str, mission_id: str | None) -> LessonStartInfo: ...
+
+    def learner_turn(self, text: str, stats: LearnerTurnStats) -> None: ...
+
+    def retract_learner_turn(self) -> None:
+        """The learner kept talking: the turn just recorded comes again, whole, in the next one."""
+        ...
+
+    def teacher_turn(
+        self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
+    ) -> None:
+        """`text`: her English; `text_vi`: what she added in Vietnamese (kept as its own turn)."""
+        ...
+
+    def mistake(self, kind: str, said: str, better: str, why_vi: str) -> None: ...
+
+    def note(self, text: str) -> None:
+        """A lasting fact about the learner that the teacher wants to remember."""
+        ...
+
+    def event(self, kind: str) -> None: ...
+
+    def level(self, cefr: str, confidence: float) -> None: ...
+
+    async def finish(self) -> str | None:
+        """Close the lesson; returns its id, or None when nothing was being recorded."""
+        ...
+
+
+class NullRecorder:
+    def on_graded(self, notify: Notify) -> None:
+        return None
+
+    def on_round(self, notify: RoundNotify) -> None:
+        return None
+
+    def round(self, attrs: dict[str, str]) -> None:
+        return None
+
+    async def begin(self, profile_id: str, mission_id: str | None) -> LessonStartInfo:
+        return LessonStartInfo()
+
+    def learner_turn(self, text: str, stats: LearnerTurnStats) -> None:
+        return None
+
+    def retract_learner_turn(self) -> None:
+        return None
+
+    def teacher_turn(
+        self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
+    ) -> None:
+        return None
+
+    def mistake(self, kind: str, said: str, better: str, why_vi: str) -> None:
+        return None
+
+    def note(self, text: str) -> None:
+        return None
+
+    def event(self, kind: str) -> None:
+        return None
+
+    def level(self, cefr: str, confidence: float) -> None:
+        return None
+
+    async def finish(self) -> str | None:
+        return None

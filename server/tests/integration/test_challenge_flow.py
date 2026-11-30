@@ -1,0 +1,155 @@
+"""Scored challenges through the recorder, grading, XP and the roadmap."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from tutor.fakes import FakeEvaluator
+from tutor.learner.missions import Mission
+from tutor.learner.recorder import LearnerTurnStats
+from tutor.learner.service import LearnerService
+from tutor.learner.sqlite_game import SqliteGameRepository
+from tutor.learner.sqlite_repository import SqliteLessonRepository, SqliteProfileRepository
+from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+from tutor.store.db import Database
+
+
+@pytest.fixture
+async def env():
+    db = Database(None)
+    await db.migrate()
+    clock = [datetime(2026, 12, 1, 3, 0, tzinfo=UTC)]
+    service = LearnerService(
+        SqliteProfileRepository(db),
+        SqliteLessonRepository(db),
+        lambda: clock[0],
+        evaluator=FakeEvaluator(),
+        roadmap_repo=SqliteRoadmapRepository(db),
+        game_repo=SqliteGameRepository(db),
+    )
+    kiet = await service.create_profile("Kiet", "adult")
+    yield service, clock, kiet
+    await service.aclose()
+    db.close()
+
+
+async def mission(service, kiet, kind):
+    m = Mission(
+        f"m-{kind}", kiet.id, kind, "Game", "Trò chơi", clock_iso(), skill_id="a1.speak.likes"
+    )
+    return await service.roadmap._repo.add_mission(m)
+
+
+def clock_iso():
+    return "2026-12-01T03:00:00+00:00"
+
+
+async def settle(service):
+    while service._tasks:
+        await asyncio.gather(*list(service._tasks), return_exceptions=True)
+
+
+async def test_a_short_vocabulary_game_is_scored_rewarded_and_hints_cost_no_xp(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "vocab_guess")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    info = await rec.begin(kiet.id, m.id)
+    assert "word game" in info.mission_text
+    for word, hints, solved in (("umbrella", 0, "yes"), ("kitchen", 2, "yes"), ("ladder", 5, "no")):
+        rec.teacher_turn(f"Define {word}", interrupted=False)
+        rec.learner_turn("my guess", LearnerTurnStats("en", 2.0, 0.9, 900))
+        rec.event("hint")
+        rec.round({"kind": "vocab", "item": word, "hints": str(hints), "solved": solved})
+    clock[0] += timedelta(minutes=1)  # short, but three rounds were played
+    lesson_id = await rec.finish()
+    await settle(service)
+    assert [(r.item, r.points) for r in shown] == [("umbrella", 10), ("kitchen", 6), ("ladder", 1)]
+    detail = await service.lesson_detail(lesson_id)
+    challenge = detail.lesson.report["challenge"]
+    assert challenge["score"] == 57 and challenge["rounds"] == 3 and not challenge["passed"]
+    assert detail.lesson.status == "evaluated" and detail.mission.status == "failed"
+    reasons = {r.reason: r.delta_applied for r in detail.xp}
+    assert "hints" not in reasons and reasons["lesson_done"] == 20 and "challenge" in reasons
+    assert "abandoned" not in reasons and "mission_failed" in reasons
+
+
+async def test_shadowing_is_scored_when_emma_answers_and_a_merged_turn_counts_once(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    rec.teacher_turn("Good! Now say: I watched a movie.", interrupted=False)
+    rec.learner_turn("I watched", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.retract_learner_turn()  # they kept talking
+    rec.learner_turn("I watched a movie", LearnerTurnStats("en", 2.0, 0.9, 900))
+    assert shown == []  # not scored until Emma answers
+    rec.teacher_turn("Great! Say: She likes green tea.", interrupted=False)
+    rec.learner_turn("She like tea", LearnerTurnStats("en", 2.0, 0.9, 900))
+    await rec.finish()  # the last repeat is scored at the end
+    await settle(service)
+    assert [(r.item, r.percent) for r in shown] == [
+        ("I watched a movie.", 100),
+        ("She likes green tea.", 50),
+    ]
+
+
+async def test_quick_fire_uses_how_fast_they_answered(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "quick_fire")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    for latency, correct in ((1500, "yes"), (5000, "yes"), (800, "no")):
+        rec.teacher_turn("Quick question?", interrupted=False)
+        rec.learner_turn("answer", LearnerTurnStats("en", 1.0, 0.9, latency))
+        rec.round({"kind": "quick", "item": "q", "correct": correct})
+    rec.round({"kind": "mystery", "item": "x"})
+    await rec.finish()
+    await settle(service)
+    assert [r.points for r in shown] == [10, 7, 0]
+
+
+async def test_practising_a_skill_with_a_chosen_challenge(env):
+    service, _, kiet = env
+    game = await service.roadmap.practice(kiet, "a1.speak.likes", "vocab_guess")
+    assert game.type == "vocab_guess"
+    from tutor.errors import ValidationFailed
+
+    with pytest.raises(ValidationFailed):
+        await service.roadmap.practice(kiet, "a1.speak.likes", "quick_fire")
+
+
+async def test_story_parts_are_scored_on_what_the_learner_said(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "story_build")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    parts = (
+        ("Then the dog ran into the kitchen and found a huge cake on the table.", "yes"),
+        ("He ate it.", "yes"),
+        ("I like pizza very much and my favourite colour is blue.", "no"),
+    )
+    for said, on_topic in parts:
+        rec.teacher_turn("What happens next?", interrupted=False)
+        rec.learner_turn(said, LearnerTurnStats("en", 3.0, 0.9, 900))
+        rec.round({"kind": "story", "item": "part", "on_topic": on_topic})
+    rec.teacher_turn("Something vague.", interrupted=False)
+    rec.learner_turn("Where exactly?", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.round({"kind": "clarify", "item": "Meet me there.", "asked": "yes"})
+    await rec.finish()
+    await settle(service)
+    assert [(r.kind, r.points) for r in shown] == [
+        ("story", 10),  # 15 words
+        ("story", 2),
+        ("story", 4),
+        ("clarify", 10),
+    ]
+    assert shown[0].said.startswith("Then the dog") and shown[3].said == "Where exactly?"

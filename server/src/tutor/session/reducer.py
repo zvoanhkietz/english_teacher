@@ -1,0 +1,563 @@
+"""Pure turn-taking state machine: reduce(state, event) -> (new_state, effects)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+from tutor.llm.message_builder import TurnContext
+from tutor.llm.vision_policy import VisionInputs, should_attach
+from tutor.protocol import BargeConfirm, StateMsg, TurnEnd, TurnPending, VisionRequest
+from tutor.session import effects as fx
+from tutor.session import events as ev
+from tutor.session.state import Phase, SessionState, Utterance
+
+Result = tuple[SessionState, tuple[fx.Effect, ...]]
+
+
+def reduce(state: SessionState, event: ev.Event) -> Result:
+    handler = _HANDLERS.get(type(event))
+    if handler is None:
+        return state, ()
+    if not state.lesson_active and not isinstance(event, _ALWAYS_HANDLED):
+        return state, ()
+    return handler(state, event)
+
+
+# ---------- helpers ----------
+def _phase(state: SessionState, phase: Phase) -> Result:
+    if state.phase == phase:
+        return state, ()
+    return replace(state, phase=phase), (fx.SendClient(StateMsg(state=phase)),)
+
+
+def _ctx(state: SessionState, now: float, utterances: tuple[Utterance, ...] = ()) -> TurnContext:
+    results = [u.stt for u in utterances if u.stt is not None and not u.stt.is_empty]
+    lang = results[-1].language if results else None
+    lang_prob = results[-1].language_prob if results else None
+    unclear = tuple(
+        (w.w, w.p) for r in results for w in r.words if w.p < state.rules.unclear_probability
+    )[:5]
+    return TurnContext(
+        turn=state.turn_id + 1,
+        elapsed_s=now - state.started_at,
+        learner_lang=lang,
+        learner_lang_prob=lang_prob,
+        unclear_words=unclear,
+        interrupted_after=state.interrupted_after,
+        resumed=state.resumed,
+        profile=state.profile if state.turn_id == 0 else None,
+        your_look=state.look if state.turn_id == 0 else None,
+        mission=state.mission if state.turn_id == 0 else None,
+        camera=_camera_line(state),
+    )
+
+
+def _camera_line(state: SessionState) -> str | None:
+    if state.face_present is None:
+        return None
+    if not state.face_present:
+        return "no face visible (learner away from the camera)"
+    return "face present, " + (
+        "looking at screen" if state.looking_at_screen else "looking away from screen"
+    )
+
+
+def _attach_image(
+    state: SessionState, turn_id: int, learner_text: str | None, event: str | None
+) -> bool:
+    since = None if state.last_frame_turn is None else turn_id - state.last_frame_turn
+    return should_attach(
+        state.vision,
+        VisionInputs(
+            has_frame=state.has_frame,
+            frames_sent=state.frames_sent,
+            turns_since_frame=since,
+            is_lesson_start=event == "lesson_start",
+            look_requested=state.look_requested,
+            scene_changed=state.frame_scene_changed,
+            learner_text=learner_text,
+        ),
+    )
+
+
+def _start_teacher_turn(
+    state: SessionState,
+    now: float,
+    *,
+    learner_text: str | None = None,
+    event: str | None = None,
+    event_seconds: float | None = None,
+    started_from: float | None = None,
+) -> Result:
+    turn_id = state.turn_id + 1
+    attach = _attach_image(state, turn_id, learner_text, event)
+    ctx = replace(_ctx(state, now, state.utterances), image_attached=attach)
+    seconds, mean_p, speech_started = _speech_stats(state.utterances if learner_text else ())
+    effect = fx.RunTeacherTurn(
+        turn_id=turn_id,
+        ctx=ctx,
+        learner_text=learner_text,
+        event=event,
+        event_seconds=event_seconds,
+        started_from=started_from,
+        attach_image=attach,
+        learner_seconds=seconds,
+        learner_mean_p=mean_p,
+        learner_started_at=speech_started,
+    )
+    state = replace(
+        state,
+        turn_id=turn_id,
+        teacher_busy=True,
+        teacher_had_audio=False,
+        interrupted_after=None,
+        resumed=False,
+        answering=(),  # set again by _try_commit for a learner turn; events answer nothing
+    )
+    if attach:
+        state = replace(
+            state,
+            frames_sent=state.frames_sent + 1,
+            last_frame_turn=turn_id,
+            look_requested=False,
+            frame_scene_changed=False,
+        )
+    state, phase_fx = _phase(state, "thinking")
+    return state, (
+        fx.CancelTimer(fx.SILENCE_TIMER),
+        fx.CancelTimer(fx.FORCE_COMMIT_TIMER),
+        effect,
+        *phase_fx,
+    )
+
+
+def _speech_stats(utts: tuple[Utterance, ...]) -> tuple[float, float | None, float | None]:
+    """Seconds spoken, mean word confidence and when the learner started (for the record)."""
+    if not utts:
+        return 0.0, None, None
+    probs = [w.p for u in utts if u.stt is not None for w in u.stt.words]
+    mean_p = round(sum(probs) / len(probs), 3) if probs else None
+    seconds = round(sum(u.duration_s for u in utts), 2)
+    return seconds, mean_p, utts[0].received_at - utts[0].duration_s
+
+
+def _turn_text(utts: tuple[Utterance, ...]) -> str:
+    return " ".join(u.stt.text for u in utts if u.stt and not u.stt.is_empty).strip()
+
+
+# Words a finished sentence almost never ends on (English and Vietnamese): a pause after them is
+# the learner searching for the next word ("I love code and I love ... creativity").
+DANGLING_WORDS = frozenset(
+    (
+        "and",
+        "or",
+        "but",
+        "so",
+        "because",
+        "the",
+        "a",
+        "an",
+        "to",
+        "of",
+        "in",
+        "on",
+        "at",
+        "for",
+        "with",
+        "my",
+        "your",
+        "his",
+        "her",
+        "their",
+        "our",
+        "i",
+        "we",
+        "you",
+        "they",
+        "he",
+        "she",
+        "it",
+        "is",
+        "are",
+        "was",
+        "were",
+        "am",
+        "be",
+        "have",
+        "has",
+        "had",
+        "do",
+        "does",
+        "did",
+        "can",
+        "will",
+        "would",
+        "than",
+        "that",
+        "which",
+        "who",
+        "when",
+        "if",
+        "very",
+        "really",
+        "more",
+        "love",
+        "like",
+        "want",
+        "và",
+        "nhưng",
+        "vì",
+        "của",
+        "là",
+        "thì",
+        "mà",
+        "để",
+        "với",
+        "cho",
+        "những",
+        "các",
+        "một",
+    )
+)
+
+
+def ends_unfinished(text: str) -> bool:
+    """'I love code and I love' -> True; 'bring the value to the...' -> True (trailing off);
+    'I love code.' -> False (a full stop means finished)."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if stripped.endswith(("...", "…")):
+        return True
+    if stripped[-1] in ".?!":
+        return False
+    last = stripped.split()[-1].strip(",;:-—'\"").lower()
+    return last in DANGLING_WORDS
+
+
+def _is_short(state: SessionState, text: str) -> bool:
+    return 0 < len(text.split()) < state.rules.short_turn_words
+
+
+def _try_commit(state: SessionState) -> Result:
+    utts = state.utterances
+    if not utts or any(u.stt is None for u in utts):
+        return state, ()
+    if not state.forced and (state.score is None or state.score < state.rules.complete_threshold):
+        return state, ()
+    text = _turn_text(utts)
+    if not state.forced and ends_unfinished(text):
+        return state, (fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.unfinished_wait_s),)
+    if not state.forced and _is_short(state, text):
+        # "And", "So I": probably a pause mid-thought. Commit only if nothing follows soon.
+        return state, (fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.short_turn_wait_s),)
+    ids = tuple(u.utterance_id for u in utts)
+    last_at = utts[-1].received_at
+    if not text:
+        cleared = replace(state, utterances=(), score=None, forced=False)
+        return cleared, (fx.DropAudio(ids), fx.CancelTimer(fx.FORCE_COMMIT_TIMER))
+    committed = replace(state, learner_turns=state.learner_turns + 1, silence_nudges=0)
+    committed, effects = _start_teacher_turn(
+        committed, last_at, learner_text=text, started_from=last_at
+    )
+    return (
+        replace(committed, utterances=(), score=None, forced=False, answering=utts),
+        (fx.DropAudio(ids), *effects),
+    )
+
+
+def _back_to_listening(state: SessionState) -> Result:
+    state = replace(state, teacher_busy=False)
+    if state.ending:
+        state = replace(state, lesson_active=False, ending=False)
+        state, phase_fx = _phase(state, "idle")
+        return state, (fx.CloseLlm(), fx.CancelTimer(fx.SILENCE_TIMER), *phase_fx)
+    state, phase_fx = _phase(state, "listening")
+    return state, (*phase_fx, fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s))
+
+
+# ---------- handlers ----------
+def _lesson_started(state: SessionState, e: ev.LessonStarted) -> Result:
+    if state.lesson_active:
+        return state, ()
+    fresh = SessionState(
+        rules=state.rules,
+        lesson_active=True,
+        started_at=e.now,
+        profile=e.profile if e.profile is not None else state.profile,
+        mission=e.mission,
+        look=e.look,
+        vision=state.vision,
+        has_frame=state.has_frame,
+        frame_scene_changed=state.frame_scene_changed,
+        face_present=state.face_present,
+        looking_at_screen=state.looking_at_screen,
+    )
+    fresh, effects = _start_teacher_turn(fresh, e.now, event="lesson_start")
+    return fresh, (fx.StartLlm(), *effects)
+
+
+def _lesson_end(state: SessionState, e: ev.LessonEndRequested) -> Result:
+    if state.ending:
+        return state, ()
+    cancel: tuple[fx.Effect, ...] = (
+        (fx.CancelTeacherTurn(state.turn_id),) if state.teacher_busy else ()
+    )
+    ids = tuple(u.utterance_id for u in state.utterances)
+    state = replace(state, ending=True, utterances=(), score=None, forced=False)
+    state, effects = _start_teacher_turn(state, e.now, event="lesson_end")
+    return state, (*cancel, fx.DropAudio(ids), *effects)
+
+
+def _utterance(state: SessionState, e: ev.UtteranceReceived) -> Result:
+    if state.ending:
+        return state, (fx.DropAudio((e.utterance_id,)),)
+    if e.duration_s < state.rules.min_utterance_s:
+        return state, (fx.DropAudio((e.utterance_id,)),)
+    effects: list[fx.Effect] = []
+    if _talking_over_teacher(state):
+        # Real words (already screened for noise and echo) while the teacher talks: she stops.
+        effects.append(fx.SendClient(BargeConfirm(turn_id=state.turn_id)))
+        if state.teacher_busy:
+            effects.append(fx.CancelTeacherTurn(state.turn_id))
+        state = replace(state, teacher_busy=False)
+    elif _still_thinking_about(state):
+        # The learner kept talking before the teacher said anything: drop that reply and treat
+        # everything as one turn, instead of answering half a sentence.
+        effects.append(fx.CancelTeacherTurn(state.turn_id, resend=True))
+        state = replace(state, utterances=state.answering, teacher_busy=False, resumed=True)
+        state, phase_fx = _phase(state, "listening")
+        effects.extend(phase_fx)
+    utts = (*state.utterances, Utterance(e.utterance_id, e.duration_s, e.now))
+    state = replace(state, utterances=utts, score=None, answering=())
+    ids = tuple(u.utterance_id for u in utts)
+    effects += [
+        fx.CancelTimer(fx.SILENCE_TIMER),
+        fx.CancelTimer(fx.FORCE_COMMIT_TIMER),
+        fx.RunStt(e.utterance_id),
+        fx.ScoreTurn(ids),
+    ]
+    if not state.teacher_busy:
+        state, phase_fx = _phase(state, "listening")
+        effects.extend(phase_fx)
+    return state, tuple(effects)
+
+
+def _talking_over_teacher(state: SessionState) -> bool:
+    if state.phase == "speaking":
+        return True
+    return state.teacher_busy and not _still_thinking_about(state)
+
+
+def _still_thinking_about(state: SessionState) -> bool:
+    return (
+        bool(state.answering)
+        and state.teacher_busy
+        and not state.teacher_had_audio
+        and state.phase == "thinking"
+    )
+
+
+def _stt_done(state: SessionState, e: ev.SttDone) -> Result:
+    utts = tuple(
+        replace(u, stt=e.result) if u.utterance_id == e.utterance_id else u
+        for u in state.utterances
+    )
+    if utts == state.utterances:
+        return state, ()
+    return _try_commit(replace(state, utterances=utts))
+
+
+def _scored(state: SessionState, e: ev.TurnScored) -> Result:
+    current = tuple(u.utterance_id for u in state.utterances)
+    if e.utterance_ids != current:
+        return state, ()  # learner kept talking; a newer score is coming
+    state = replace(state, score=e.probability)
+    committed, effects = _try_commit(state)
+    if committed.utterances and e.probability < state.rules.complete_threshold:
+        others = tuple(x for x in effects if not isinstance(x, fx.StartTimer))
+        # "I have experience in": mid-sentence, give them time to find the next word
+        unfinished = ends_unfinished(_turn_text(committed.utterances))
+        wait = state.rules.unfinished_wait_s if unfinished else state.rules.force_commit_s
+        return committed, (
+            *others,
+            fx.SendClient(TurnPending()),
+            fx.StartTimer(fx.FORCE_COMMIT_TIMER, wait),
+        )
+    return committed, effects
+
+
+def _force_end(state: SessionState, _: ev.ForceEnd) -> Result:
+    if not state.utterances:
+        return state, ()
+    return _try_commit(replace(state, forced=True))
+
+
+def _speech_started(state: SessionState, _: ev.SpeechStarted) -> Result:
+    # Only pause the timers: a sound is not yet words. The reply being prepared is cancelled
+    # only when a screened utterance arrives (see _utterance).
+    state = replace(state, speech_open=True)
+    return state, (fx.CancelTimer(fx.SILENCE_TIMER), fx.CancelTimer(fx.FORCE_COMMIT_TIMER))
+
+
+def _speech_ended(state: SessionState, _: ev.SpeechEnded) -> Result:
+    return replace(state, speech_open=False), ()
+
+
+def _speech_discarded(state: SessionState, e: ev.SpeechDiscarded) -> Result:
+    # speech.started paused the timers; that sound was not words, so resume waiting
+    # (unless the learner has already started talking again).
+    if not state.lesson_active or state.ending or state.speech_open:
+        return state, ()
+    if state.utterances:
+        # Wait at most force_commit_s after the learner's last real words: a child playing or
+        # a noisy room must not keep pushing the reply back.
+        waited = max(0.0, e.now - state.utterances[-1].received_at)
+        left = max(0.3, min(state.rules.short_turn_wait_s, state.rules.force_commit_s - waited))
+        return state, (fx.StartTimer(fx.FORCE_COMMIT_TIMER, round(left, 2)),)
+    if state.phase == "listening" and not state.teacher_busy:
+        return state, (fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s),)
+    return state, ()
+
+
+def _audio_started(state: SessionState, e: ev.TeacherAudioStarted) -> Result:
+    if e.turn_id != state.turn_id or not state.teacher_busy:
+        return state, ()
+    return _phase(replace(state, teacher_had_audio=True), "speaking")
+
+
+def _teacher_finished(state: SessionState, e: ev.TeacherTurnFinished) -> Result:
+    if e.turn_id != state.turn_id:
+        return state, ()
+    end_msg = fx.SendClient(TurnEnd(turn_id=e.turn_id, interrupted=e.interrupted))
+    if e.interrupted:
+        spoken = e.spoken_text.strip() or None
+        state = replace(state, interrupted_after=spoken, teacher_busy=False)
+        if state.utterances:
+            return state, (end_msg,)
+        state, effects = _back_to_listening(state)
+        return state, (end_msg, *effects)
+    if e.had_audio:
+        return replace(state, teacher_busy=False), (end_msg,)  # wait for PlaybackIdle
+    state, effects = _back_to_listening(state)
+    return state, (end_msg, *effects)
+
+
+def _playback_idle(state: SessionState, e: ev.PlaybackIdle) -> Result:
+    if e.turn_id != state.turn_id or state.teacher_busy or state.phase != "speaking":
+        return state, ()
+    return _back_to_listening(state)
+
+
+def _barge_in(state: SessionState, e: ev.BargeIn) -> Result:
+    if e.turn_id != state.turn_id or state.phase not in ("thinking", "speaking"):
+        return state, ()
+    if state.ending:
+        return state, ()
+    state, phase_fx = _phase(state, "listening")
+    return state, (fx.CancelTeacherTurn(e.turn_id), *phase_fx)
+
+
+def _hint(state: SessionState, e: ev.HintRequested) -> Result:
+    # Only when it is the learner's turn: not while the teacher talks or a turn is in progress.
+    if (
+        not state.lesson_active
+        or state.ending
+        or state.teacher_busy
+        or state.utterances
+        or state.phase != "listening"
+    ):
+        return state, ()
+    return _start_teacher_turn(replace(state, silence_nudges=0), e.now, event="hint")
+
+
+def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
+    if (
+        state.phase != "listening"
+        or state.utterances
+        or state.teacher_busy
+        or state.silence_nudges >= state.rules.max_silence_nudges
+    ):
+        return state, ()
+    state = replace(state, silence_nudges=state.silence_nudges + 1)
+    return _start_teacher_turn(
+        state, e.now, event="silence", event_seconds=state.rules.silence_nudge_s
+    )
+
+
+def _camera_off(state: SessionState, _: ev.CameraOff) -> Result:
+    # no photo and no face observation: the teacher must not describe a stale view
+    return (
+        replace(state, has_frame=False, frame_scene_changed=False, face_present=None),
+        (),
+    )
+
+
+def _frame(state: SessionState, e: ev.FrameReceived) -> Result:
+    changed = state.frame_scene_changed or e.scene_changed
+    return replace(state, has_frame=True, frame_scene_changed=changed), ()
+
+
+def _idle_for_event(state: SessionState) -> bool:
+    return (
+        state.lesson_active
+        and not state.ending
+        and state.phase == "listening"
+        and not state.teacher_busy
+        and not state.utterances
+    )
+
+
+def _face(state: SessionState, e: ev.FaceObserved) -> Result:
+    was_present = state.face_present
+    state = replace(state, face_present=e.present, looking_at_screen=e.looking_at_screen)
+    if not state.lesson_active or was_present == e.present:
+        return state, ()
+    if not e.present:
+        return state, (fx.StartTimer(fx.FACE_AWAY_TIMER, state.rules.face_away_s),)
+    effects: tuple[fx.Effect, ...] = (fx.CancelTimer(fx.FACE_AWAY_TIMER),)
+    if state.face_left_reported:
+        state = replace(state, face_left_reported=False)
+        if _idle_for_event(state):
+            state, turn = _start_teacher_turn(state, e.now, event="face_returned")
+            return state, (*effects, *turn)
+    return state, effects
+
+
+def _face_away(state: SessionState, e: ev.FaceAwayTimeout) -> Result:
+    if state.face_present is not False or state.face_left_reported or not _idle_for_event(state):
+        return state, ()
+    state = replace(state, face_left_reported=True)
+    return _start_teacher_turn(state, e.now, event="face_left")
+
+
+def _look(state: SessionState, _: ev.LookRequested) -> Result:
+    return replace(state, look_requested=True), (fx.SendClient(VisionRequest()),)
+
+
+_ALWAYS_HANDLED = (ev.LessonStarted, ev.FrameReceived, ev.FaceObserved)
+
+_HANDLERS: dict[type[Any], Callable[[SessionState, Any], Result]] = {
+    ev.LessonStarted: _lesson_started,
+    ev.LessonEndRequested: _lesson_end,
+    ev.UtteranceReceived: _utterance,
+    ev.SttDone: _stt_done,
+    ev.TurnScored: _scored,
+    ev.ForceEnd: _force_end,
+    ev.SpeechStarted: _speech_started,
+    ev.SpeechDiscarded: _speech_discarded,
+    ev.SpeechEnded: _speech_ended,
+    ev.HintRequested: _hint,
+    ev.CameraOff: _camera_off,
+    ev.TeacherAudioStarted: _audio_started,
+    ev.TeacherTurnFinished: _teacher_finished,
+    ev.PlaybackIdle: _playback_idle,
+    ev.BargeIn: _barge_in,
+    ev.SilenceTimeout: _silence,
+    ev.FrameReceived: _frame,
+    ev.FaceObserved: _face,
+    ev.FaceAwayTimeout: _face_away,
+    ev.LookRequested: _look,
+}

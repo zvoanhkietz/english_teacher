@@ -1,0 +1,660 @@
+/* beats the single-class display rules below without !important */
+.app [hidden],
+.app[hidden] {
+  display: none;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--chat-w);
+  gap: var(--gap);
+  height: 100vh;
+  padding: var(--gap);
+}
+
+/* ---------- call tile ---------- */
+.call {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #2a2723;
+  box-shadow: var(--shadow);
+  isolation: isolate;
+}
+
+.backdrop {
+  position: absolute;
+  inset: -4%;
+  background:
+    var(--bg-image, none) center 40% / cover no-repeat,
+    #6b6257;
+  /* portrait-mode background blur, like a video call */
+  filter: blur(7px) saturate(1.05) brightness(0.97);
+  animation: drift 80s ease-in-out infinite alternate;
+  z-index: -2;
+}
+
+@keyframes drift {
+  from {
+    transform: scale(1.05) translate(0, 0);
+  }
+  to {
+    transform: scale(1.1) translate(-1.2%, -0.8%);
+  }
+}
+
+.light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    radial-gradient(55% 60% at 25% 30%, rgb(255 238 200 / 0.28), transparent 70%),
+    radial-gradient(130% 110% at 50% 45%, transparent 60%, rgb(10 10 10 / 0.35));
+  animation: sun 14s ease-in-out infinite alternate;
+}
+
+@keyframes sun {
+  from {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.avatar {
+  position: absolute;
+  inset: 0;
+}
+
+.orb-wrap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.app.has-avatar .orb-wrap {
+  display: none;
+}
+
+.orb {
+  --c: #8c939b;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--c) 35%, transparent),
+    transparent 70%
+  );
+}
+
+.orb .core {
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.orb[data-phase="listening"] {
+  --c: var(--listen);
+}
+.orb[data-phase="thinking"] {
+  --c: var(--think);
+}
+.orb[data-phase="speaking"] {
+  --c: var(--speak);
+}
+
+/* overlays on the call tile use dark translucent pills, like a video call */
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--overlay);
+  color: #fff;
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+
+.call-top {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.status-pill .name {
+  font-weight: 700;
+}
+
+.status-pill .status {
+  color: rgb(255 255 255 / 0.82);
+}
+
+.status-pill .level {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #9aa1a9;
+  transition: background 0.3s;
+}
+
+.status-pill:has(.status[data-phase="listening"]) .dot {
+  background: #6ea8ff;
+  box-shadow: 0 0 0 4px rgb(110 168 255 / 0.3);
+}
+.status-pill:has(.status[data-phase="thinking"]) .dot {
+  background: #f2bd4f;
+}
+.status-pill:has(.status[data-phase="speaking"]) .dot {
+  background: #5fd6a6;
+}
+
+.tools select {
+  font: inherit;
+  font-size: 13px;
+  color: #fff;
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.tools select option {
+  color: #1d232b;
+}
+
+.toast {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, 90%);
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bad) 92%, black);
+  color: #fff;
+  box-shadow: var(--shadow);
+  z-index: 5;
+}
+
+/* learner self-view, picture in picture */
+.camera {
+  position: absolute;
+  right: 14px;
+  bottom: 96px;
+  width: clamp(140px, 18%, 220px);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid rgb(255 255 255 / 0.85);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  transform: scaleX(-1); /* selfie view; photos sent to the teacher are not mirrored */
+}
+
+/* call controls */
+.controls {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.toggles {
+  justify-self: start;
+  padding: 4px;
+  gap: 2px;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  flex: none;
+}
+
+.chip {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: rgb(255 255 255 / 0.65);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chip:has(input:checked) {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+
+.chip:has(input:focus-visible),
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid #8fd3bb;
+  outline-offset: 2px;
+}
+
+.mic {
+  --c: var(--accent);
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--c);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  transition:
+    transform 0.15s,
+    background 0.3s;
+}
+
+.mic:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mic:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.mic .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.mic .label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.mic .ring {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+}
+
+.mic[data-active="true"] {
+  --c: #d2453a;
+}
+
+.mic[data-phase="listening"] .ring {
+  border-color: #6ea8ff;
+  animation: pulse 1.6s ease-out infinite;
+}
+
+.mic[data-phase="thinking"] .ring {
+  border-color: #f2bd4f transparent #f2bd4f transparent;
+  animation: spin 1s linear infinite;
+}
+
+.mic[data-phase="speaking"] .ring {
+  border-color: #5fd6a6;
+  animation: talk 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  from {
+    transform: scale(0.95);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes talk {
+  to {
+    transform: scale(1.12);
+  }
+}
+
+.done {
+  justify-self: start;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #1d232b;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+
+/* whose turn: the mic ring follows the turn, not just the server phase */
+.app[data-turn="you"] .mic .ring {
+  border-color: var(--turn-you);
+  animation: pulse 1.4s ease-out infinite;
+}
+
+.app[data-turn="you-speaking"] .mic .ring {
+  border-color: var(--turn-you);
+  animation: talk 0.35s ease-in-out infinite alternate;
+}
+
+.app[data-turn="emma-thinking"] .mic .ring {
+  border-color: var(--turn-think) transparent var(--turn-think) transparent;
+  animation: spin 1s linear infinite;
+}
+
+.app[data-turn="emma-speaking"] .mic .ring {
+  border-color: var(--turn-emma);
+  animation: talk 0.45s ease-in-out infinite alternate;
+}
+
+.chip.chat-toggle {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chat-toggle[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.22);
+}
+
+/* cue above her head (chat open only): mic / thinking dots / sound waves */
+.head-cue {
+  --c: var(--turn-you);
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px 7px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  color: #1d232b;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+  pointer-events: none;
+}
+
+.head-cue[hidden] {
+  display: none;
+}
+
+.head-cue::after {
+  /* the bubble's tail, pointing down at her */
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.head-cue[data-turn="emma-thinking"] {
+  --c: var(--turn-think);
+}
+
+.head-cue[data-turn="emma-speaking"] {
+  --c: var(--turn-emma);
+}
+
+.cue-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+}
+
+.cue-icon i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+/* the three marks move one after another */
+.cue-icon i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.cue-icon i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* speaking: three bars that bounce like a sound wave */
+.head-cue[data-turn="emma-speaking"] .cue-icon i {
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  animation-name: wave;
+  animation-duration: 0.7s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+/* thinking: dots that run like typing */
+.head-cue[data-turn="emma-thinking"] .cue-icon i {
+  /* longhands: the shorthand would reset each mark's animation-delay */
+  animation-name: typing;
+  animation-duration: 1s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* your turn / listening: one pulsing dot */
+.head-cue[data-turn^="you"] .cue-icon i:not(:first-child) {
+  display: none;
+}
+
+.head-cue[data-turn^="you"] .cue-icon i:first-child {
+  width: 9px;
+  height: 9px;
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes wave {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* today's mission, above the avatar (hidden with ×) */
+.mission-card {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: min(520px, 86%);
+  padding: 10px 12px 10px 16px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+  transform: translateX(-50%);
+}
+
+.mission-card[hidden] {
+  display: none;
+}
+
+.mission-text {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.mission-title {
+  font-size: 15px;
+}
+
+.mission-goal {
+  color: var(--muted);
+}
+
+.mission-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ---------- lesson progress, hint button, way home, early-end question ---------- */
+.lesson-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  color: #fff;
+  font-size: 14px;
+  margin-right: auto;
+}
+
+.lesson-progress[hidden],
+.hint-fab[hidden],
+.call-exit[hidden] {
+  display: none;
+}
+
+.progress-ring {
+  --p: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, rgb(40 40 46) 58%, transparent 60%),
+    conic-gradient(var(--sun) calc(var(--p) * 1%), rgb(255 255 255 / 0.25) 0);
+}
+
+.lesson-progress[data-done="true"] .progress-ring {
+  background: var(--good);
+}
+
+.progress-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-detail {
+  color: rgb(255 255 255 / 0.8);
+}
+
+.call-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hint-fab {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sun);
+  color: #3a2a00;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
+}
+
+.end-confirm {
+  position: absolute;
+  left: 50%;
+  bottom: 110px;
+  z-index: 9;
+  display: grid;
+  gap: 8px;
+  width: min(380px, 92%);
+  padding: 18px;
+  border-radius: 22px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-lift);
+  transform: translateX(-50%);
+}
+
+.end-confirm p {
+  margin: 0;
+  color: var(--muted);
+}

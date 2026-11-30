@@ -1,0 +1,582 @@
+/** Wires store, socket, microphone, camera, avatar and speech playback to the layout. */
+import { BargeInController } from "../audio/barge-in";
+import type { MicVad } from "../audio/mic-vad";
+import { type AudioOut, SpeechQueue } from "../audio/speech-queue";
+import { type Acting, moodNow, segmentActing } from "../avatar/speech-cues";
+import type { AvatarHandle } from "../avatar/types";
+import type { CameraHandle } from "../camera/camera";
+import { VisionLink } from "../camera/vision-link";
+import { AVATARS, type AvatarPreset, BACKGROUNDS } from "../config";
+import { type ServerJson, utteranceFrame } from "../protocol";
+import { defaultPreferences, type Preferences } from "../state/preferences";
+import { Store, type UiState } from "../state/store";
+import { TutorSocket } from "../ws/client";
+import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
+import type { Layout } from "./layout";
+import {
+  confirmEarlyEnd,
+  DEFAULT_GOAL,
+  type LessonCounts,
+  type LessonGoal,
+  missingText,
+  progressView,
+  qualified,
+  renderProgress,
+} from "./lesson-progress";
+import { type LessonMission, missionCardView, renderMissionCard } from "./mission-card";
+import { showRoundCard } from "./round-card";
+import { renderStatus } from "./status-bar";
+import { renderHeadCue, renderTurn, turnInfo } from "./turn-bar";
+
+export interface AppDeps {
+  readonly layout: Layout;
+  readonly wsUrl: string;
+  readonly fetchToken: () => Promise<string>;
+  readonly createSocket: (url: string) => WebSocket;
+  /** Created inside the Start click so the browser allows audio playback. */
+  readonly createAudio: () => Promise<AudioOut>;
+  readonly createMic: (
+    cb: Parameters<typeof MicVad.create>[0],
+    options: Parameters<typeof MicVad.create>[1],
+  ) => Promise<MicVad>;
+  readonly newId: () => string;
+  readonly nowMs: () => number;
+  /** 3D teacher; when missing or failing to load, the animated orb and plain audio are used. */
+  readonly createAvatar?: (node: HTMLElement, preset: AvatarPreset) => Promise<AvatarHandle>;
+  readonly preferences?: Preferences;
+  readonly savePreferences?: (p: Preferences) => void;
+  /** Changing the avatar needs a fresh 3D scene. */
+  readonly reload?: () => void;
+  readonly startCamera?: (video: HTMLVideoElement) => Promise<CameraHandle>;
+  /** The lesson that just ended was stored under this id (only for lessons with a profile). */
+  readonly onLessonSaved?: (lessonId: string) => void;
+  /** Grading of that lesson finished (or failed): its report can be reloaded. */
+  readonly onReportReady?: (lessonId: string) => void;
+  /** "Trang chủ" on the call screen while no lesson is running. */
+  readonly onExit?: () => void;
+  /** Runs `tick` every second during a lesson; returns how to stop it. */
+  readonly everySecond?: (tick: () => void) => () => void;
+}
+
+export interface LookChoices {
+  readonly avatar: string;
+  readonly background: string;
+  readonly avatars: readonly { readonly id: string; readonly label: string }[];
+  readonly backgrounds: readonly { readonly id: string; readonly label: string }[];
+}
+
+export class App {
+  readonly store = new Store();
+  private readonly socket: TutorSocket;
+  private queue: SpeechQueue | null = null;
+  private bargeIn: BargeInController | null = null;
+  private learnerTalking = false;
+  /** Gestures waiting for their words to play, by "turn:segment". */
+  /** What she does as each spoken segment starts to be heard, by "turn:segment". */
+  private readonly cues = new Map<string, Acting>();
+  /** The feeling the teacher wrote for the turn being heard (plain sentences return to it). */
+  private turnMood: { readonly turnId: number; readonly mood: string | null } = {
+    turnId: -1,
+    mood: null,
+  };
+  private mic: MicVad | null = null;
+  private out: AudioOut | null = null;
+  private avatar: AvatarHandle | null = null;
+  private readonly avatarReady: Promise<AvatarHandle | null>;
+  private readonly vision: VisionLink | null;
+  private prefs: Preferences;
+  /** Who is learning; lessons without a profile are not saved. */
+  private profileId: string | null = null;
+  private mission: LessonMission | null = null; // what the current lesson practises
+  private nextMission: LessonMission | null = null; // set by startLesson, used once
+  private missionDismissed = false;
+  private goal: LessonGoal = DEFAULT_GOAL; // when a lesson counts (the server says)
+  private lessonStartMs = 0;
+  private learnerTurns = 0;
+  private learnerSpoke = false; // since Emma's last turn
+  private rounds = 0;
+  private roundPoints = 0;
+  private stopTicking: (() => void) | null = null;
+  /** The call screen is on show (it stays loaded while other pages are open). */
+  private visible = true;
+
+  constructor(private readonly deps: AppDeps) {
+    this.prefs = deps.preferences ?? defaultPreferences();
+    this.applyBackground();
+    this.socket = new TutorSocket(
+      deps.wsUrl,
+      {
+        onOpen: () => this.store.dispatch({ type: "connection", value: "connected" }),
+        onClose: (code, willRetry) => this.onSocketClosed(code, willRetry),
+        onJson: (msg) => this.onServerJson(msg),
+        onAudio: (audio) => this.queue?.push(audio),
+        onBadMessage: () => undefined,
+      },
+      { createSocket: deps.createSocket, fetchToken: deps.fetchToken, schedule: setTimeout },
+    );
+    this.vision = deps.startCamera
+      ? new VisionLink(
+          {
+            json: (msg) => this.socket.sendJson(msg),
+            binary: (frame) => this.socket.sendBinary(frame),
+          },
+          deps.startCamera,
+          deps.layout.cameraVideo,
+        )
+      : null;
+    this.avatarReady = this.loadAvatar();
+    this.store.subscribe((s) => this.render(s));
+    this.bindControls();
+    this.render(this.store.current);
+  }
+
+  private async loadAvatar(): Promise<AvatarHandle | null> {
+    if (!this.deps.createAvatar) return null;
+    try {
+      this.avatar = await this.deps.createAvatar(
+        this.deps.layout.avatar,
+        AVATARS[this.prefs.avatar],
+      );
+      this.deps.layout.root.classList.add("has-avatar");
+      return this.avatar;
+    } catch {
+      this.store.dispatch({
+        type: "localError",
+        code: "avatar_failed",
+        message: "Không tải được nhân vật 3D; Emma vẫn nói chuyện bình thường.",
+      });
+      return null;
+    }
+  }
+
+  private onServerJson(msg: ServerJson): void {
+    if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
+    if (msg.type === "stt.result" && msg.text.trim()) this.learnerSpoke = true;
+    if (msg.type === "turn.end" && this.learnerSpoke) {
+      this.learnerSpoke = false; // Emma answered: that was one learner turn
+      this.learnerTurns += 1;
+      this.render(this.store.current);
+    }
+    switch (msg.type) {
+      case "avatar.mood":
+        this.avatar?.controls.mood(msg.name);
+        return;
+      case "avatar.gesture":
+        this.avatar?.controls.gesture(msg.name);
+        return;
+      case "speech.segment":
+        // her gesture and feeling go with these words: shown when they start to be heard
+        this.cues.set(`${msg.turnId}:${msg.segmentId}`, segmentActing(msg, msg.text, msg.lang));
+        this.store.dispatch({ type: "server", msg });
+        return;
+      case "vision.request":
+        void this.vision?.sendFrame();
+        return;
+      case "barge.confirm":
+        if (this.queue?.activeTurn === msg.turnId) this.bargeIn?.confirm();
+        return;
+      case "lesson.saved":
+        this.deps.onLessonSaved?.(msg.lessonId);
+        return;
+      case "lesson.report_ready":
+        this.deps.onReportReady?.(msg.lessonId);
+        return;
+      case "round.result":
+        this.rounds += 1;
+        this.roundPoints += msg.points;
+        showRoundCard(this.deps.layout.root, msg);
+        this.render(this.store.current);
+        return;
+      default:
+        this.store.dispatch({ type: "server", msg });
+        if (msg.type === "state") this.updateListening();
+        if (msg.type === "state" && msg.state === "idle") void this.onLessonFinished();
+    }
+  }
+
+  async connect(): Promise<void> {
+    this.store.dispatch({ type: "connection", value: "connecting" });
+    try {
+      await this.socket.connect(this.store.current.headphones);
+    } catch {
+      this.store.dispatch({ type: "connection", value: "disconnected" });
+      this.store.dispatch({
+        type: "localError",
+        code: "server_down",
+        message: "Không kết nối được server. Chạy `make dev` rồi tải lại trang.",
+      });
+    }
+  }
+
+  setProfile(profileId: string | null): void {
+    this.profileId = profileId;
+  }
+
+  /** Start a lesson unless one is running (the home screen's buttons), maybe with a mission. */
+  async startLesson(mission: LessonMission | null = null): Promise<void> {
+    if (this.store.current.lessonActive) return;
+    this.nextMission = mission;
+    this.missionDismissed = false;
+    await this.toggleLesson();
+  }
+
+  /** The character and room in use, and the choices (for the settings page). */
+  looks(): LookChoices {
+    const options = (all: Readonly<Record<string, { readonly label: string }>>) =>
+      Object.entries(all).map(([id, o]) => ({ id, label: o.label }));
+    return {
+      avatar: this.prefs.avatar,
+      background: this.prefs.background,
+      avatars: options(AVATARS),
+      backgrounds: options(BACKGROUNDS),
+    };
+  }
+
+  /** Change the character (reloads the page) or the room, like the selects on the call. */
+  setLook(kind: "avatar" | "background", id: string): void {
+    const select =
+      kind === "avatar" ? this.deps.layout.avatarSelect : this.deps.layout.backgroundSelect;
+    select.value = id;
+    select.dispatchEvent(new Event("change"));
+  }
+
+  /** Other pages are open: no rendering, and the call's keyboard shortcuts are off. */
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    if (visible && !document.hidden) this.avatar?.controls.resume();
+    else this.avatar?.controls.pause();
+  }
+
+  /** Time, turns and challenge rounds of the running lesson. */
+  counts(): LessonCounts {
+    const elapsedS = this.lessonStartMs ? (this.deps.nowMs() - this.lessonStartMs) / 1000 : 0;
+    return {
+      elapsedS,
+      turns: this.learnerTurns,
+      rounds: this.rounds,
+      points: this.roundPoints,
+    };
+  }
+
+  async toggleLesson(): Promise<void> {
+    if (this.store.current.lessonActive) {
+      const counts = this.counts();
+      const end = () => this.socket.sendJson({ type: "lesson.end" });
+      // only lessons of a profile earn or lose XP
+      if (this.profileId && !qualified(counts, this.goal)) {
+        confirmEarlyEnd(this.deps.layout.root, missingText(counts, this.goal), end);
+      } else {
+        end();
+      }
+      return;
+    }
+    // a mission belongs to the one start it was chosen for (the call's own button starts plain)
+    this.mission = this.nextMission;
+    this.nextMission = null;
+    try {
+      await this.ensureAudio();
+      await this.mic?.start();
+    } catch {
+      this.store.dispatch({
+        type: "localError",
+        code: "mic_denied",
+        message:
+          "Không mở được micro. Cho phép Chrome dùng micro (biểu tượng ổ khoá trên thanh địa chỉ, " +
+          "và System Settings › Privacy & Security › Microphone), rồi tải lại trang.",
+      });
+      return;
+    }
+    const cameraOk = await this.startCameraIfWanted();
+    this.queue?.startLesson();
+    this.lessonStartMs = this.deps.nowMs();
+    this.learnerTurns = 0;
+    this.learnerSpoke = false;
+    this.rounds = 0;
+    this.roundPoints = 0;
+    this.stopTicking?.();
+    const every =
+      this.deps.everySecond ??
+      ((tick: () => void) => {
+        const id = window.setInterval(tick, 1000);
+        return () => window.clearInterval(id);
+      });
+    this.stopTicking = every(() => this.render(this.store.current));
+    this.store.dispatch({ type: "lesson", active: true }); // also clears old errors
+    if (!cameraOk) {
+      this.store.dispatch({
+        type: "localError",
+        code: "camera_denied",
+        message:
+          "Không mở được camera; Emma vẫn dạy bình thường nhưng không nhìn thấy bạn. " +
+          "Cho phép Chrome dùng camera rồi bật lại ô Camera.",
+      });
+    }
+    if (this.mic && !this.mic.echoCancellation() && !this.store.current.headphones) {
+      this.store.dispatch({
+        type: "localError",
+        code: "no_aec",
+        message: "Trình duyệt không bật được khử tiếng vọng. Bạn nên đeo tai nghe.",
+      });
+    }
+    // the teacher should know how she looks (a witch hat on Mao, a school blazer on Haru...)
+    const who = this.profileId ? { profileId: this.profileId } : {};
+    const task = this.mission && this.profileId ? { missionId: this.mission.id } : {};
+    this.socket.sendJson({ type: "lesson.start", avatar: this.prefs.avatar, ...who, ...task });
+  }
+
+  /** Starts the camera (if the toggle is on) and sends a first view for the greeting. */
+  private async startCameraIfWanted(): Promise<boolean> {
+    if (!this.vision || !this.deps.layout.cameraToggle.checked) return true;
+    const ok = await this.vision.enable();
+    if (ok) await this.vision.sendFrame();
+    return ok;
+  }
+
+  forceEnd(): void {
+    if (this.store.current.lessonActive) this.socket.sendJson({ type: "turn.force_end" });
+  }
+
+  private async ensureAudio(): Promise<void> {
+    if (!this.out) {
+      const avatar = await this.avatarReady;
+      if (avatar) await avatar.start(); // inside the click: audio may start
+      const out = avatar ? avatar.out : await this.deps.createAudio();
+      const queue = new SpeechQueue(
+        out,
+        (msg) => this.socket.sendJson(msg),
+        (playing) => this.bargeIn?.onPlayingChange(playing),
+        (turnId, segmentId) => this.segmentStarted(turnId, segmentId),
+      );
+      this.out = out;
+      this.queue = queue;
+      this.bargeIn = new BargeInController({
+        isPlaying: () => queue.playing,
+        bargeIn: () => queue.bargeIn(),
+        setGain: (g) => out.setGain(g),
+        setVad: (t) => this.mic?.setThresholds(t),
+        send: (msg) => this.socket.sendJson(msg),
+        now: this.deps.nowMs,
+        headphones: () => this.store.current.headphones,
+      });
+    }
+    if (!this.mic) {
+      const bargeIn = this.bargeIn;
+      this.mic = await this.deps.createMic(
+        {
+          onSpeechStart: () => {
+            bargeIn?.onSpeechStart();
+            // hold still and listen, unless she is talking (that sound may be her own echo)
+            if (!this.queue?.playing) this.setLearnerTalking(true);
+          },
+          onSpeechRealStart: () => bargeIn?.onSpeechRealStart(),
+          onMisfire: () => {
+            bargeIn?.onMisfire();
+            this.setLearnerTalking(false);
+          },
+          onSpeechEnd: (audio) => this.onUtterance(audio),
+        },
+        { denoise: this.prefs.denoise },
+      );
+    }
+  }
+
+  /**
+   * Her body goes with her words: as a segment starts to be heard she shows the feeling and makes
+   * the gesture written for it (her own tags, or what the words themselves call for).
+   */
+  private segmentStarted(turnId: number, segmentId: number): void {
+    const cue = this.cues.get(`${turnId}:${segmentId}`);
+    if (cue) {
+      const feeling = moodNow(cue, this.turnMood.turnId === turnId ? this.turnMood.mood : null);
+      this.turnMood = { turnId, mood: feeling.turnMood };
+      this.avatar?.controls.mood(feeling.show);
+      if (cue.gesture) this.avatar?.controls.gesture(cue.gesture, cue.hold);
+    }
+    for (const k of this.cues.keys()) {
+      const [t, sId] = k.split(":").map(Number);
+      if ((t ?? 0) < turnId || (t === turnId && (sId ?? 0) <= segmentId)) this.cues.delete(k);
+    }
+  }
+
+  /** Hidden by default: on a call you listen; open it when you need to read. */
+  private toggleChat(): void {
+    this.updatePrefs({ ...this.prefs, chat: !this.prefs.chat });
+    this.applyChat();
+  }
+
+  private applyChat(): void {
+    const { layout } = this.deps;
+    layout.root.dataset.chat = this.prefs.chat ? "open" : "closed";
+    layout.chatToggle.setAttribute("aria-pressed", String(this.prefs.chat));
+    renderHeadCue(layout, this.store.current, this.prefs.chat);
+  }
+
+  private askHint(): void {
+    if (this.store.current.lessonActive) this.socket.sendJson({ type: "hint.request" });
+  }
+
+  private setLearnerTalking(on: boolean): void {
+    this.learnerTalking = on;
+    this.store.dispatch({ type: "learnerSpeaking", value: on });
+    this.updateListening();
+  }
+
+  /**
+   * While the learner talks she holds still, leans in and nods; while she works out her answer
+   * her eyes look away. She moves freely again when she starts to speak.
+   */
+  private updateListening(): void {
+    this.avatar?.controls.listen(this.learnerTalking);
+    this.avatar?.controls.think(this.store.current.phase === "thinking");
+  }
+
+  private onUtterance(audio: Float32Array): void {
+    this.setLearnerTalking(false);
+    const keep = this.bargeIn?.onSpeechEnd() ?? true;
+    if (!keep || !this.store.current.lessonActive) return;
+    const overlap = this.bargeIn?.lastOverlap ?? false;
+    this.socket.sendBinary(utteranceFrame(this.deps.newId(), audio, overlap));
+    void this.vision?.sendFrame(); // fresh view in case the teacher needs to look
+  }
+
+  private async onLessonFinished(): Promise<void> {
+    if (!this.store.current.lessonActive) return;
+    this.stopTicking?.();
+    this.stopTicking = null;
+    this.deps.layout.root.querySelector(".end-confirm")?.remove();
+    this.store.dispatch({ type: "lesson", active: false });
+    this.queue?.reset();
+    this.vision?.disable(); // camera off between lessons
+    await this.mic?.pause();
+  }
+
+  private onSocketClosed(code: number, willRetry: boolean): void {
+    this.queue?.reset();
+    void this.mic?.pause();
+    this.store.dispatch({ type: "connection", value: willRetry ? "connecting" : "disconnected" });
+    if (code === 4409) {
+      this.store.dispatch({
+        type: "localError",
+        code: "busy",
+        message: "App đang mở ở một tab khác. Đóng tab kia rồi tải lại trang này.",
+      });
+    }
+  }
+
+  private bindControls(): void {
+    const { layout } = this.deps;
+    layout.startButton.addEventListener("click", () => void this.toggleLesson());
+    layout.doneButton.addEventListener("click", () => this.forceEnd());
+    layout.hintButton.addEventListener("click", () => this.askHint());
+    layout.hintFab.addEventListener("click", () => this.askHint());
+    layout.exitButton.addEventListener("click", () => this.deps.onExit?.());
+    layout.chatToggle.addEventListener("click", () => this.toggleChat());
+    layout.missionClose.addEventListener("click", () => {
+      this.missionDismissed = true;
+      this.render(this.store.current);
+    });
+    this.applyChat();
+    layout.headphones.addEventListener("change", () =>
+      this.store.dispatch({ type: "headphones", value: layout.headphones.checked }),
+    );
+    layout.denoiseToggle.checked = this.prefs.denoise;
+    layout.denoiseToggle.addEventListener("change", () => {
+      this.updatePrefs({ ...this.prefs, denoise: layout.denoiseToggle.checked });
+      void this.rebuildMic();
+    });
+    layout.avatarSelect.value = this.prefs.avatar;
+    layout.backgroundSelect.value = this.prefs.background;
+    layout.avatarSelect.addEventListener("change", () => {
+      const avatar = layout.avatarSelect.value;
+      if (!(avatar in AVATARS) || avatar === this.prefs.avatar) return;
+      this.updatePrefs({ ...this.prefs, avatar: avatar as Preferences["avatar"] });
+      if (!this.store.current.lessonActive) this.deps.reload?.();
+    });
+    layout.backgroundSelect.addEventListener("change", () => {
+      const background = layout.backgroundSelect.value;
+      if (!(background in BACKGROUNDS)) return;
+      this.updatePrefs({ ...this.prefs, background: background as Preferences["background"] });
+      this.applyBackground();
+    });
+    layout.correctionsTab.addEventListener("click", () => this.showTab("corrections"));
+    layout.transcriptTab.addEventListener("click", () => this.showTab("transcript"));
+    layout.cameraToggle.addEventListener("change", () => {
+      if (!layout.cameraToggle.checked) this.vision?.disable();
+      else if (this.store.current.lessonActive) void this.startCameraIfWanted();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!this.visible || e.repeat) return; // shortcuts belong to the call screen
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
+      if (t instanceof HTMLTextAreaElement) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        this.forceEnd();
+      } else if (e.key === "d" || e.key === "D") {
+        this.store.dispatch({ type: "toggleMetrics" });
+      } else if (e.key === "c" || e.key === "C") {
+        this.toggleChat();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || !this.visible) this.avatar?.controls.pause();
+      else this.avatar?.controls.resume();
+      if (!this.store.current.lessonActive) return;
+      if (document.hidden) void this.mic?.pause();
+      else void this.mic?.start();
+    });
+  }
+
+  /** Recreate the microphone pipeline (e.g. noise filter switched) without ending the lesson. */
+  private async rebuildMic(): Promise<void> {
+    const old = this.mic;
+    if (!old) return;
+    this.mic = null;
+    await old.destroy();
+    if (!this.store.current.lessonActive) return;
+    await this.ensureAudio(); // creates a fresh mic with the current preferences
+    await this.currentMic()?.start();
+  }
+
+  /** Read through a method so TypeScript does not keep the `null` narrowing across awaits. */
+  private currentMic(): MicVad | null {
+    return this.mic;
+  }
+
+  private updatePrefs(next: Preferences): void {
+    this.prefs = next;
+    this.deps.savePreferences?.(next);
+  }
+
+  private applyBackground(): void {
+    const url = BACKGROUNDS[this.prefs.background].url;
+    this.deps.layout.backdrop.style.setProperty("--bg-image", `url("${url}")`);
+  }
+
+  private showTab(tab: "corrections" | "transcript"): void {
+    const { layout } = this.deps;
+    const transcript = tab === "transcript";
+    layout.captions.hidden = !transcript;
+    layout.corrections.hidden = transcript;
+    layout.transcriptTab.classList.toggle("active", transcript);
+    layout.correctionsTab.classList.toggle("active", !transcript);
+    if (transcript) layout.captions.scrollTop = layout.captions.scrollHeight;
+  }
+
+  private render(s: UiState): void {
+    const { layout } = this.deps;
+    renderStatus(layout, s);
+    renderTurn(layout, s);
+    renderHeadCue(layout, s, this.prefs.chat);
+    renderMissionCard(layout, missionCardView(this.mission, s.lessonActive, this.missionDismissed));
+    renderProgress(layout, progressView(this.counts(), this.goal, s.lessonActive));
+    layout.hintFab.hidden = !turnInfo(s).canHint;
+    layout.exitButton.hidden = s.lessonActive || !this.deps.onExit;
+    layout.correctionsTab.textContent =
+      s.corrections.length > 0 ? `Sửa lỗi (${s.corrections.length})` : "Sửa lỗi";
+    renderCaptions(layout.captions, s.captions);
+    renderCorrections(layout.corrections, s.corrections);
+    renderLevel(layout.level, s.level);
+    renderMetrics(layout.metrics, s);
+  }
+}

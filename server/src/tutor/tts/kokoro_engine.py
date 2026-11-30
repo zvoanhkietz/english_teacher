@@ -1,0 +1,98 @@
+"""English TTS: Kokoro-82M on CPU, with word timings for lip-sync."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import AsyncIterator, Iterator
+from typing import Any
+
+import numpy as np
+import soxr
+import structlog
+
+from tutor.audio.pcm import Audio, pcm16_bytes
+from tutor.threading_utils import SingleThreadModel
+from tutor.tts.base import PACE, TtsChunk, WordTiming, stream_from_thread
+
+log = structlog.get_logger(__name__)
+SAMPLE_RATE = 24000
+_PUNCT_ONLY = set(".,!?;:—–-…\"'()")
+
+
+def pitch_ratio(semitones: float) -> float:
+    return float(2 ** (semitones / 12))
+
+
+def raise_pitch(audio: Audio, ratio: float) -> Audio:
+    """Play `audio` `ratio` x faster: pitch and formants rise (a younger voice), length shrinks.
+
+    Paired with synthesising at speed / ratio, the speaking rate stays the same. Unlike a phase
+    vocoder this has no "robotic" artefacts.
+    """
+    if ratio == 1.0:
+        return audio
+    out: Audio = soxr.resample(audio, SAMPLE_RATE * ratio, SAMPLE_RATE).astype(np.float32)
+    return out
+
+
+def word_timings(
+    tokens: list[Any] | None, offset_s: float, time_scale: float = 1.0
+) -> tuple[WordTiming, ...]:
+    """Kokoro tokens -> word timings in ms from the start of the segment (punctuation skipped)."""
+    out: list[WordTiming] = []
+    for tok in tokens or []:
+        if tok.start_ts is None or tok.end_ts is None:
+            continue
+        text = (tok.text or "").strip()
+        if not text or set(text) <= _PUNCT_ONLY:
+            continue
+        start = round((offset_s + tok.start_ts * time_scale) * 1000)
+        end = round((offset_s + tok.end_ts * time_scale) * 1000)
+        out.append(WordTiming(text, start, max(1, end - start)))
+    return tuple(out)
+
+
+class KokoroEngine:
+    sample_rate = SAMPLE_RATE
+
+    def __init__(self, voice: str, pitch_semitones: float = 0.0) -> None:
+        self._voice = voice
+        self._ratio = pitch_ratio(pitch_semitones)
+        self._model = SingleThreadModel("tts-en", lambda: _load(voice))
+        self._count = 0
+
+    def wait_loaded(self) -> None:
+        self._model.wait_loaded()
+
+    def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
+        ratio = self._ratio
+        speed = PACE.get(pace, 1.0) / ratio  # slower now, sped back up by raise_pitch
+
+        def produce(pipeline: Any, stop: threading.Event) -> Iterator[TtsChunk]:
+            offset = 0.0
+            for result in pipeline(text, voice=self._voice, speed=speed):
+                if stop.is_set():
+                    return
+                audio = raise_pitch(np.asarray(result.audio, dtype=np.float32), ratio)
+                timings = word_timings(result.tokens, offset, time_scale=1 / ratio)
+                yield TtsChunk(pcm16_bytes(audio), timings)
+                offset += len(audio) / SAMPLE_RATE
+            self._count += 1
+            if self._count % 50 == 0:
+                log.info("tts.kokoro_rss", sentences=self._count, rss_mb=_rss_mb())
+
+        return stream_from_thread(self._model, produce)
+
+
+def _load(voice: str) -> Any:
+    from kokoro import KPipeline
+
+    pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+    list(pipeline("Warm up.", voice=voice))
+    return pipeline
+
+
+def _rss_mb() -> int:
+    import resource
+
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // (1024 * 1024)

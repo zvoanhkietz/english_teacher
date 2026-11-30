@@ -1,0 +1,534 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MicCallbacks, MicVad } from "../../src/audio/mic-vad";
+import type { AudioOut } from "../../src/audio/speech-queue";
+import type { AvatarHandle } from "../../src/avatar/types";
+import type { CameraHandle } from "../../src/camera/camera";
+import { decodeBinary, encodeBinary, type SpeechAudio } from "../../src/protocol";
+import { App } from "../../src/ui/app";
+import { buildLayout } from "../../src/ui/layout";
+
+class FakeWs {
+  static OPEN = 1;
+  readyState = 0;
+  binaryType = "";
+  sent: (string | ArrayBuffer)[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  send(data: string | ArrayBuffer): void {
+    this.sent.push(data);
+  }
+  close(): void {
+    this.onclose?.({ code: 1000 });
+  }
+  json(): { type: string }[] {
+    return this.sent.filter((d): d is string => typeof d === "string").map((d) => JSON.parse(d));
+  }
+  server(msg: object): void {
+    this.onmessage?.({ data: JSON.stringify(msg) });
+  }
+}
+
+class FakeOut implements AudioOut {
+  ended: (() => void)[] = [];
+  enqueue(_audio: SpeechAudio, onEnded: () => void): void {
+    this.ended.push(onEnded);
+  }
+  stopAll(): void {
+    this.ended = [];
+  }
+  setGain(): void {}
+  playedMsSince(): number {
+    return 0;
+  }
+  now(): number {
+    return 0;
+  }
+}
+
+interface SetupOpts {
+  micFails?: boolean;
+  aec?: boolean;
+  avatar?: AvatarHandle | "fails";
+  camera?: CameraHandle | "denied";
+  onLessonSaved?: (lessonId: string) => void;
+  onReportReady?: (lessonId: string) => void;
+  onExit?: () => void;
+}
+
+function setup(opts: SetupOpts = {}) {
+  vi.stubGlobal("WebSocket", FakeWs);
+  const layout = buildLayout();
+  document.body.replaceChildren(layout.root);
+  const sockets: FakeWs[] = [];
+  let mic: MicCallbacks | null = null;
+  const micApi = {
+    start: vi.fn(async () => undefined),
+    pause: vi.fn(async () => undefined),
+    setThresholds: vi.fn(),
+    destroy: vi.fn(async () => undefined),
+    echoCancellation: () => opts.aec ?? true,
+  };
+  const out = new FakeOut();
+  const app = new App({
+    layout,
+    wsUrl: "ws://x/ws",
+    fetchToken: async () => "tok",
+    createSocket: () => {
+      const ws = new FakeWs();
+      sockets.push(ws);
+      return ws as unknown as WebSocket;
+    },
+    createAudio: async () => out,
+    createMic: async (cb) => {
+      if (opts.micFails) throw new Error("denied");
+      mic = cb;
+      return micApi as unknown as MicVad;
+    },
+    newId: () => "id-1",
+    nowMs: () => 100_000,
+    createAvatar:
+      opts.avatar === undefined
+        ? undefined
+        : async () => {
+            if (opts.avatar === "fails") throw new Error("webgl");
+            return opts.avatar as AvatarHandle;
+          },
+    startCamera:
+      opts.camera === undefined
+        ? undefined
+        : async () => {
+            if (opts.camera === "denied") throw new Error("NotAllowedError");
+            return opts.camera as CameraHandle;
+          },
+    onLessonSaved: opts.onLessonSaved,
+    onReportReady: opts.onReportReady,
+    onExit: opts.onExit,
+    everySecond: () => () => undefined,
+  });
+  const ws = () => sockets[0] as FakeWs;
+  const open = async () => {
+    await app.connect();
+    ws().readyState = 1;
+    ws().onopen?.();
+  };
+  return { app, layout, ws, open, out, micApi, mic: () => mic as MicCallbacks };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("App", () => {
+  it("connects, starts a lesson and plays the teacher's turn", async () => {
+    const { app, layout, ws, open, out, micApi, mic } = setup();
+    await open();
+    expect(ws().json()[0]).toMatchObject({ type: "hello", token: "tok" });
+    expect(layout.startButton.disabled).toBe(false);
+
+    layout.startButton.click();
+    await flush();
+    expect(micApi.start).toHaveBeenCalled();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao" });
+    expect(app.store.current.lessonActive).toBe(true);
+
+    ws().server({ type: "state", state: "listening" });
+    expect(layout.root.dataset.turn).toBe("you");
+    layout.hintButton.click(); // stuck: ask Emma for example answers
+    expect(ws().json().at(-1)).toEqual({ type: "hint.request" });
+    mic().onSpeechStart();
+    expect(layout.root.dataset.turn).toBe("you-speaking");
+    mic().onMisfire();
+
+    ws().server({ type: "state", state: "speaking" });
+    expect(layout.root.dataset.turn).toBe("emma-speaking");
+    expect(layout.hintButton.hidden).toBe(true);
+    ws().server({ type: "speech.segment", turnId: 1, segmentId: 0, lang: "en", text: "Hi!" });
+    const frame = encodeBinary(
+      { type: "speech.audio", turnId: 1, segmentId: 0, seq: 0, sampleRate: 24000, last: true },
+      new Int16Array(4).buffer,
+    );
+    ws().onmessage?.({ data: frame });
+    expect(layout.captions.textContent).toContain("Hi!");
+    expect(micApi.setThresholds).toHaveBeenCalled(); // echo guard while teacher talks
+    out.ended.shift()?.();
+    expect(ws().json().at(-1)).toEqual({ type: "playback.idle", turnId: 1 });
+  });
+
+  it("sends finished utterances as binary frames", async () => {
+    const { layout, ws, open, mic } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onSpeechRealStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    const bin = ws().sent.find((d): d is ArrayBuffer => d instanceof ArrayBuffer);
+    expect(bin).toBeDefined();
+    expect(decodeBinary(bin as ArrayBuffer).header).toMatchObject({ utteranceId: "id-1" });
+    expect(
+      ws()
+        .json()
+        .some((m) => m.type === "speech.started"),
+    ).toBe(true);
+  });
+
+  it("space bar forces the end of turn, D toggles metrics", async () => {
+    const { app, layout, ws, open } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    document.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    expect(ws().json().at(-1)).toEqual({ type: "turn.force_end" });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "d" }));
+    expect(app.store.current.showMetrics).toBe(true);
+  });
+
+  it("ends the lesson and pauses the mic when the server goes idle", async () => {
+    const { app, layout, ws, open, micApi } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    layout.startButton.click();
+    await flush();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.end" });
+    ws().server({ type: "state", state: "idle" });
+    await flush();
+    expect(app.store.current.lessonActive).toBe(false);
+    expect(micApi.pause).toHaveBeenCalled();
+  });
+
+  it("shows a Vietnamese error when the microphone is denied", async () => {
+    const { app, layout, open, ws } = setup({ micFails: true });
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(app.store.current.error?.code).toBe("mic_denied");
+    expect(
+      ws()
+        .json()
+        .some((m) => m.type === "lesson.start"),
+    ).toBe(false);
+  });
+
+  it("warns when echo cancellation is unavailable on speakers", async () => {
+    const { app, layout, open } = setup({ aec: false });
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(app.store.current.error?.code).toBe("no_aec");
+  });
+
+  it("headphones toggle and busy close", async () => {
+    const { app, layout, open, ws } = setup();
+    await open();
+    layout.headphones.checked = true;
+    layout.headphones.dispatchEvent(new Event("change"));
+    expect(app.store.current.headphones).toBe(true);
+    ws().onclose?.({ code: 4409 });
+    expect(app.store.current.error?.code).toBe("busy");
+    expect(app.store.current.connection).toBe("disconnected");
+  });
+
+  it("reports when the server is down", async () => {
+    vi.stubGlobal("WebSocket", FakeWs);
+    const layout = buildLayout();
+    const app = new App({
+      layout,
+      wsUrl: "ws://x/ws",
+      fetchToken: async () => {
+        throw new Error("down");
+      },
+      createSocket: () => new FakeWs() as unknown as WebSocket,
+      createAudio: async () => new FakeOut(),
+      createMic: async () => ({}) as MicVad,
+      newId: () => "x",
+      nowMs: () => 0,
+    });
+    await app.connect();
+    expect(app.store.current.error?.code).toBe("server_down");
+  });
+});
+
+function fakeAvatar(out: AudioOut) {
+  const controls = {
+    mood: vi.fn(),
+    gesture: vi.fn(),
+    listen: vi.fn(),
+    think: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+  };
+  const start = vi.fn(async () => undefined);
+  return { handle: { out, controls, start } as unknown as AvatarHandle, controls, start };
+}
+
+function fakeCameraHandle(): CameraHandle {
+  return {
+    capture: vi.fn(async () => ({
+      jpeg: new Uint8Array([0xff, 0xd8, 0xff]).buffer,
+      width: 448,
+      height: 336,
+      sceneChanged: false,
+    })),
+    onObservation: vi.fn(),
+    stop: vi.fn(),
+  };
+}
+
+describe("App inside the shell", () => {
+  it("starts lessons for the chosen profile and reports the saved lesson", async () => {
+    const onLessonSaved = vi.fn();
+    const { app, ws, open } = setup({ onLessonSaved });
+    await open();
+    app.setProfile("p1");
+    await app.startLesson();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
+    const sent = ws().json().length;
+    await app.startLesson(); // already running: nothing more is sent
+    expect(ws().json()).toHaveLength(sent);
+    ws().server({ type: "lesson.saved", lessonId: "l42" });
+    expect(onLessonSaved).toHaveBeenCalledWith("l42");
+  });
+
+  it("a lesson with a mission sends it and shows the mission card until closed", async () => {
+    const onReportReady = vi.fn();
+    const { app, ws, open, layout } = setup({ onReportReady });
+    await open();
+    app.setProfile("p1");
+    const mission = { id: "m1", type: "role_play", titleVi: "Đi chợ", goalVi: "Mục tiêu: hỏi giá" };
+    await app.startLesson(mission);
+    expect(ws().json().at(-1)).toEqual({
+      type: "lesson.start",
+      avatar: "mao",
+      profileId: "p1",
+      missionId: "m1",
+    });
+    expect(layout.missionCard.hidden).toBe(false);
+    expect(layout.missionTitle.textContent).toBe("Đóng vai: Đi chợ");
+    expect(layout.missionGoal.textContent).toBe("Mục tiêu: hỏi giá");
+    layout.missionClose.click();
+    expect(layout.missionCard.hidden).toBe(true);
+    ws().server({ type: "lesson.report_ready", lessonId: "l7" });
+    expect(onReportReady).toHaveBeenCalledWith("l7");
+    // the next lesson started from the call screen itself is a plain one
+    ws().server({ type: "state", state: "idle" });
+    app.store.dispatch({ type: "lesson", active: false });
+    await app.toggleLesson();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
+  });
+
+  it("shows progress, offers the hint on the call screen, and asks before ending early", async () => {
+    const onExit = vi.fn();
+    const { app, ws, open, layout } = setup({ onExit });
+    await open();
+    expect(layout.exitButton.hidden).toBe(false);
+    layout.exitButton.click();
+    expect(onExit).toHaveBeenCalledOnce();
+    app.setProfile("p1");
+    await app.startLesson();
+    expect(layout.exitButton.hidden).toBe(true);
+    expect(layout.progress.hidden).toBe(false);
+    ws().server({ type: "state", state: "listening" });
+    expect(layout.hintFab.hidden).toBe(false); // the chat is closed: the hint is still there
+    layout.hintFab.click();
+    expect(ws().json().at(-1)).toEqual({ type: "hint.request" });
+    ws().server({ type: "stt.result", utteranceId: "u", text: "Hello", language: "en", words: [] });
+    ws().server({ type: "turn.end", turnId: 2, interrupted: false });
+    expect(app.counts().turns).toBe(1);
+    expect(layout.progressDetail.textContent).toBe("1/5 lượt nói");
+    layout.startButton.click(); // too early: a question, nothing sent yet
+    await flush();
+    expect(ws().json().at(-1)).toEqual({ type: "hint.request" });
+    (layout.root.querySelector("[data-testid=end-anyway]") as HTMLButtonElement).click();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.end" });
+  });
+
+  it("ignores the call's keyboard shortcuts while another page is open", async () => {
+    const { app, layout, open } = setup();
+    await open();
+    app.setVisible(false);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    expect(layout.root.dataset.chat).toBe("closed");
+    app.setVisible(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    expect(layout.root.dataset.chat).toBe("open");
+    const select = document.createElement("select");
+    document.body.append(select);
+    select.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+    expect(layout.root.dataset.chat).toBe("open"); // typing in a form field is not a shortcut
+  });
+});
+
+describe("App with avatar and camera", () => {
+  it("plays through the avatar and forwards mood, gesture and eye contact", async () => {
+    const avatarOut = new FakeOut();
+    const avatar = fakeAvatar(avatarOut);
+    const { layout, ws, open, mic } = setup({ avatar: avatar.handle });
+    await flush();
+    expect(layout.root.classList.contains("has-avatar")).toBe(true);
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(avatar.start).toHaveBeenCalledOnce();
+    ws().server({ type: "avatar.mood", name: "happy" });
+    ws().server({ type: "avatar.gesture", name: "thumbup" });
+    expect(avatar.controls.mood).toHaveBeenCalledWith("happy");
+    expect(avatar.controls.gesture).toHaveBeenCalledWith("thumbup");
+    // a gesture tied to a segment waits until that segment is heard
+    ws().server({
+      type: "speech.segment",
+      turnId: 1,
+      segmentId: 0,
+      lang: "en",
+      text: "Here is a tip.",
+      gesture: "index",
+    });
+    expect(avatar.controls.gesture).not.toHaveBeenCalledWith("index");
+    const frame = encodeBinary(
+      { type: "speech.audio", turnId: 1, segmentId: 0, seq: 0, sampleRate: 24000, last: true },
+      new Int16Array(4).buffer,
+    );
+    ws().onmessage?.({ data: frame });
+    expect(avatarOut.ended).toHaveLength(1);
+    // her words started: the gesture is held about as long as they take
+    expect(avatar.controls.gesture).toHaveBeenCalledWith("index", expect.any(Number));
+    mic().onSpeechStart(); // she is still talking: that sound may be her own echo
+    expect(avatar.controls.listen).not.toHaveBeenCalledWith(true);
+    ws().server({ type: "barge.confirm", turnId: 7 }); // another turn: ignored
+    expect(
+      ws()
+        .json()
+        .some((m) => m.type === "barge_in"),
+    ).toBe(false);
+    ws().server({ type: "barge.confirm", turnId: 1 }); // real words over her: she stops
+    expect(
+      ws()
+        .json()
+        .some((m) => m.type === "barge_in"),
+    ).toBe(true);
+    avatarOut.ended[0]?.();
+    mic().onSpeechStart();
+    expect(avatar.controls.listen).toHaveBeenCalledWith(true);
+    mic().onSpeechEnd(new Float32Array([0.1]));
+    expect(avatar.controls.listen).toHaveBeenLastCalledWith(false);
+  });
+
+  it("her feeling and gesture go with the words: shown when each sentence is heard", async () => {
+    const avatarOut = new FakeOut();
+    const avatar = fakeAvatar(avatarOut);
+    const { layout, ws, open } = setup({ avatar: avatar.handle });
+    await flush();
+    await open();
+    layout.startButton.click();
+    await flush();
+    const segment = (segmentId: number, text: string, tags: Record<string, string> = {}) =>
+      ws().server({ type: "speech.segment", turnId: 1, segmentId, lang: "en", text, ...tags });
+    const heard = (segmentId: number) =>
+      ws().onmessage?.({
+        data: encodeBinary(
+          { type: "speech.audio", turnId: 1, segmentId, seq: 0, sampleRate: 24000, last: true },
+          new Int16Array(4).buffer,
+        ),
+      });
+    // Claude writes faster than she speaks: three sentences arrive at once
+    segment(0, "Well done!"); // no tags: the words themselves call for praise
+    segment(1, "Oh no, that is a pity.", { mood: "sad" });
+    segment(2, "I live in Da Nang."); // plain talk: nothing new
+    expect(avatar.controls.mood).not.toHaveBeenCalled();
+    expect(avatar.controls.gesture).not.toHaveBeenCalled();
+    heard(0);
+    expect(avatar.controls.mood).toHaveBeenLastCalledWith("happy");
+    expect(avatar.controls.gesture).toHaveBeenLastCalledWith("thumbup", expect.any(Number));
+    expect(avatar.controls.mood).not.toHaveBeenCalledWith("sad"); // not before its sentence
+    avatarOut.ended[0]?.();
+    heard(1);
+    expect(avatar.controls.mood).toHaveBeenLastCalledWith("sad");
+    avatarOut.ended[1]?.();
+    heard(2);
+    // plain talk after a written feeling keeps it (the tag was for the turn), with no new gesture
+    expect(avatar.controls.mood).toHaveBeenLastCalledWith("sad");
+    expect(avatar.controls.gesture).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks away while she works out her answer, and listens while the learner talks", async () => {
+    const avatar = fakeAvatar(new FakeOut());
+    const { layout, ws, open, mic } = setup({ avatar: avatar.handle });
+    await flush();
+    await open();
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    expect(avatar.controls.listen).toHaveBeenLastCalledWith(true);
+    expect(avatar.controls.think).toHaveBeenLastCalledWith(false);
+    mic().onSpeechEnd(new Float32Array([0.1]));
+    expect(avatar.controls.listen).toHaveBeenLastCalledWith(false);
+    ws().server({ type: "state", state: "thinking" });
+    expect(avatar.controls.think).toHaveBeenLastCalledWith(true);
+    ws().server({ type: "state", state: "speaking" });
+    expect(avatar.controls.think).toHaveBeenLastCalledWith(false);
+  });
+
+  it("falls back to plain audio when the avatar cannot load", async () => {
+    const { app, layout, open } = setup({ avatar: "fails" });
+    await flush();
+    expect(app.store.current.error?.code).toBe("avatar_failed");
+    expect(layout.root.classList.contains("has-avatar")).toBe(false);
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(app.store.current.lessonActive).toBe(true);
+  });
+
+  it("sends a first frame before lesson.start, frames with utterances and on request", async () => {
+    const camera = fakeCameraHandle();
+    const { layout, ws, open, mic } = setup({ camera });
+    await open();
+    layout.startButton.click();
+    await flush();
+    const order = ws().sent.map((d) =>
+      typeof d === "string"
+        ? JSON.parse(d).type
+        : (decodeBinary(d).header as { type: string }).type,
+    );
+    expect(order.indexOf("vision.frame")).toBeLessThan(order.indexOf("lesson.start"));
+    expect(layout.cameraVideo.hidden).toBe(false);
+
+    mic().onSpeechEnd(new Float32Array([0.1]));
+    await flush();
+    ws().server({ type: "vision.request" });
+    await flush();
+    const frames = ws().sent.filter(
+      (d) =>
+        d instanceof ArrayBuffer &&
+        (decodeBinary(d).header as { type: string }).type === "vision.frame",
+    );
+    expect(frames).toHaveLength(3);
+
+    layout.cameraToggle.checked = false;
+    layout.cameraToggle.dispatchEvent(new Event("change"));
+    expect(camera.stop).toHaveBeenCalled();
+    expect(layout.cameraVideo.hidden).toBe(true);
+  });
+
+  it("keeps teaching when the camera is denied", async () => {
+    const { app, layout, ws, open } = setup({ camera: "denied" });
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(app.store.current.lessonActive).toBe(true);
+    expect(app.store.current.error?.code).toBe("camera_denied");
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao" });
+  });
+
+  it("turns the camera off when the lesson ends", async () => {
+    const camera = fakeCameraHandle();
+    const { layout, ws, open } = setup({ camera });
+    await open();
+    layout.startButton.click();
+    await flush();
+    ws().server({ type: "state", state: "idle" });
+    await flush();
+    expect(camera.stop).toHaveBeenCalled();
+  });
+});

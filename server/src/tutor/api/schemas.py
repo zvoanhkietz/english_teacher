@@ -1,0 +1,500 @@
+"""REST request/response shapes (camelCase on the wire) and the response envelope."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic.alias_generators import to_camel
+
+from tutor.errors import TutorError
+from tutor.learner.badges import badge as find_badge
+from tutor.learner.badges import catalog
+from tutor.learner.curriculum import skill as find_skill
+from tutor.learner.game import AppliedXp, GameState, xp_needed
+from tutor.learner.game_service import GameView
+from tutor.learner.goal import GoalView
+from tutor.learner.missions import Mission
+from tutor.learner.models import Lesson, Mistake, Profile, Turn
+from tutor.learner.notebook import Notebook
+from tutor.learner.roadmap import RoadmapView
+from tutor.learner.service import HomeView, LessonDetail
+from tutor.learner.sqlite_game import EarnedBadge, LedgerRow
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+MAX_PAGE_SIZE = 50
+
+
+class _Api(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+
+
+GoalLevel = Literal["A2", "B1", "B2", "C1"]
+
+
+class ProfileIn(_Api):
+    name: Name
+    kind: Literal["adult", "child"] = "adult"
+    occupation: ShortText = ""
+    interests: ShortText = ""
+    daily_goal_min: int = Field(default=10, ge=5, le=60)
+    keep_audio: bool = False
+    goal_cefr: GoalLevel | None = None
+    goal_months: int = Field(default=4, ge=1, le=12)
+
+
+class ProfilePatch(_Api):
+    name: Name | None = None
+    kind: Literal["adult", "child"] | None = None
+    occupation: ShortText | None = None
+    interests: ShortText | None = None
+    daily_goal_min: int | None = Field(default=None, ge=5, le=60)
+    keep_audio: bool | None = None
+    goal_cefr: GoalLevel | None = None
+    goal_months: int | None = Field(default=None, ge=1, le=12)
+
+
+class ProfileOut(_Api):
+    id: str
+    name: str
+    kind: str
+    occupation: str
+    interests: str
+    daily_goal_min: int
+    cefr: str | None
+    created_at: str
+    keep_audio: bool
+    goal_cefr: str | None
+    goal_months: int
+
+    @classmethod
+    def of(cls, p: Profile) -> ProfileOut:
+        return cls(
+            id=p.id,
+            name=p.name,
+            kind=p.kind,
+            occupation=p.occupation,
+            interests=p.interests,
+            daily_goal_min=p.daily_goal_min,
+            cefr=p.cefr,
+            created_at=p.created_at,
+            keep_audio=p.keep_audio,
+            goal_cefr=p.goal_cefr,
+            goal_months=p.goal_months,
+        )
+
+
+class LessonOut(_Api):
+    id: str
+    profile_id: str
+    started_at: str
+    ended_at: str | None
+    duration_s: float
+    status: str
+    learner_turns: int
+    learner_seconds: float
+    recap: str
+    cefr: str | None
+    overall: float | None
+    speaking: float | None
+    listening: float | None
+    summary_vi: str | None
+    focus_vi: tuple[str, ...]
+
+    @classmethod
+    def of(cls, x: Lesson) -> LessonOut:
+        ai = (x.report or {}).get("ai") or {}
+        return cls(
+            id=x.id,
+            profile_id=x.profile_id,
+            started_at=x.started_at,
+            ended_at=x.ended_at,
+            duration_s=x.duration_s,
+            status=x.status,
+            learner_turns=x.learner_turns,
+            learner_seconds=x.learner_seconds,
+            recap=x.recap,
+            cefr=x.cefr,
+            overall=x.overall,
+            speaking=x.speaking,
+            listening=x.listening,
+            summary_vi=x.summary_vi,
+            focus_vi=tuple(str(f) for f in ai.get("focus_vi") or ())[:3],
+        )
+
+
+class TurnOut(_Api):
+    seq: int
+    who: str
+    lang: str
+    text: str
+    interrupted: bool
+
+    @classmethod
+    def of(cls, t: Turn) -> TurnOut:
+        return cls(seq=t.seq, who=t.who, lang=t.lang, text=t.text, interrupted=t.interrupted)
+
+
+class MistakeOut(_Api):
+    kind: str
+    said: str
+    better: str
+    why_vi: str
+
+    @classmethod
+    def of(cls, m: Mistake) -> MistakeOut:
+        return cls(kind=m.kind, said=m.said, better=m.better, why_vi=m.why_vi)
+
+
+class MissionOut(_Api):
+    id: str
+    type: str
+    skill_id: str
+    skill_title_vi: str
+    title_en: str
+    title_vi: str
+    why_vi: str
+    source: str
+    status: str
+
+    @classmethod
+    def of(cls, m: Mission) -> MissionOut:
+        target = find_skill(m.skill_id)
+        return cls(
+            id=m.id,
+            type=m.type,
+            skill_id=m.skill_id,
+            skill_title_vi=target.title_vi if target else "",
+            title_en=m.title_en,
+            title_vi=m.title_vi,
+            why_vi=m.why_vi,
+            source=m.source,
+            status=m.status,
+        )
+
+
+class GameSummaryOut(_Api):
+    level: int
+    xp: int
+    xp_needed: int
+    streak: int
+    best_streak: int
+
+    @classmethod
+    def of(cls, g: GameState) -> GameSummaryOut:
+        return cls(
+            level=g.level,
+            xp=g.xp,
+            xp_needed=xp_needed(g.level),
+            streak=g.streak,
+            best_streak=g.best_streak,
+        )
+
+
+class LedgerOut(_Api):
+    lesson_id: str | None
+    reason: str
+    detail: str
+    delta: int  # what the rule asked for
+    applied: int  # what really moved (a penalty stops at 0)
+    level_after: int
+    xp_after: int
+    at: str
+
+    @classmethod
+    def of(cls, r: LedgerRow) -> LedgerOut:
+        return cls(
+            lesson_id=r.lesson_id,
+            reason=r.reason,
+            detail=r.detail,
+            delta=r.delta_requested,
+            applied=r.delta_applied,
+            level_after=r.level_after,
+            xp_after=r.xp_after,
+            at=r.created_at,
+        )
+
+    @classmethod
+    def applied_now(cls, a: AppliedXp, at: str) -> LedgerOut:
+        return cls(
+            lesson_id=None,
+            reason=a.change.reason,
+            detail=a.change.detail,
+            delta=a.change.delta,
+            applied=a.applied,
+            level_after=a.level_after,
+            xp_after=a.xp_after,
+            at=at,
+        )
+
+
+class BadgeOut(_Api):
+    id: str
+    title_vi: str
+    description_vi: str
+    icon: str
+    earned_at: str | None
+
+    @classmethod
+    def of(cls, badge_id: str, earned_at: str | None) -> BadgeOut | None:
+        b = find_badge(badge_id)
+        if b is None:
+            return None
+        return cls(
+            id=b.id,
+            title_vi=b.title_vi,
+            description_vi=b.description_vi,
+            icon=b.icon,
+            earned_at=earned_at,
+        )
+
+    @classmethod
+    def many(cls, earned: tuple[EarnedBadge, ...]) -> tuple[BadgeOut, ...]:
+        out = (cls.of(e.badge_id, e.earned_at) for e in earned)
+        return tuple(b for b in out if b is not None)
+
+
+class GameOut(_Api):
+    summary: GameSummaryOut
+    badges: tuple[BadgeOut, ...]  # every badge; earned_at is null for the ones not yet earned
+    ledger: tuple[LedgerOut, ...]
+
+    @classmethod
+    def of(cls, v: GameView) -> GameOut:
+        earned = {b.badge_id: b.earned_at for b in v.badges}
+        shown = [b.id for b in catalog(v.state.level)]
+        shown += [b for b in earned if b not in shown]
+        badges = (BadgeOut.of(i, earned.get(i)) for i in shown)
+        return cls(
+            summary=GameSummaryOut.of(v.state),
+            badges=tuple(b for b in badges if b is not None),
+            ledger=tuple(LedgerOut.of(r) for r in v.ledger),
+        )
+
+
+class TriangleOut(_Api):
+    speaking: int
+    listening: int
+    vocabulary: int | None
+    lessons: int
+
+
+class DayOut(_Api):
+    day: str
+    minutes: int
+
+
+class LevelProgressOut(_Api):
+    """Where the learner is on the roadmap, for the home screen."""
+
+    level: str
+    mastered: int
+    total: int
+
+
+class GoalOut(_Api):
+    target: str
+    deadline: str
+    weeks_left: int
+    skills_done: int
+    skills_total: int
+    percent: int
+    lessons_per_week: int
+    on_track: bool
+    achieved: bool
+    overdue: bool
+
+    @classmethod
+    def of(cls, g: GoalView) -> GoalOut:
+        return cls(**{**asdict(g), "deadline": g.deadline.isoformat()})
+
+
+class HomeOut(_Api):
+    profile: ProfileOut
+    recent_lessons: tuple[LessonOut, ...]
+    total_lessons: int
+    suggestions: tuple[MissionOut, ...]
+    game: GameSummaryOut | None
+    triangle: TriangleOut | None
+    activity: tuple[DayOut, ...]
+    week_xp: int
+    roadmap: LevelProgressOut | None
+    goal: GoalOut | None
+
+    @classmethod
+    def of(cls, h: HomeView) -> HomeOut:
+        return cls(
+            profile=ProfileOut.of(h.profile),
+            recent_lessons=tuple(LessonOut.of(x) for x in h.recent),
+            total_lessons=h.total_lessons,
+            suggestions=tuple(MissionOut.of(m) for m in h.suggestions),
+            game=GameSummaryOut.of(h.game) if h.game else None,
+            triangle=TriangleOut(**asdict(h.triangle)) if h.triangle else None,
+            activity=tuple(DayOut(day=d.day.isoformat(), minutes=d.minutes) for d in h.activity),
+            week_xp=h.week_xp,
+            roadmap=_level_progress(h.level_view) if h.level_view else None,
+            goal=GoalOut.of(h.goal) if h.goal else None,
+        )
+
+
+def _level_progress(view: RoadmapView) -> LevelProgressOut:
+    level = next(lv for lv in view.levels if lv.level == view.current)
+    return LevelProgressOut(level=level.level, mastered=level.mastered, total=len(level.skills))
+
+
+class SkillOut(_Api):
+    mission_types: tuple[str, ...]
+    id: str
+    strand: str
+    title_vi: str
+    can_do_en: str
+    mastery: int
+    ratings: int
+    mastered: bool
+
+
+class LevelOut(_Api):
+    level: str
+    state: str
+    mastered: int
+    skills: tuple[SkillOut, ...]
+
+
+class RoadmapOut(_Api):
+    current: str
+    levels: tuple[LevelOut, ...]
+
+    @classmethod
+    def of(cls, view: RoadmapView) -> RoadmapOut:
+        return cls(
+            current=view.current,
+            levels=tuple(
+                LevelOut(
+                    level=lv.level,
+                    state=lv.state,
+                    mastered=lv.mastered,
+                    skills=tuple(
+                        SkillOut(
+                            mission_types=v.skill.mission_types,
+                            id=v.skill.id,
+                            strand=v.skill.strand,
+                            title_vi=v.skill.title_vi,
+                            can_do_en=v.skill.can_do_en,
+                            mastery=v.mastery,
+                            ratings=v.ratings,
+                            mastered=v.mastered,
+                        )
+                        for v in lv.skills
+                    ),
+                )
+                for lv in view.levels
+            ),
+        )
+
+
+class PracticeIn(_Api):
+    """A mission for one roadmap skill, or (review) for the notebook's words or mistakes."""
+
+    skill_id: Annotated[str, StringConstraints(min_length=1, max_length=60)] | None = None
+    type: Annotated[str, StringConstraints(max_length=20)] | None = None
+    review: Literal["words", "mistakes"] | None = None
+
+
+class NotebookOut(_Api):
+    mistakes: tuple[dict[str, Any], ...]
+    words: tuple[dict[str, Any], ...]
+
+    @classmethod
+    def of(cls, n: Notebook) -> NotebookOut:
+        return cls(
+            mistakes=tuple(
+                {
+                    "kind": m.kind,
+                    "said": m.said,
+                    "better": m.better,
+                    "whyVi": m.why_vi,
+                    "count": m.count,
+                    "lastAt": m.last_at,
+                }
+                for m in n.mistakes
+            ),
+            words=tuple({"en": w.en, "vi": w.vi, "count": w.count} for w in n.words),
+        )
+
+
+class XpRuleOut(_Api):
+    text: str
+    delta: str
+
+
+class RulesOut(_Api):
+    """What the learner reads before a challenge: how to play, how XP is won and lost."""
+
+    type: str
+    scored: bool
+    how_to: tuple[str, ...]
+    xp: tuple[XpRuleOut, ...]
+    note: str
+
+
+class LessonDetailOut(_Api):
+    lesson: LessonOut
+    turns: tuple[TurnOut, ...]
+    mistakes: tuple[MistakeOut, ...]
+    # measured numbers and the grade, as stored (snake_case keys inside, like the report)
+    metrics: dict[str, Any] | None
+    report: dict[str, Any] | None
+    mission: MissionOut | None
+    xp: tuple[LedgerOut, ...]
+    badges: tuple[BadgeOut, ...]
+
+    @classmethod
+    def of(cls, d: LessonDetail) -> LessonDetailOut:
+        return cls(
+            lesson=LessonOut.of(d.lesson),
+            turns=tuple(TurnOut.of(t) for t in d.turns),
+            mistakes=tuple(MistakeOut.of(m) for m in d.mistakes),
+            metrics=d.lesson.metrics,
+            report=d.lesson.report,
+            mission=MissionOut.of(d.mission) if d.mission else None,
+            xp=tuple(LedgerOut.of(r) for r in d.xp),
+            badges=BadgeOut.many(d.badges),
+        )
+
+
+class TrendPointOut(_Api):
+    lesson_id: str
+    started_at: str
+    overall: float
+    speaking: float | None
+    listening: float | None
+
+    @classmethod
+    def of(cls, x: Lesson) -> TrendPointOut:
+        return cls(
+            lesson_id=x.id,
+            started_at=x.started_at,
+            overall=x.overall or 0.0,
+            speaking=x.speaking,
+            listening=x.listening,
+        )
+
+
+def ok(data: _Api | tuple[_Api, ...] | None, meta: dict[str, int] | None = None) -> dict[str, Any]:
+    """The one response envelope: {success, data, error, meta}."""
+    if isinstance(data, tuple):
+        payload: Any = [item.model_dump(by_alias=True, mode="json") for item in data]
+    else:
+        payload = data.model_dump(by_alias=True, mode="json") if data is not None else None
+    return {"success": True, "data": payload, "error": None, "meta": meta}
+
+
+def failed(exc: TutorError) -> dict[str, Any]:
+    return {
+        "success": False,
+        "data": None,
+        "error": {"code": exc.code, "messageVi": exc.message_vi},
+        "meta": None,
+    }

@@ -1,0 +1,173 @@
+import { describe, expect, it, vi } from "vitest";
+import { encodeBinary } from "../../src/protocol";
+import { initialState, type UiState } from "../../src/state/store";
+import {
+  renderCaptions,
+  renderCorrections,
+  renderLevel,
+  renderMetrics,
+} from "../../src/ui/captions";
+import { buildLayout } from "../../src/ui/layout";
+import { renderStatus, statusText } from "../../src/ui/status-bar";
+import { type SocketHandlers, TutorSocket } from "../../src/ws/client";
+
+class FakeWs {
+  static OPEN = 1;
+  readyState = 0;
+  binaryType = "";
+  sent: unknown[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  send(data: unknown): void {
+    this.sent.push(data);
+  }
+  close(): void {
+    this.onclose?.({ code: 1000 });
+  }
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+}
+
+function socketSetup() {
+  vi.stubGlobal("WebSocket", FakeWs);
+  const sockets: FakeWs[] = [];
+  const scheduled: (() => void)[] = [];
+  const handlers: SocketHandlers = {
+    onOpen: vi.fn(),
+    onClose: vi.fn(),
+    onJson: vi.fn(),
+    onAudio: vi.fn(),
+    onBadMessage: vi.fn(),
+  };
+  const socket = new TutorSocket("ws://x/ws", handlers, {
+    createSocket: () => {
+      const ws = new FakeWs();
+      sockets.push(ws);
+      return ws as unknown as WebSocket;
+    },
+    fetchToken: async () => "tok",
+    schedule: (fn) => scheduled.push(fn),
+  });
+  return { socket, sockets, scheduled, handlers };
+}
+
+describe("TutorSocket", () => {
+  it("sends hello with the token on open and routes messages", async () => {
+    const { socket, sockets, handlers } = socketSetup();
+    await socket.connect(true);
+    const ws = sockets[0] as FakeWs;
+    ws.open();
+    expect(JSON.parse(ws.sent[0] as string)).toEqual({
+      type: "hello",
+      clientVersion: "1",
+      token: "tok",
+      headphones: true,
+    });
+    ws.onmessage?.({ data: '{"type":"turn.pending"}' });
+    expect(handlers.onJson).toHaveBeenCalledWith({ type: "turn.pending" });
+    ws.onmessage?.({ data: "{bad" });
+    ws.onmessage?.({ data: new ArrayBuffer(1) });
+    expect(handlers.onBadMessage).toHaveBeenCalledTimes(2);
+    const frame = encodeBinary(
+      { type: "speech.audio", turnId: 1, segmentId: 0, seq: 0, sampleRate: 24000, last: true },
+      new Int16Array(2).buffer,
+    );
+    ws.onmessage?.({ data: frame });
+    expect(handlers.onAudio).toHaveBeenCalledOnce();
+    socket.sendBinary(new ArrayBuffer(4));
+    expect(ws.sent).toHaveLength(2);
+  });
+
+  it("does not send before open", async () => {
+    const { socket, sockets } = socketSetup();
+    await socket.connect(false);
+    socket.sendJson({ type: "lesson.start" });
+    expect(sockets[0]?.sent).toEqual([]);
+  });
+
+  it("reconnects after an unexpected close but not after a refusal or close()", async () => {
+    const { socket, sockets, scheduled, handlers } = socketSetup();
+    await socket.connect(false);
+    sockets[0]?.onclose?.({ code: 1006 });
+    expect(handlers.onClose).toHaveBeenLastCalledWith(1006, true);
+    scheduled.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.onclose?.({ code: 4409 });
+    expect(handlers.onClose).toHaveBeenLastCalledWith(4409, false);
+    expect(scheduled).toHaveLength(0);
+    await socket.connect(false);
+    socket.close();
+    expect(handlers.onClose).toHaveBeenLastCalledWith(1000, false);
+  });
+});
+
+describe("rendering", () => {
+  const state = (patch: Partial<UiState>): UiState => ({ ...initialState, ...patch });
+
+  it("never interprets model text as HTML", () => {
+    const root = document.createElement("div");
+    renderCaptions(root, [{ id: "t", who: "teacher", lang: "en", text: "<img src=x onerror=1>" }]);
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.textContent).toContain("<img src=x onerror=1>");
+  });
+
+  it("labels Emma's Vietnamese explanation as its own bubble", () => {
+    const root = document.createElement("div");
+    renderCaptions(root, [
+      { id: "t-1-en", who: "teacher", lang: "en", text: "Say it like this." },
+      { id: "t-1-vi", who: "teacher", lang: "vi", text: "Bạn đọc lại nhé." },
+    ]);
+    const labels = [...root.querySelectorAll(".who")].map((n) => n.textContent);
+    expect(labels).toEqual(["Emma", "Emma · Tiếng Việt"]);
+    expect(root.querySelector(".caption.lang-vi")).not.toBeNull();
+  });
+
+  it("renders correction cards and empty state", () => {
+    const root = document.createElement("div");
+    renderCorrections(root, []);
+    expect(root.textContent).toContain("Lỗi được sửa");
+    renderCorrections(root, [
+      { id: 1, kind: "grammar", said: "I go", better: "I went", whyVi: "quá khứ" },
+    ]);
+    expect(root.textContent).toContain("ngữ pháp");
+    expect(root.textContent).toContain("I went");
+  });
+
+  it("renders level and metrics", () => {
+    const level = document.createElement("div");
+    renderLevel(level, null);
+    expect(level.textContent).toBe("Trình độ: …");
+    renderLevel(level, { cefr: "A2", confidence: 0.5 });
+    expect(level.textContent).toBe("Trình độ: A2");
+    const metrics = document.createElement("div");
+    renderMetrics(metrics, state({ showMetrics: true, lastE2eMs: 900, e2eHistory: [900, 1100] }));
+    expect(metrics.hidden).toBe(false);
+    expect(metrics.textContent).toContain("p50: 1000 ms");
+  });
+
+  it("status text reflects connection, pending and phase", () => {
+    expect(statusText(state({ connection: "connecting" }))).toContain("kết nối");
+    expect(statusText(state({ connection: "disconnected" }))).toContain("Mất kết nối");
+    expect(statusText(state({ connection: "connected", pending: true }))).toContain("phím cách");
+    expect(
+      statusText(state({ connection: "connected", lessonActive: true, phase: "speaking" })),
+    ).toBe("Đang nói");
+    expect(statusText(state({ connection: "connected" }))).toBe("Chưa bắt đầu");
+  });
+
+  it("status bar enables controls by state", () => {
+    const layout = buildLayout();
+    renderStatus(layout, state({ connection: "connected", lessonActive: true, pending: true }));
+    expect(layout.startButton.getAttribute("aria-label")).toBe("Kết thúc buổi học");
+    expect(layout.doneButton.disabled).toBe(false);
+    renderStatus(layout, state({ error: { code: "x", message: "lỗi" } }));
+    expect(layout.startButton.disabled).toBe(true);
+    expect(layout.error.hidden).toBe(false);
+    expect(layout.error.textContent).toBe("lỗi");
+  });
+});

@@ -1,0 +1,40 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# runtime data (SQLite, Claude session cwd)
+data/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# node / web
+node_modules/
+web/dist/
+web/public/vendor/
+web/public/models/
+web/public/live2d/
+# Live2D's sample classroom, downloaded by web/scripts/copy-vendor.mjs
+web/public/backgrounds/classroom.png
+web/test-results/
+web/playwright-report/
+coverage/
+
+# downloaded models
+models/
+
+# local tool settings and logs
+.claude/settings.local.json
+*.log
+*.tsbuildinfo
+
+# os
+.DS_Store

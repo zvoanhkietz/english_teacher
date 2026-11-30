@@ -1,0 +1,379 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Home, Lesson, LessonDetail, Profile } from "../../src/api/schemas";
+import { avatarHue, dateText, durationText, initial } from "../../src/pages/format";
+import { historyView, renderHistory } from "../../src/pages/history";
+import { greetingFor, homeView, renderHome } from "../../src/pages/home";
+import { lessonDetailView, renderLessonDetail } from "../../src/pages/lesson-detail";
+import { profilesView, readProfileForm, renderProfiles } from "../../src/pages/profiles";
+import { el } from "../../src/ui/dom";
+import { activeLink, buildShell, renderShell } from "../../src/ui/shell";
+
+const NOW = new Date(2026, 11, 2, 20, 30);
+const kiet: Profile = {
+  id: "p1",
+  name: "Kiệt",
+  kind: "adult",
+  occupation: "engineer",
+  interests: "",
+  dailyGoalMin: 10,
+  cefr: "B1",
+  createdAt: "2026-12-01T00:00:00+00:00",
+  keepAudio: false,
+  goalCefr: null,
+  goalMonths: 4,
+};
+const lesson = (id: string, patch: Partial<Lesson> = {}): Lesson => ({
+  id,
+  profileId: "p1",
+  startedAt: new Date(2026, 11, 2, 9, 5).toISOString(),
+  endedAt: null,
+  durationS: 605,
+  status: "recorded",
+  learnerTurns: 12,
+  learnerSeconds: 200,
+  overall: null,
+  speaking: null,
+  listening: null,
+  summaryVi: null,
+  focusVi: [],
+  recap: "You talked about AWS.",
+  cefr: "B1",
+  ...patch,
+});
+const noop = () => undefined;
+
+describe("formatters", () => {
+  it("writes durations and dates the way a person would", () => {
+    expect(durationText(42)).toBe("42 giây");
+    expect(durationText(605)).toBe("10 phút");
+    expect(durationText(100)).toBe("2 phút");
+    expect(durationText(-3)).toBe("0 giây");
+    expect(dateText(new Date(2026, 11, 2, 9, 5).toISOString(), NOW)).toBe("Hôm nay 09:05");
+    expect(dateText(new Date(2026, 11, 1, 23, 59).toISOString(), NOW)).toBe("Hôm qua 23:59");
+    expect(dateText(new Date(2026, 10, 30, 20, 30).toISOString(), NOW)).toBe("30/11 20:30");
+    expect(dateText("nonsense", NOW)).toBe("");
+  });
+
+  it("gives each name a stable face", () => {
+    expect(initial("  kiệt")).toBe("K");
+    expect(initial("")).toBe("?");
+    expect(avatarHue("Kiet")).toBe(avatarHue("Kiet"));
+    expect(avatarHue("Kiet")).toBeGreaterThanOrEqual(0);
+    expect(avatarHue("Helen")).toBeLessThan(360);
+  });
+});
+
+describe("who is learning", () => {
+  it("shows the form alone when nobody has a profile yet", () => {
+    const vm = profilesView([], { formOpen: false, error: null });
+    expect(vm).toMatchObject({ state: "ready", showForm: true, canCancelForm: false });
+    expect(profilesView(null, { formOpen: false, error: null }).state).toBe("loading");
+    expect(profilesView(null, { formOpen: false, error: "lỗi" }).state).toBe("error");
+  });
+
+  it("lists profiles as cards and picks one", () => {
+    const vm = profilesView(
+      [kiet, { ...kiet, id: "p2", name: "Helen", kind: "child", cefr: null }],
+      {
+        formOpen: false,
+        error: null,
+      },
+    );
+    expect(vm.cards.map((c) => c.subtitle)).toEqual(["Người lớn · B1", "Trẻ em"]);
+    const root = document.createElement("div");
+    const onPick = vi.fn();
+    const onOpenForm = vi.fn();
+    renderProfiles(root, vm, {
+      onPick,
+      onOpenForm,
+      onCreate: noop,
+      onCancelForm: noop,
+      onRetry: noop,
+    });
+    (root.querySelector('[data-profile="p2"]') as HTMLButtonElement).click();
+    expect(onPick).toHaveBeenCalledWith("p2");
+    (root.querySelector('[data-testid="add-profile"]') as HTMLButtonElement).click();
+    expect(onOpenForm).toHaveBeenCalled();
+    expect(root.querySelector("form")).toBeNull();
+  });
+
+  it("checks the form before sending it", () => {
+    const base = { kind: "child", occupation: " lớp 3 ", interests: "", goal: "15" };
+    expect(readProfileForm({ ...base, name: "  " })).toMatchObject({ ok: false });
+    expect(readProfileForm({ ...base, name: "x".repeat(41) })).toMatchObject({ ok: false });
+    expect(readProfileForm({ ...base, name: " Helen ", goal: "999" })).toEqual({
+      ok: true,
+      input: {
+        name: "Helen",
+        kind: "child",
+        occupation: "lớp 3",
+        interests: "",
+        dailyGoalMin: 10,
+        goalCefr: null,
+        goalMonths: 4,
+      },
+    });
+  });
+
+  it("submits the form, shows problems and can be cancelled", () => {
+    const root = document.createElement("div");
+    const onCreate = vi.fn();
+    const onCancelForm = vi.fn();
+    const onRetry = vi.fn();
+    const vm = profilesView([kiet], { formOpen: true, error: "Tên đã có" });
+    renderProfiles(root, vm, { onPick: noop, onOpenForm: noop, onCreate, onCancelForm, onRetry });
+    expect(root.textContent).toContain("Tên đã có");
+    const form = root.querySelector("form") as HTMLFormElement;
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(root.querySelector(".form-error")?.textContent).toContain("nhập tên");
+    (form.querySelector('[name="name"]') as HTMLInputElement).value = "Helen";
+    (form.querySelector('[name="kind"]') as HTMLSelectElement).value = "child";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Helen", kind: "child" }),
+    );
+    (root.querySelector(".form-actions .ghost") as HTMLButtonElement).click();
+    expect(onCancelForm).toHaveBeenCalled();
+    renderProfiles(root, profilesView(null, { formOpen: false, error: "Mất mạng" }), {
+      onPick: noop,
+      onOpenForm: noop,
+      onCreate,
+      onCancelForm,
+      onRetry,
+    });
+    (root.querySelector(".error-box button") as HTMLButtonElement).click();
+    expect(onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("home", () => {
+  const idea = {
+    id: "m1",
+    type: "listen_story",
+    skillId: "",
+    skillTitleVi: "",
+    titleEn: "A trip",
+    titleVi: "Chuyến đi",
+    whyVi: "Luyện nghe",
+    source: "roadmap",
+    status: "suggested",
+  };
+  const home: Home = {
+    profile: kiet,
+    recentLessons: [lesson("l1")],
+    totalLessons: 4,
+    suggestions: [idea],
+    game: { level: 2, xp: 70, xpNeeded: 140, streak: 3, bestStreak: 3 },
+    triangle: null,
+    activity: [],
+    weekXp: 0,
+    roadmap: null,
+    goal: null,
+  };
+
+  it("greets by the time of day", () => {
+    expect([6, 12, 15, 21].map(greetingFor)).toEqual([
+      "Chào buổi sáng",
+      "Chào buổi trưa",
+      "Chào buổi chiều",
+      "Chào buổi tối",
+    ]);
+  });
+
+  it("welcomes a new learner and invites a returning one", () => {
+    const fresh = homeView(
+      {
+        profile: kiet,
+        recentLessons: [],
+        totalLessons: 0,
+        suggestions: [idea],
+        game: null,
+        triangle: null,
+        activity: [],
+        weekXp: 0,
+        roadmap: null,
+        goal: null,
+      },
+      NOW,
+      null,
+    );
+    expect(fresh.topics).toEqual([]); // the first lesson is for getting to know Emma
+    expect(fresh.startLabel).toBe("Gặp Emma lần đầu");
+    expect(fresh.emptyText).toContain("Chưa có buổi học");
+    const vm = homeView(home, NOW, null);
+    expect(vm.greeting).toBe("Chào buổi tối, Kiệt!");
+    expect(vm.subtitle).toContain("4 buổi");
+    expect(vm.canSeeAll).toBe(true);
+    expect(vm.lessons[0]).toMatchObject({ durationText: "10 phút", turnsText: "12 lượt nói" });
+    expect(vm.topics).toEqual([
+      {
+        id: "m1",
+        icon: "headphones",
+        tone: "sky",
+        kind: "Nghe kể chuyện",
+        title: "Chuyến đi",
+        why: "Luyện nghe",
+      },
+    ]);
+    expect(vm.startLabel).toBe("Nói tự do");
+  });
+
+  it("starts a lesson, opens a past one, and reports trouble", () => {
+    const root = document.createElement("div");
+    const on = {
+      onStart: vi.fn(),
+      onStartTopic: vi.fn(),
+      onSkipTopic: vi.fn(),
+      onOpenLesson: vi.fn(),
+      onSeeAll: vi.fn(),
+      onRetry: vi.fn(),
+    };
+    renderHome(root, homeView(home, NOW, null), on);
+    (root.querySelector("[data-testid=topic-start]") as HTMLButtonElement).click();
+    (root.querySelector("[data-topic=m1] .ghost") as HTMLButtonElement).click();
+    expect(on.onStartTopic).toHaveBeenCalledWith("m1");
+    expect(on.onSkipTopic).toHaveBeenCalledWith("m1");
+    (root.querySelector('[data-testid="start-lesson"]') as HTMLButtonElement).click();
+    (root.querySelector('[data-lesson="l1"]') as HTMLButtonElement).click();
+    (root.querySelector("section:last-child .ghost") as HTMLButtonElement).click();
+    expect(on.onStart).toHaveBeenCalled();
+    expect(on.onOpenLesson).toHaveBeenCalledWith("l1");
+    expect(on.onSeeAll).toHaveBeenCalled();
+    renderHome(root, homeView(null, NOW, null), on);
+    expect(root.textContent).toContain("Đang tải");
+    renderHome(root, homeView(null, NOW, "Mất mạng"), on);
+    (root.querySelector(".error-box button") as HTMLButtonElement).click();
+    expect(on.onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("history", () => {
+  it("pages through lessons", () => {
+    const data = { items: [lesson("l3"), lesson("l2")], meta: { total: 45, page: 2, limit: 20 } };
+    const vm = historyView(data, NOW, null);
+    expect(vm).toMatchObject({ pageText: "Trang 2/3", prevPage: 1, nextPage: 3 });
+    const root = document.createElement("div");
+    const on = { onOpenLesson: vi.fn(), onPage: vi.fn(), onRetry: vi.fn() };
+    renderHistory(root, vm, on);
+    const [prev, next] = [...root.querySelectorAll(".pager button")] as HTMLButtonElement[];
+    next?.click();
+    prev?.click();
+    expect(on.onPage.mock.calls).toEqual([[3], [1]]);
+    (root.querySelector('[data-lesson="l2"]') as HTMLButtonElement).click();
+    expect(on.onOpenLesson).toHaveBeenCalledWith("l2");
+  });
+
+  it("handles the empty, loading and error states", () => {
+    const empty = historyView({ items: [], meta: { total: 0, page: 1, limit: 20 } }, NOW, null);
+    expect(empty).toMatchObject({ emptyText: "Chưa có buổi học nào.", pageText: "" });
+    const root = document.createElement("div");
+    const on = { onOpenLesson: noop, onPage: noop, onRetry: vi.fn() };
+    renderHistory(root, empty, on);
+    expect(root.querySelector(".pager")).toBeNull();
+    renderHistory(root, historyView(null, NOW, null), on);
+    expect(root.textContent).toContain("Đang tải");
+    renderHistory(root, historyView(null, NOW, "Mất mạng"), on);
+    (root.querySelector(".error-box button") as HTMLButtonElement).click();
+    expect(on.onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("lesson detail", () => {
+  const detail: LessonDetail = {
+    lesson: lesson("l1"),
+    turns: [
+      { seq: 1, who: "teacher", lang: "en", text: "Hi <b>Kiet</b>!", interrupted: false },
+      { seq: 2, who: "learner", lang: "en", text: "I go market", interrupted: false },
+    ],
+    mistakes: [{ kind: "grammar", said: "I go", better: "I went", whyVi: "quá khứ" }],
+    metrics: null,
+    report: null,
+    mission: null,
+    xp: [],
+    badges: [],
+  };
+
+  it("shows the recap, the corrections and the transcript as plain text", () => {
+    const vm = lessonDetailView(detail, NOW, null);
+    expect(vm.title).toBe("Buổi học Hôm nay 09:05");
+    expect(vm.meta).toBe("10 phút · 12 lượt nói · Trình độ B1");
+    const root = document.createElement("div");
+    const on = {
+      onBack: vi.fn(),
+      onStart: vi.fn(),
+      onRetry: vi.fn(),
+      onRegrade: vi.fn(),
+      onHome: vi.fn(),
+    };
+    renderLessonDetail(root, vm, on);
+    expect(root.querySelector("b")).toBeNull(); // model text is never HTML
+    expect(root.querySelectorAll(".caption")).toHaveLength(2);
+    expect(root.textContent).toContain("I went");
+    expect(root.textContent).toContain("You talked about AWS.");
+    (root.querySelector(".ghost") as HTMLButtonElement).click();
+    (root.querySelector(".primary") as HTMLButtonElement).click();
+    expect(on.onBack).toHaveBeenCalled();
+    expect(on.onStart).toHaveBeenCalled();
+  });
+
+  it("copes with an empty lesson, loading and errors", () => {
+    const bare = {
+      lesson: lesson("l1", { recap: "", cefr: null }),
+      turns: [],
+      mistakes: [],
+      metrics: null,
+      report: null,
+      mission: null,
+      xp: [],
+      badges: [],
+    };
+    const vm = lessonDetailView(bare, NOW, null);
+    expect(vm.emptyText).toContain("chưa có lời thoại");
+    const root = document.createElement("div");
+    const on = { onBack: noop, onStart: noop, onRetry: vi.fn(), onRegrade: noop, onHome: noop };
+    renderLessonDetail(root, vm, on);
+    expect(root.querySelector(".recap")).toBeNull();
+    renderLessonDetail(root, lessonDetailView(null, NOW, null), on);
+    expect(root.textContent).toContain("Đang tải");
+    renderLessonDetail(root, lessonDetailView(null, NOW, "Mất mạng"), on);
+    (root.querySelector(".error-box button") as HTMLButtonElement).click();
+    expect(on.onRetry).toHaveBeenCalled();
+  });
+});
+
+describe("shell", () => {
+  it("highlights the right link and swaps the page for the call screen", () => {
+    expect([activeLink("home"), activeLink("lessonDetail"), activeLink("lesson")]).toEqual([
+      "home",
+      "history",
+      null,
+    ]);
+    const call = el("main", { class: "app" });
+    const ui = buildShell(call);
+    const base = {
+      profileName: "Kiệt",
+      profileInitial: "K",
+      profileHue: 120,
+      lessonActive: false,
+      xp: { levelText: "Cấp 2", xpText: "10/140 XP", percent: 7, streakText: "", streakDays: "0" },
+    };
+    renderShell(ui, { ...base, route: "home" });
+    expect(call.hidden).toBe(true);
+    expect(ui.page.hidden).toBe(false);
+    expect(ui.links.home.classList.contains("active")).toBe(true);
+    expect(ui.links.home.getAttribute("aria-current")).toBe("page");
+    expect(ui.profileName.textContent).toBe("Kiệt");
+    expect(ui.railXp.querySelector('[aria-label="Cấp 2"]')).not.toBeNull();
+    renderShell(ui, { ...base, route: "lesson", lessonActive: true });
+    expect(call.hidden).toBe(false);
+    expect(ui.page.hidden).toBe(true);
+    expect(ui.profileButton.disabled).toBe(true);
+    const click = new MouseEvent("click", { cancelable: true });
+    ui.links.history.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true); // no leaving mid-lesson
+    renderShell(ui, { ...base, route: "profiles", profileName: null });
+    expect(ui.profileButton.hidden).toBe(true);
+    expect(ui.root.dataset.route).toBe("profiles");
+  });
+});

@@ -1,0 +1,340 @@
+"""WebSocket protocol.
+
+Text frames are JSON; binary frames are `u32 LE header_len | header JSON | payload`.
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic.alias_generators import to_camel
+
+from tutor.errors import ProtocolError
+
+MAX_HEADER_BYTES = 64 * 1024
+MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
+_HEADER_LEN = struct.Struct("<I")
+
+
+class _Msg(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+
+    def to_wire(self) -> dict[str, Any]:
+        return self.model_dump(by_alias=True, mode="json")
+
+
+# ---------- client -> server ----------
+class Hello(_Msg):
+    type: Literal["hello"]
+    client_version: str
+    token: str
+    headphones: bool = False
+
+
+class LessonStart(_Msg):
+    type: Literal["lesson.start"]
+    # which character the learner sees (web/src/config.ts AVATARS key), for llm/avatar_looks.py
+    avatar: str | None = Field(default=None, max_length=32)
+    # who is learning (a profile id from /api/profiles); without it the lesson is not saved
+    profile_id: str | None = Field(default=None, max_length=64)
+    mission_id: str | None = Field(default=None, max_length=64)
+
+
+class LessonEnd(_Msg):
+    type: Literal["lesson.end"]
+
+
+class UtteranceAudioHeader(_Msg):
+    type: Literal["utterance.audio"]
+    utterance_id: str
+    sample_rate: Literal[16000]
+    # the learner started speaking while the teacher's audio was playing
+    overlap: bool = False
+
+
+class SpeechStarted(_Msg):
+    type: Literal["speech.started"]
+
+
+class BargeIn(_Msg):
+    type: Literal["barge_in"]
+    turn_id: int
+    segment_id: int
+    played_ms: int = Field(ge=0)
+
+
+class TurnForceEnd(_Msg):
+    type: Literal["turn.force_end"]
+
+
+class VisionOff(_Msg):
+    """The learner turned the camera off: forget the last photo."""
+
+    type: Literal["vision.off"]
+
+
+class HintRequest(_Msg):
+    """The learner pressed 'Gợi ý': they do not know what to say."""
+
+    type: Literal["hint.request"]
+
+
+class PlaybackSegmentEnd(_Msg):
+    type: Literal["playback.segment_end"]
+    turn_id: int
+    segment_id: int
+
+
+class PlaybackIdle(_Msg):
+    type: Literal["playback.idle"]
+    turn_id: int
+
+
+class VisionObservation(_Msg):
+    """Computed locally by MediaPipe in the browser; costs ~20 tokens instead of a photo."""
+
+    type: Literal["vision.observation"]
+    face_present: bool
+    looking_at_screen: bool = False
+
+
+class VisionFrameHeader(_Msg):
+    type: Literal["vision.frame"]
+    width: int = Field(gt=0, le=1920)
+    height: int = Field(gt=0, le=1920)
+    scene_changed: bool = False
+
+
+ClientJson = Annotated[
+    Hello
+    | LessonStart
+    | LessonEnd
+    | SpeechStarted
+    | BargeIn
+    | TurnForceEnd
+    | HintRequest
+    | VisionOff
+    | PlaybackSegmentEnd
+    | PlaybackIdle
+    | VisionObservation,
+    Field(discriminator="type"),
+]
+_client_json = TypeAdapter(ClientJson)
+
+
+# ---------- server -> client ----------
+class LessonGoal(_Msg):
+    """When a lesson counts (for XP and the streak): shown as progress on the call screen."""
+
+    seconds: int
+    turns: int
+    rounds: int
+
+
+class Ready(_Msg):
+    type: Literal["ready"] = "ready"
+    models: dict[str, str]
+    lesson_goal: LessonGoal | None = None
+
+
+class StateMsg(_Msg):
+    type: Literal["state"] = "state"
+    state: Literal["idle", "listening", "thinking", "speaking"]
+
+
+class WordOut(_Msg):
+    w: str
+    start: float
+    end: float
+    p: float
+
+
+class SttResult(_Msg):
+    type: Literal["stt.result"] = "stt.result"
+    utterance_id: str
+    text: str
+    language: str
+    words: tuple[WordOut, ...]
+
+
+class TurnPending(_Msg):
+    type: Literal["turn.pending"] = "turn.pending"
+
+
+class SpeechSegment(_Msg):
+    type: Literal["speech.segment"] = "speech.segment"
+    turn_id: int
+    segment_id: int
+    lang: Literal["en", "vi"]
+    text: str
+    # a gesture the teacher makes as this segment starts playing (in time with her words)
+    gesture: str | None = None
+    # the feeling her face shows from this segment on (same timing as the gesture)
+    mood: str | None = None
+
+
+class SpeechAudioHeader(_Msg):
+    type: Literal["speech.audio"] = "speech.audio"
+    turn_id: int
+    segment_id: int
+    seq: int
+    sample_rate: int
+    last: bool
+    lang: Literal["en", "vi"] = "en"
+    words: tuple[str, ...] = ()
+    wtimes: tuple[int, ...] = ()
+    wdurations: tuple[int, ...] = ()
+
+
+class AvatarMood(_Msg):
+    type: Literal["avatar.mood"] = "avatar.mood"
+    name: str
+
+
+class AvatarGesture(_Msg):
+    type: Literal["avatar.gesture"] = "avatar.gesture"
+    name: str
+
+
+class VisionRequest(_Msg):
+    """The teacher asked to look (<look/>): client sends a fresh frame now."""
+
+    type: Literal["vision.request"] = "vision.request"
+
+
+class Correction(_Msg):
+    type: Literal["correction"] = "correction"
+    kind: str
+    said: str
+    better: str
+    why_vi: str
+
+
+class Level(_Msg):
+    type: Literal["level"] = "level"
+    cefr: str
+    confidence: float
+
+
+class BargeConfirm(_Msg):
+    """Real learner words were heard over the teacher: stop her audio for this turn."""
+
+    type: Literal["barge.confirm"] = "barge.confirm"
+    turn_id: int
+
+
+class LessonSaved(_Msg):
+    """The lesson that just ended is stored; the client may show it."""
+
+    type: Literal["lesson.saved"] = "lesson.saved"
+    lesson_id: str
+
+
+class LessonReportReady(_Msg):
+    """Grading of a lesson finished (or failed): the client may reload its report."""
+
+    type: Literal["lesson.report_ready"] = "lesson.report_ready"
+    lesson_id: str
+
+
+class RoundResult(_Msg):
+    """One challenge round was scored: show it to the learner."""
+
+    type: Literal["round.result"] = "round.result"
+    kind: str
+    item: str
+    points: int
+    max_points: int
+    meaning_vi: str = ""
+    hints: int = 0
+    solved: bool = True
+    percent: int | None = None
+    said: str = ""
+
+
+class TurnEnd(_Msg):
+    type: Literal["turn.end"] = "turn.end"
+    turn_id: int
+    interrupted: bool
+
+
+class Metrics(_Msg):
+    type: Literal["metrics"] = "metrics"
+    turn_id: int
+    stt_ms: int | None = None
+    ttft_ms: int | None = None
+    tts_first_ms: int | None = None
+    e2e_ms: int | None = Field(default=None, alias="e2eMs")
+
+
+class ErrorMsg(_Msg):
+    type: Literal["error"] = "error"
+    code: str
+    message_vi: str
+    recoverable: bool
+
+
+ServerMsg = (
+    BargeConfirm
+    | AvatarMood
+    | AvatarGesture
+    | VisionRequest
+    | Ready
+    | StateMsg
+    | SttResult
+    | TurnPending
+    | SpeechSegment
+    | Correction
+    | Level
+    | TurnEnd
+    | LessonSaved
+    | LessonReportReady
+    | RoundResult
+    | Metrics
+    | ErrorMsg
+)
+
+
+# ---------- codecs ----------
+def parse_client_json(raw: str) -> ClientJson:
+    try:
+        return _client_json.validate_json(raw)
+    except ValidationError as exc:
+        raise ProtocolError(f"bad client message: {exc.errors()[:1]}") from exc
+
+
+def encode_binary(header: dict[str, Any], payload: bytes) -> bytes:
+    head = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(head) > MAX_HEADER_BYTES or len(payload) > MAX_PAYLOAD_BYTES:
+        raise ProtocolError("binary frame too large")
+    return _HEADER_LEN.pack(len(head)) + head + payload
+
+
+def decode_binary(frame: bytes) -> tuple[dict[str, Any], bytes]:
+    if len(frame) < _HEADER_LEN.size:
+        raise ProtocolError("binary frame too short")
+    (head_len,) = _HEADER_LEN.unpack_from(frame)
+    if head_len > MAX_HEADER_BYTES or _HEADER_LEN.size + head_len > len(frame):
+        raise ProtocolError("bad binary header length")
+    payload = frame[_HEADER_LEN.size + head_len :]
+    if len(payload) > MAX_PAYLOAD_BYTES:
+        raise ProtocolError("binary payload too large")
+    try:
+        header = json.loads(frame[_HEADER_LEN.size : _HEADER_LEN.size + head_len])
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ProtocolError("binary header is not JSON") from exc
+    if not isinstance(header, dict):
+        raise ProtocolError("binary header must be an object")
+    return header, payload
+
+
+def parse_binary_header(header: dict[str, Any]) -> UtteranceAudioHeader | VisionFrameHeader:
+    try:
+        if header.get("type") == "vision.frame":
+            return VisionFrameHeader.model_validate(header)
+        return UtteranceAudioHeader.model_validate(header)
+    except ValidationError as exc:
+        raise ProtocolError("bad binary header") from exc

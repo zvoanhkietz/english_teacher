@@ -1,0 +1,249 @@
+import { describe, expect, it, vi } from "vitest";
+import type { LessonDetail } from "../../src/api/schemas";
+import { lessonDetailSchema } from "../../src/api/schemas";
+import { LEVELS } from "../../src/pages/levels";
+import { renderReport, reportView } from "../../src/pages/report";
+import { layoutRoad, ROAD_WIDTH, roadmapView, WIDE_ROAD_WIDTH } from "../../src/pages/roadmap";
+import { challengeSheetView, openChallengeSheet } from "../../src/ui/challenge-sheet";
+import { roundCardView, showRoundCard } from "../../src/ui/round-card";
+
+const rules = {
+  type: "vocab_guess",
+  scored: true,
+  howTo: ["Emma đọc định nghĩa.", "Đúng ngay: 10 điểm."],
+  xp: [
+    { text: "Điểm thử thách", delta: "+điểm÷4" },
+    { text: "Bỏ dở buổi", delta: "−10" },
+  ],
+  note: "XP không xuống dưới 0.",
+};
+
+describe("rules before a challenge", () => {
+  it("splits XP rules into gains and losses", () => {
+    const vm = challengeSheetView({ type: "vocab_guess", title: "Đồ dùng", why: "" }, rules);
+    expect(vm.kind).toBe("Đoán từ");
+    expect(vm.gains.map((r) => r.delta)).toEqual(["+điểm÷4"]);
+    expect(vm.losses.map((r) => r.delta)).toEqual(["−10"]);
+  });
+
+  it("starts only on Bắt đầu; Escape or a click outside means later", () => {
+    const host = document.createElement("div");
+    const vm = challengeSheetView({ type: "quick_fire", title: "Nhanh", why: "Vì vui" }, rules);
+    const onStart = vi.fn();
+    const onCancel = vi.fn();
+    const overlay = openChallengeSheet(host, vm, onStart, onCancel);
+    expect(host.querySelector("[role=dialog]")?.getAttribute("aria-label")).toBe(
+      "Phản xạ nhanh: Nhanh",
+    );
+    overlay.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(host.children).toHaveLength(0);
+    openChallengeSheet(host, vm, onStart);
+    (host.querySelector("[data-testid=challenge-start]") as HTMLButtonElement).click();
+    expect(onStart).toHaveBeenCalledOnce();
+    const again = openChallengeSheet(host, vm, onStart, onCancel);
+    again.dispatchEvent(new MouseEvent("click"));
+    expect(onCancel).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("round cards", () => {
+  const base = { item: "umbrella", maxPoints: 10, meaningVi: "cái ô", hints: 0, solved: true };
+
+  it("say how each kind of round went", () => {
+    expect(roundCardView({ ...base, kind: "vocab", points: 10, percent: null })).toMatchObject({
+      tone: "good",
+      score: "+10",
+      title: "Đúng ngay!: umbrella",
+      detail: "cái ô",
+    });
+    expect(
+      roundCardView({ ...base, kind: "vocab", points: 6, hints: 2, percent: null }).title,
+    ).toBe("Đúng sau 2 gợi ý: umbrella");
+    expect(
+      roundCardView({ ...base, kind: "vocab", points: 1, solved: false, percent: null }),
+    ).toMatchObject({ tone: "low", title: "Đáp án: umbrella" });
+    expect(roundCardView({ ...base, kind: "shadow", points: 6, percent: 64 })).toMatchObject({
+      tone: "ok",
+      score: "64%",
+      title: "Độ khớp phát âm",
+    });
+    expect(
+      roundCardView({ ...base, kind: "quick", points: 0, solved: false, percent: null }).title,
+    ).toBe("Chưa đúng");
+  });
+
+  it("pops up, replaces the previous card and goes away", () => {
+    const host = document.createElement("div");
+    const timers: (() => void)[] = [];
+    const later = (run: () => void) => timers.push(run);
+    showRoundCard(host, { ...base, kind: "quick", points: 10, percent: null }, later);
+    showRoundCard(host, { ...base, kind: "quick", points: 7, percent: null }, later);
+    expect(host.querySelectorAll(".round-card")).toHaveLength(1);
+    for (const run of timers) run();
+    expect(host.querySelectorAll(".round-card")).toHaveLength(0);
+  });
+});
+
+describe("the challenge in the report", () => {
+  it("lists every round with its points, also for a lesson too short to grade", () => {
+    const parsed: LessonDetail = lessonDetailSchema.parse({
+      lesson: {
+        id: "l1",
+        profileId: "p1",
+        startedAt: "2026-12-01T10:00:00Z",
+        endedAt: null,
+        durationS: 80,
+        status: "skipped",
+        learnerTurns: 3,
+        learnerSeconds: 10,
+        recap: "",
+        cefr: null,
+      },
+      turns: [],
+      mistakes: [],
+      report: {
+        challenge: {
+          score: 57,
+          rounds: 2,
+          passed: false,
+          items: [
+            { kind: "vocab", item: "umbrella", points: 10, max_points: 10, meaning_vi: "cái ô" },
+            { kind: "shadow", item: "I like tea.", points: 8, max_points: 10, percent: 80 },
+          ],
+        },
+      },
+    });
+    const vm = reportView(parsed);
+    expect(vm.overall).toBeNull();
+    expect(vm.challenge?.rounds).toEqual([
+      { title: "umbrella", detail: "cái ô · đúng ngay", points: "10/10" },
+      { title: "I like tea.", detail: "Nói theo", points: "80%" },
+    ]);
+    const root = renderReport(vm, vi.fn());
+    expect(root.querySelector("[data-testid=challenge]")?.textContent).toContain("Chưa đạt");
+  });
+});
+
+describe("the road", () => {
+  it("each stretch has its vehicle, and wide screens zigzag further", () => {
+    expect(LEVELS.map((l) => l.vehicle)).toEqual(["bike", "moped", "motorbike", "car"]);
+    const skills = Array.from({ length: 8 }, (_, i) => ({
+      id: `s${i}`,
+      missionTypes: [],
+      title: "S",
+      strand: "speak" as const,
+      percent: 0,
+      mastered: false,
+      locked: false,
+    }));
+    const block = {
+      level: "A1",
+      info: LEVELS[0] as (typeof LEVELS)[number],
+      state: "open" as const,
+      caption: "",
+      current: true,
+      mastered: 0,
+      skills,
+    };
+    const narrow = layoutRoad([block]);
+    const wide = layoutRoad([block], true);
+    expect([narrow.width, wide.width]).toEqual([ROAD_WIDTH, WIDE_ROAD_WIDTH]);
+    const spread = (nodes: typeof narrow.nodes, w: number) => {
+      const xs = nodes.map((n) => n.x / w);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(spread(wide.nodes, wide.width)).toBeGreaterThan(spread(narrow.nodes, narrow.width));
+    expect(Math.min(...narrow.nodes.map((n) => n.x))).toBeGreaterThanOrEqual(58); // stops fit
+    const vm = roadmapView(
+      {
+        current: "A1",
+        levels: [
+          {
+            level: "A1",
+            state: "open",
+            mastered: 0,
+            skills: [
+              {
+                id: "a",
+                missionTypes: ["free_talk"],
+                strand: "speak",
+                titleVi: "A",
+                canDoEn: "can a",
+                mastery: 0,
+                ratings: 0,
+                mastered: false,
+              },
+            ],
+          },
+        ],
+      },
+      null,
+      null,
+      true,
+    );
+    expect(vm.vehicle?.vehicle).toBe("bike");
+    expect(vm.width).toBe(WIDE_ROAD_WIDTH);
+  });
+});
+
+describe("story and clarify games", () => {
+  const base = { maxPoints: 10, meaningVi: "", hints: 0, percent: null };
+
+  it("round cards say how the part or the question went", () => {
+    expect(
+      roundCardView({ ...base, kind: "story", item: "part 1", points: 10, solved: true }).title,
+    ).toBe("Đoạn kể rất hay!");
+    expect(
+      roundCardView({ ...base, kind: "story", item: "p", points: 4, solved: true }).title,
+    ).toBe("Kể dài hơn nữa nhé");
+    expect(
+      roundCardView({ ...base, kind: "story", item: "p", points: 2, solved: false }).title,
+    ).toBe("Lạc khỏi câu chuyện");
+    const asked = roundCardView({
+      ...base,
+      kind: "clarify",
+      item: "Meet there.",
+      points: 10,
+      solved: true,
+    });
+    expect(asked).toMatchObject({ title: "Hỏi đúng chỗ!", detail: "Meet there.", tone: "good" });
+    expect(
+      roundCardView({ ...base, kind: "clarify", item: "x", points: 4, solved: true }).title,
+    ).toBe("Hỏi chưa đúng chỗ");
+  });
+
+  it("the report shows what was said in each part and question", () => {
+    const parsed = lessonDetailSchema.parse({
+      lesson: {
+        id: "l1",
+        profileId: "p1",
+        startedAt: "2026-12-01T10:00:00Z",
+        endedAt: null,
+        durationS: 300,
+        status: "skipped",
+        learnerTurns: 5,
+        learnerSeconds: 60,
+        recap: "",
+        cefr: null,
+      },
+      turns: [],
+      mistakes: [],
+      report: {
+        challenge: {
+          score: 70,
+          rounds: 2,
+          passed: false,
+          items: [
+            { kind: "story", item: "part 1", points: 7, max_points: 10, said: "The dog ran away." },
+            { kind: "clarify", item: "Meet there.", points: 10, max_points: 10, said: "Where?" },
+          ],
+        },
+      },
+    });
+    expect(reportView(parsed).challenge?.rounds).toEqual([
+      { title: "The dog ran away.", detail: "Đoạn kể", points: "7/10" },
+      { title: "Meet there.", detail: "Bạn hỏi: Where?", points: "10/10" },
+    ]);
+  });
+});

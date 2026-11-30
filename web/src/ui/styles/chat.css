@@ -1,0 +1,315 @@
+/* ---------- conversation ---------- */
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+/* chat hidden: a pure video call, no text on screen */
+.app[data-chat="closed"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app[data-chat="closed"] .chat {
+  display: none;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  flex: 1;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tab.active {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.captions,
+.corrections {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.captions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-anchor: none; /* we decide when to follow the conversation */
+}
+
+.empty {
+  margin: auto 0;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.corrections .empty {
+  margin-top: 32px;
+}
+
+.caption {
+  max-width: 85%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  background: var(--teacher-bubble);
+}
+
+.caption.new {
+  animation: pop 0.25s ease-out; /* only freshly added bubbles animate */
+}
+
+.caption.teacher {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+}
+
+.caption.learner {
+  align-self: flex-end;
+  background: var(--learner-bubble);
+  color: var(--learner-ink);
+  border-bottom-right-radius: 6px;
+}
+
+.caption .who {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.65;
+}
+
+/* Emma's Vietnamese explanation: its own bubble under the English one */
+.caption.teacher.lang-vi {
+  background: var(--teacher-vi-bubble);
+  border-left: 3px solid var(--teacher-vi-edge);
+}
+
+@keyframes pop {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  animation: pop 0.3s ease-out;
+}
+
+.card .kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.card p {
+  margin: 2px 0;
+}
+
+.card .said {
+  color: var(--bad);
+  text-decoration: line-through;
+}
+
+.card .better {
+  color: var(--good);
+  font-weight: 650;
+}
+
+.card .why {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.metrics {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--overlay);
+  color: #fff;
+  font:
+    12px ui-monospace,
+    monospace;
+}
+
+/* turn bar under the conversation */
+.turn {
+  --c: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 12px 12px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  background: color-mix(in srgb, var(--c) 14%, var(--panel));
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    background 0.3s,
+    border-color 0.3s;
+}
+
+.turn[data-turn="you"],
+.turn[data-turn="you-speaking"] {
+  --c: var(--turn-you);
+}
+
+.turn[data-turn="emma-thinking"] {
+  --c: var(--turn-think);
+}
+
+.turn[data-turn="emma-speaking"] {
+  --c: var(--turn-emma);
+}
+
+.turn-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.turn[data-turn="you"] .turn-dot,
+.turn[data-turn="you-speaking"] .turn-dot {
+  animation: blink 1.2s ease-in-out infinite;
+}
+
+.turn-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  flex: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  cursor: pointer;
+}
+
+.hint:hover {
+  transform: translateY(-1px);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cue-icon i,
+  .turn-dot,
+  .backdrop,
+  .light,
+  .mic .ring,
+  .card,
+  .caption {
+    animation: none;
+  }
+}
+
+/* the navigation rail and the open chat leave less room for the call's labels */
+@media (max-width: 1100px) {
+  .tools {
+    display: none;
+  }
+}
+
+@media (max-width: 1500px) {
+  .app[data-chat="open"] .chip span {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .chip span {
+    display: none;
+  }
+}
+
+/* phones: the call fills the screen; the chat, when opened, takes the lower part */
+@media (max-width: 760px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .app[data-chat="open"] {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 42%);
+  }
+
+  .camera {
+    top: 64px;
+    right: 10px;
+    bottom: auto;
+    width: 84px;
+  }
+
+  .controls {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    row-gap: 10px;
+  }
+
+  .toggles {
+    justify-self: center;
+    order: 2;
+  }
+
+  .chip {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .call-top {
+    flex-wrap: wrap;
+  }
+
+  .mission-card {
+    top: 112px;
+  }
+
+  .round-card {
+    top: 180px;
+  }
+}

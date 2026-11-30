@@ -1,0 +1,53 @@
+"""Vietnamese TTS: VieNeu-TTS v3 Turbo (ONNX, CPU, fp32), streamed and resampled 48k -> 24k."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import AsyncIterator, Iterator
+from typing import Any
+
+import numpy as np
+import soxr
+
+from tutor.audio.pcm import pcm16_bytes
+from tutor.threading_utils import SingleThreadModel
+from tutor.tts.base import TtsChunk, stream_from_thread
+
+SOURCE_RATE = 48000
+SAMPLE_RATE = 24000
+
+
+class VieneuEngine:
+    """No word timings: Vietnamese lip-sync is audio-driven on the client."""
+
+    sample_rate = SAMPLE_RATE
+
+    def __init__(self, voice: str) -> None:
+        self._voice = voice
+        self._model = SingleThreadModel("tts-vi", lambda: _load(voice))
+
+    def wait_loaded(self) -> None:
+        self._model.wait_loaded()
+
+    def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
+        def produce(tts: Any, stop: threading.Event) -> Iterator[TtsChunk]:
+            resampler = soxr.ResampleStream(SOURCE_RATE, SAMPLE_RATE, 1, dtype="float32")
+            for frame in tts.infer_stream(text, voice=self._voice):
+                if stop.is_set():
+                    return
+                out = resampler.resample_chunk(np.asarray(frame, dtype=np.float32))
+                if len(out):
+                    yield TtsChunk(pcm16_bytes(out))
+            tail = resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
+            if len(tail):
+                yield TtsChunk(pcm16_bytes(tail))
+
+        return stream_from_thread(self._model, produce)
+
+
+def _load(voice: str) -> Any:
+    from vieneu import Vieneu
+
+    tts = Vieneu(precision="fp32")
+    list(tts.infer_stream("Xin chào.", voice=voice))
+    return tts

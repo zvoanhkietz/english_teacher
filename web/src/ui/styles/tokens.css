@@ -1,0 +1,90 @@
+/* ---------- design tokens: warm, young and friendly; light and dark ---------- */
+:root {
+  /* brand and skill colours (Nói = coral, Nghe = sky, Từ vựng = violet) */
+  --teal: #10a39b;
+  --coral: #ff7a59;
+  --sky: #3b9eff;
+  --violet: #8b6cf6;
+  --sun: #ffb020;
+  --teal-soft: #dcf5f2;
+  --coral-soft: #ffe8e0;
+  --sky-soft: #e0efff;
+  --violet-soft: #ece6ff;
+  --sun-soft: #fff1d2;
+
+  --app-bg: #fff8f0;
+  --panel: #ffffff;
+  --panel-2: #f7f0e8;
+  --ink: #1d2330;
+  --muted: #6b7280;
+  --line: #efe6dc;
+  --accent: var(--teal);
+  --listen: var(--sky);
+  --think: var(--sun);
+  /* whose turn: the learner = green, Emma = blue, Emma thinking = amber */
+  --turn-you: #1fb37f;
+  --turn-emma: var(--sky);
+  --turn-think: var(--sun);
+  --speak: #1fb37f;
+  --bad: #e5484d;
+  --good: #12a150;
+  --teacher-bubble: #f4efe9;
+  --teacher-vi-bubble: #fff3dc;
+  --teacher-vi-edge: var(--sun);
+  --learner-bubble: var(--teal);
+  --learner-ink: #ffffff;
+  --overlay: rgb(16 18 22 / 0.55);
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 24px rgb(60 40 20 / 0.08);
+  --shadow-lift: 0 12px 32px rgb(60 40 20 / 0.14);
+  --chat-w: clamp(340px, 32vw, 500px);
+  --gap: 18px;
+  --radius: 24px;
+  --radius-sm: 16px;
+  --font:
+    ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --teal-soft: #11332f;
+    --coral-soft: #3a2119;
+    --sky-soft: #162a42;
+    --violet-soft: #251f42;
+    --sun-soft: #3a2d12;
+    --app-bg: #12141a;
+    --panel: #1b1e26;
+    --panel-2: #232733;
+    --ink: #eef0f4;
+    --muted: #a0a8b6;
+    --line: #2b303c;
+    --teacher-bubble: #262a35;
+    --teacher-vi-bubble: #322a1c;
+    --good: #4cd48c;
+    --bad: #ff7b7f;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+    --shadow-lift: 0 12px 32px rgb(0 0 0 / 0.4);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--ink);
+  font: 16px / 1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.lc {
+  flex: none;
+  vertical-align: middle;
+}

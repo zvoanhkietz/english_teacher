@@ -1,0 +1,92 @@
+"""Runtime settings. Thresholds live here, never inline in code."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# The app only answers its own Mac: requests must name one of these hosts.
+ALLOWED_HOSTS = ("127.0.0.1", "localhost")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="TUTOR_", extra="ignore", frozen=True)
+
+    host: str = "127.0.0.1"
+    port: int = 8787
+    allowed_origins: tuple[str, ...] = (
+        "http://localhost:5173",
+        "http://localhost:8787",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:8787",
+    )
+    fake: bool = False
+
+    # Claude
+    # Measured 2026-11-30 with the teacher prompt: claude-sonnet-5 without thinking = 0.68 s to
+    # first token (sonnet 5.5 low effort = 0.97 s; thinking cannot be disabled on 5.5 models).
+    model: str = "claude-sonnet-5"
+    effort: Literal["low", "medium", "high"] | None = None
+    disable_thinking: bool = True
+    claude_oauth_token: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("CLAUDE_CODE_OAUTH_TOKEN")
+    )
+    claude_cwd: Path = PROJECT_ROOT / "data" / "claude_cwd"
+    # grading after each lesson: one extra Claude call (None = the teacher's model)
+    eval_model: str | None = None
+    eval_timeout_s: float = 90.0
+    # shorter lessons are kept but not graded
+    eval_min_turns: int = 3
+    eval_min_seconds: float = 90.0
+
+    # speech
+    stt_repo: str = "mlx-community/whisper-large-v3-turbo"
+    smart_turn_repo: str = "pipecat-ai/smart-turn-v3"
+    smart_turn_file: str = "smart-turn-v3.2-cpu.onnx"
+    # A young, anime-style girl: Kokoro's best voice raised ~4 semitones (202 -> ~255 Hz) and
+    # VieNeu's highest natural female voice (Trúc Ly, ~273 Hz) so both languages match.
+    voice_en: str = "af_heart"
+    voice_en_pitch_semitones: float = 4.0
+    voice_vi: str = "Trúc Ly"
+
+    # local lesson journal (text only, no audio/images) for reviewing and tuning lessons
+    journal_dir: Path | None = PROJECT_ROOT / "data" / "logs"
+    # learner utterances as WAV on this Mac, to debug turn-taking (set empty to disable)
+    debug_audio_dir: Path | None = PROJECT_ROOT / "data" / "debug" / "utterances"
+    tts_sample_rate: int = 24000
+
+    # turn-taking (seconds / probabilities)
+    turn_complete_threshold: float = 0.65
+    # journals (3 lessons, 56 low-score turns): ~1 in 4 continue, mostly before the score is
+    # even in (that cancels this wait); later continuations merge via cancel-and-resend
+    force_commit_silence_s: float = 1.2
+    silence_nudge_s: float = 10.0
+    max_silence_nudges: int = 2
+    min_utterance_s: float = 0.3
+    no_speech_drop: float = 0.6
+    compression_ratio_drop: float = 2.4
+    short_turn_words: int = 3
+    short_turn_wait_s: float = 1.5
+    unfinished_wait_s: float = 2.5
+    unclear_word_probability: float = 0.6
+
+    # camera: photos go to Claude only when vision_policy allows (see llm/vision_policy.py)
+    camera_mode: Literal["off", "eco", "rich"] = "eco"
+    max_frames_per_session: int = 15
+    frame_min_gap_turns: int = 3
+    face_away_s: float = 5.0
+    avatar: bool = True
+
+    # learner profiles and lesson history (SQLite). None = in memory: nothing is kept (tests)
+    db_path: Path | None = PROJECT_ROOT / "data" / "tutor.db"
+
+
+def load_settings(env_file: Path | None = PROJECT_ROOT / ".env") -> Settings:
+    """App entry point loads .env (personal token); tests pass env_file=None."""
+    if env_file is not None and env_file.exists():
+        return Settings(_env_file=env_file)
+    return Settings()

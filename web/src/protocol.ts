@@ -1,0 +1,183 @@
+/** WebSocket protocol (mirror of server/src/tutor/protocol.py). */
+import { z } from "zod";
+
+export const MAX_HEADER_BYTES = 64 * 1024;
+
+const phase = z.enum(["idle", "listening", "thinking", "speaking"]);
+export type Phase = z.infer<typeof phase>;
+
+const serverJson = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("ready"),
+    models: z.record(z.string(), z.string()),
+    lessonGoal: z
+      .object({ seconds: z.number(), turns: z.number(), rounds: z.number() })
+      .nullable()
+      .default(null),
+  }),
+  z.object({ type: z.literal("state"), state: phase }),
+  z.object({
+    type: z.literal("stt.result"),
+    utteranceId: z.string(),
+    text: z.string(),
+    language: z.string(),
+    words: z.array(z.object({ w: z.string(), start: z.number(), end: z.number(), p: z.number() })),
+  }),
+  z.object({ type: z.literal("turn.pending") }),
+  z.object({
+    type: z.literal("speech.segment"),
+    turnId: z.number().int(),
+    segmentId: z.number().int(),
+    lang: z.enum(["en", "vi"]),
+    text: z.string(),
+    gesture: z.string().nullable().optional(),
+    mood: z.string().nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("correction"),
+    kind: z.string(),
+    said: z.string(),
+    better: z.string(),
+    whyVi: z.string(),
+  }),
+  z.object({ type: z.literal("level"), cefr: z.string(), confidence: z.number() }),
+  z.object({ type: z.literal("avatar.mood"), name: z.string() }),
+  z.object({ type: z.literal("avatar.gesture"), name: z.string() }),
+  z.object({ type: z.literal("vision.request") }),
+  z.object({ type: z.literal("barge.confirm"), turnId: z.number().int() }),
+  z.object({ type: z.literal("turn.end"), turnId: z.number().int(), interrupted: z.boolean() }),
+  z.object({ type: z.literal("lesson.saved"), lessonId: z.string() }),
+  z.object({ type: z.literal("lesson.report_ready"), lessonId: z.string() }),
+  z.object({
+    type: z.literal("round.result"),
+    kind: z.string(),
+    item: z.string(),
+    points: z.number(),
+    maxPoints: z.number(),
+    meaningVi: z.string().default(""),
+    hints: z.number().default(0),
+    solved: z.boolean().default(true),
+    percent: z.number().nullable().default(null),
+    said: z.string().default(""),
+  }),
+  z.object({
+    type: z.literal("metrics"),
+    turnId: z.number().int(),
+    sttMs: z.number().nullable().optional(),
+    ttftMs: z.number().nullable().optional(),
+    ttsFirstMs: z.number().nullable().optional(),
+    e2eMs: z.number().nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("error"),
+    code: z.string(),
+    messageVi: z.string(),
+    recoverable: z.boolean(),
+  }),
+]);
+export type ServerJson = z.infer<typeof serverJson>;
+export type ServerOf<T extends ServerJson["type"]> = Extract<ServerJson, { type: T }>;
+
+const speechAudioHeader = z.object({
+  type: z.literal("speech.audio"),
+  turnId: z.number().int(),
+  segmentId: z.number().int(),
+  seq: z.number().int(),
+  sampleRate: z.number().int().positive(),
+  last: z.boolean(),
+  lang: z.enum(["en", "vi"]).default("en"),
+  words: z.array(z.string()).default([]),
+  wtimes: z.array(z.number()).default([]),
+  wdurations: z.array(z.number()).default([]),
+});
+export type SpeechAudioHeader = z.infer<typeof speechAudioHeader>;
+
+export interface SpeechAudio {
+  readonly header: SpeechAudioHeader;
+  readonly pcm16: Int16Array;
+}
+
+export type ClientJson =
+  | { type: "hello"; clientVersion: string; token: string; headphones: boolean }
+  | { type: "lesson.start"; avatar?: string; profileId?: string; missionId?: string }
+  | { type: "lesson.end" }
+  | { type: "speech.started" }
+  | { type: "barge_in"; turnId: number; segmentId: number; playedMs: number }
+  | { type: "turn.force_end" }
+  | { type: "hint.request" }
+  | { type: "vision.off" }
+  | { type: "playback.segment_end"; turnId: number; segmentId: number }
+  | { type: "playback.idle"; turnId: number }
+  | { type: "vision.observation"; facePresent: boolean; lookingAtScreen: boolean };
+
+export function parseServerJson(raw: string): ServerJson | null {
+  try {
+    const result = serverJson.safeParse(JSON.parse(raw));
+    return result.success ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function encodeBinary(header: Record<string, unknown>, payload: ArrayBuffer): ArrayBuffer {
+  const head = new TextEncoder().encode(JSON.stringify(header));
+  if (head.byteLength > MAX_HEADER_BYTES) throw new Error("binary header too large");
+  const out = new Uint8Array(4 + head.byteLength + payload.byteLength);
+  new DataView(out.buffer).setUint32(0, head.byteLength, true);
+  out.set(head, 4);
+  out.set(new Uint8Array(payload), 4 + head.byteLength);
+  return out.buffer;
+}
+
+export function decodeBinary(frame: ArrayBuffer): { header: unknown; payload: ArrayBuffer } {
+  if (frame.byteLength < 4) throw new Error("binary frame too short");
+  const headLen = new DataView(frame).getUint32(0, true);
+  if (headLen > MAX_HEADER_BYTES || 4 + headLen > frame.byteLength) {
+    throw new Error("bad binary header length");
+  }
+  const header: unknown = JSON.parse(new TextDecoder().decode(new Uint8Array(frame, 4, headLen)));
+  return { header, payload: frame.slice(4 + headLen) };
+}
+
+export function parseSpeechAudio(frame: ArrayBuffer): SpeechAudio | null {
+  try {
+    const { header, payload } = decodeBinary(frame);
+    const parsed = speechAudioHeader.safeParse(header);
+    if (!parsed.success || payload.byteLength % 2 !== 0) return null;
+    return { header: parsed.data, pcm16: new Int16Array(payload) };
+  } catch {
+    return null;
+  }
+}
+
+/** `overlap`: the learner started speaking while the teacher's audio was playing. */
+export function utteranceFrame(
+  utteranceId: string,
+  audio: Float32Array,
+  overlap = false,
+): ArrayBuffer {
+  const copy = new Float32Array(audio); // little-endian on every platform we target
+  return encodeBinary(
+    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap },
+    copy.buffer,
+  );
+}
+
+export interface VisionFrame {
+  readonly jpeg: ArrayBuffer;
+  readonly width: number;
+  readonly height: number;
+  readonly sceneChanged: boolean;
+}
+
+export function visionFrame(frame: VisionFrame): ArrayBuffer {
+  return encodeBinary(
+    {
+      type: "vision.frame",
+      width: frame.width,
+      height: frame.height,
+      sceneChanged: frame.sceneChanged,
+    },
+    frame.jpeg,
+  );
+}

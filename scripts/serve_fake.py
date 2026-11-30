@@ -1,0 +1,27 @@
+"""Serve the built UI with fake engines (no models, no Claude). Used by `make fake` and E2E.
+
+Port comes from TUTOR_PORT (default 8787) so E2E can run beside a real server.
+"""
+
+import os
+
+import uvicorn
+
+from tutor.config import Settings
+from tutor.main import create_app
+
+if __name__ == "__main__":
+    port = int(os.environ.get("TUTOR_PORT", "8787"))
+    origins = (f"http://localhost:{port}", f"http://127.0.0.1:{port}")
+    settings = Settings(
+        _env_file=None,
+        fake=True,
+        port=port,
+        allowed_origins=origins,
+        journal_dir=None,  # tests must not mix into the real lesson journals
+        debug_audio_dir=None,
+        db_path=None,  # in memory: every run starts with no profiles
+        eval_min_turns=1,  # e2e lessons are short: grade them anyway
+        eval_min_seconds=0,
+    )
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=port)

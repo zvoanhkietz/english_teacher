@@ -1,0 +1,189 @@
+/** UI state: an immutable value updated by a pure reducer. */
+import { MAX_CAPTIONS, MAX_CORRECTIONS } from "../config";
+import type { Phase, ServerJson } from "../protocol";
+
+export type Connection = "disconnected" | "connecting" | "connected";
+
+export interface Caption {
+  readonly id: string;
+  readonly who: "teacher" | "learner";
+  readonly lang: string;
+  readonly text: string;
+}
+
+export interface CorrectionCard {
+  readonly id: number;
+  readonly kind: string;
+  readonly said: string;
+  readonly better: string;
+  readonly whyVi: string;
+}
+
+export interface UiState {
+  readonly connection: Connection;
+  readonly lessonActive: boolean;
+  readonly phase: Phase;
+  readonly pending: boolean;
+  /** The microphone hears the learner right now (local VAD). */
+  readonly learnerSpeaking: boolean;
+  readonly headphones: boolean;
+  readonly captions: readonly Caption[];
+  readonly corrections: readonly CorrectionCard[];
+  readonly level: { readonly cefr: string; readonly confidence: number } | null;
+  readonly error: { readonly code: string; readonly message: string } | null;
+  readonly lastE2eMs: number | null;
+  readonly e2eHistory: readonly number[];
+  readonly showMetrics: boolean;
+}
+
+export const initialState: UiState = {
+  connection: "disconnected",
+  lessonActive: false,
+  phase: "idle",
+  pending: false,
+  learnerSpeaking: false,
+  headphones: false,
+  captions: [],
+  corrections: [],
+  level: null,
+  error: null,
+  lastE2eMs: null,
+  e2eHistory: [],
+  showMetrics: false,
+};
+
+export type Action =
+  | { type: "connection"; value: Connection }
+  | { type: "server"; msg: ServerJson }
+  | { type: "lesson"; active: boolean }
+  | { type: "headphones"; value: boolean }
+  | { type: "learnerSpeaking"; value: boolean }
+  | { type: "toggleMetrics" }
+  | { type: "localError"; code: string; message: string }
+  | { type: "clearError" };
+
+/** How far back a teacher segment looks for its turn's bubble (English and Vietnamese). */
+const MERGE_LOOKBACK = 4;
+
+function appendCaption(captions: readonly Caption[], caption: Caption): readonly Caption[] {
+  // A teacher turn shows as at most two bubbles: English, then Vietnamese. Every segment joins
+  // its turn's bubble for that language, so bubbles never interleave or repeat a key.
+  if (caption.who === "teacher") {
+    const from = Math.max(0, captions.length - MERGE_LOOKBACK);
+    const index = captions.findIndex((c, i) => i >= from && c.id === caption.id);
+    if (index !== -1) {
+      const target = captions[index] as Caption;
+      const merged = { ...target, text: `${target.text} ${caption.text}`.trim() };
+      return captions.map((c, i) => (i === index ? merged : c));
+    }
+  }
+  return [...captions, caption].slice(-MAX_CAPTIONS);
+}
+
+function onServer(state: UiState, msg: ServerJson): UiState {
+  switch (msg.type) {
+    case "state":
+      return { ...state, phase: msg.state, pending: msg.state === "listening" && state.pending };
+    case "stt.result":
+      return {
+        ...state,
+        pending: false,
+        captions: appendCaption(state.captions, {
+          id: `u-${msg.utteranceId}`,
+          who: "learner",
+          lang: msg.language,
+          text: msg.text,
+        }),
+      };
+    case "turn.pending":
+      return { ...state, pending: true };
+    case "speech.segment":
+      return {
+        ...state,
+        pending: false,
+        captions: appendCaption(state.captions, {
+          id: `t-${msg.turnId}-${msg.lang}`,
+          who: "teacher",
+          lang: msg.lang,
+          text: msg.text,
+        }),
+      };
+    case "correction": {
+      const id = (state.corrections[0]?.id ?? 0) + 1;
+      const card = { id, kind: msg.kind, said: msg.said, better: msg.better, whyVi: msg.whyVi };
+      return { ...state, corrections: [card, ...state.corrections].slice(0, MAX_CORRECTIONS) };
+    }
+    case "level":
+      return { ...state, level: { cefr: msg.cefr, confidence: msg.confidence } };
+    case "metrics":
+      if (msg.e2eMs == null) return state;
+      return {
+        ...state,
+        lastE2eMs: msg.e2eMs,
+        e2eHistory: [...state.e2eHistory, msg.e2eMs].slice(-50),
+      };
+    case "error":
+      return { ...state, error: { code: msg.code, message: msg.messageVi } };
+    default:
+      return state;
+  }
+}
+
+export function reduce(state: UiState, action: Action): UiState {
+  switch (action.type) {
+    case "connection":
+      return {
+        ...state,
+        connection: action.value,
+        lessonActive: action.value === "connected" ? state.lessonActive : false,
+      };
+    case "server":
+      return onServer(state, action.msg);
+    case "lesson":
+      return action.active
+        ? { ...state, lessonActive: true, captions: [], corrections: [], error: null }
+        : { ...state, lessonActive: false };
+    case "headphones":
+      return { ...state, headphones: action.value };
+    case "learnerSpeaking":
+      return state.learnerSpeaking === action.value
+        ? state
+        : { ...state, learnerSpeaking: action.value };
+    case "toggleMetrics":
+      return { ...state, showMetrics: !state.showMetrics };
+    case "localError":
+      return { ...state, error: { code: action.code, message: action.message } };
+    case "clearError":
+      return state.error === null ? state : { ...state, error: null };
+  }
+}
+
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? (sorted[mid] ?? null)
+    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+export class Store {
+  private state: UiState = initialState;
+  private readonly listeners = new Set<(s: UiState) => void>();
+
+  get current(): UiState {
+    return this.state;
+  }
+
+  dispatch(action: Action): void {
+    const next = reduce(this.state, action);
+    if (next === this.state) return;
+    this.state = next;
+    for (const fn of this.listeners) fn(next);
+  }
+
+  subscribe(fn: (s: UiState) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+}

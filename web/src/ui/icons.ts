@@ -1,0 +1,159 @@
+/**
+ * Line icons (Lucide, ISC licence), imported one by one so the bundle only carries what is used.
+ * Icons are decoration: they are hidden from screen readers; the text or aria-label next to them
+ * says what they mean.
+ */
+import {
+  ArrowLeft,
+  AudioLines,
+  Award,
+  Bike,
+  BookA,
+  BookOpen,
+  Car,
+  ChartColumn,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  Clock,
+  createElement,
+  Download,
+  Drama,
+  Ear,
+  Flag,
+  FlagTriangleRight,
+  Flame,
+  Headphones,
+  History,
+  House,
+  type IconNode,
+  Image,
+  Languages,
+  Lightbulb,
+  Lock,
+  MapPin,
+  MessageCircle,
+  Mic,
+  Moped,
+  Motorbike,
+  Mountain,
+  Plane,
+  Play,
+  Plus,
+  RefreshCw,
+  Repeat,
+  Route,
+  Settings,
+  Sparkles,
+  Star,
+  Target,
+  Timer,
+  Trash2,
+  TrendingUp,
+  Trophy,
+  UserRound,
+  WifiOff,
+  X,
+  Zap,
+} from "lucide";
+
+const ICONS = {
+  arrowLeft: ArrowLeft,
+  audio: AudioLines,
+  award: Award,
+  bike: Bike,
+  moped: Moped,
+  motorbike: Motorbike,
+  car: Car,
+  plane: Plane,
+  words: BookA,
+  timer: Timer,
+  image: Image,
+  help: CircleHelp,
+  book: BookOpen,
+  chart: ChartColumn,
+  check: Check,
+  chevron: ChevronRight,
+  clock: Clock,
+  download: Download,
+  drama: Drama,
+  ear: Ear,
+  flag: Flag,
+  finish: FlagTriangleRight,
+  flame: Flame,
+  headphones: Headphones,
+  history: History,
+  home: House,
+  languages: Languages,
+  lightbulb: Lightbulb,
+  lock: Lock,
+  pin: MapPin,
+  chat: MessageCircle,
+  mic: Mic,
+  mountain: Mountain,
+  play: Play,
+  plus: Plus,
+  refresh: RefreshCw,
+  repeat: Repeat,
+  route: Route,
+  settings: Settings,
+  sparkles: Sparkles,
+  star: Star,
+  target: Target,
+  trash: Trash2,
+  trend: TrendingUp,
+  trophy: Trophy,
+  user: UserRound,
+  offline: WifiOff,
+  close: X,
+  zap: Zap,
+} satisfies Record<string, IconNode>;
+
+export type LineIcon = keyof typeof ICONS;
+
+export function lineIcon(name: LineIcon, size = 20): SVGElement {
+  const svg = createElement(ICONS[name], {
+    width: size,
+    height: size,
+    "stroke-width": 2,
+    "aria-hidden": "true",
+    focusable: "false",
+  });
+  svg.classList.add("lc");
+  return svg;
+}
+
+/** The icon and colour of each kind of lesson mission. */
+export const MISSION_LOOK: Readonly<
+  Record<string, { readonly icon: LineIcon; readonly tone: string }>
+> = {
+  free_talk: { icon: "chat", tone: "teal" },
+  role_play: { icon: "drama", tone: "coral" },
+  listen_story: { icon: "headphones", tone: "sky" },
+  shadowing: { icon: "repeat", tone: "violet" },
+  vocab_guess: { icon: "words", tone: "sun" },
+  quick_fire: { icon: "timer", tone: "coral" },
+  story_build: { icon: "image", tone: "sky" },
+  clarify: { icon: "help", tone: "violet" },
+};
+
+export function missionLook(type: string): { readonly icon: LineIcon; readonly tone: string } {
+  return MISSION_LOOK[type] ?? { icon: "target", tone: "teal" };
+}
+
+/** A badge id -> its icon and colour (the server's emoji is not used on the web). */
+export function badgeLook(id: string): { readonly icon: LineIcon; readonly tone: string } {
+  if (id.startsWith("level_")) return { icon: "star", tone: "sun" };
+  if (id.startsWith("streak_")) return { icon: "flame", tone: "coral" };
+  if (id.startsWith("lessons_")) return { icon: "book", tone: "teal" };
+  if (id.startsWith("talk_")) return { icon: "mic", tone: "violet" };
+  if (id.startsWith("roadmap_")) return { icon: "flag", tone: "teal" };
+  const fixed: Record<string, { icon: LineIcon; tone: string }> = {
+    first_lesson: { icon: "sparkles", tone: "sun" },
+    no_hint: { icon: "target", tone: "coral" },
+    no_vietnamese: { icon: "languages", tone: "sky" },
+    listening_90: { icon: "headphones", tone: "sky" },
+    cefr_up: { icon: "trend", tone: "violet" },
+  };
+  return fixed[id] ?? { icon: "award", tone: "sun" };
+}
