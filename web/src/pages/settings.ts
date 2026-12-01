@@ -216,9 +216,12 @@ export function renderSettings(
   if (vm.error) children.push(errorBox(vm.error, vm.profile ? null : on.onRetry));
   if (vm.notice) children.push(el("p", { class: "notice", role: "status", text: vm.notice }));
   if (vm.profile) {
-    children.push(editForm(vm.profile, on, vm.courseLocked));
-    if (vm.looks) children.push(lookSection(vm.looks, on));
-    children.push(dataSection(vm.profile, on));
+    // the long profile form, and beside it (on a wide screen) the look and the data
+    const side = [...(vm.looks ? [lookSection(vm.looks, on)] : []), dataSection(vm.profile, on)];
+    children.push(
+      editForm(vm.profile, on, vm.courseLocked),
+      el("div", { class: "settings-side" }, side),
+    );
   }
   replaceChildren(root, [el("div", { class: "settings", "data-testid": "settings" }, children)]);
 }

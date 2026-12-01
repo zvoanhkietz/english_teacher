@@ -199,7 +199,7 @@ describe("home dashboard", () => {
       ["level", "Lv 2/10", 11],
       ["streak", "3", null],
       ["today", "16/20", 80],
-      ["week", "+44", null],
+      ["week", "+44 XP", null],
     ]);
     expect(vm.station).toMatchObject({ mastered: 2, total: 8, index: 2 });
     expect(vm.station?.info.name).toBe("Tự tin trò chuyện");

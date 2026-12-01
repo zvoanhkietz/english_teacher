@@ -2,7 +2,9 @@
  * How the lesson's mission went, on the report: passed, passed with distinction, failed or
  * given up, with the reason the server judged it by (server: learner/criteria.py `judge`).
  */
+
 import type { LessonDetail } from "../api/schemas";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { lineIcon } from "./icons";
 import { MISSION_TYPE_VI } from "./mission-card";
@@ -132,7 +134,7 @@ export function missionResultBlock(vm: MissionResultView, onHome: () => void): H
     }),
     el("strong", { text: vm.title }),
   ];
-  if (vm.why) lines.push(el("p", { class: "muted", text: vm.why }));
+  if (vm.why) lines.push(amountEl("p", { class: "muted" }, vm.why));
   if (vm.scoreText) lines.push(el("p", { class: "mission-score", text: vm.scoreText }));
   if (vm.reducedText) lines.push(el("p", { class: "mission-reduced", text: vm.reducedText }));
   return el(

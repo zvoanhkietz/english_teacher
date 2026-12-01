@@ -230,9 +230,21 @@ button.icon-link:hover {
   flex-wrap: wrap;
 }
 
+/* phones: the five stages stay on one line (each carries its dragon and its code) */
 @media (max-width: 480px) {
-  .road-jump .jump {
-    padding: 6px 10px;
+  .road-jump {
+    flex-wrap: nowrap;
     gap: 4px;
+  }
+
+  .road-jump .jump {
+    padding: 5px 8px;
+    gap: 3px;
+    font-size: 14px;
+  }
+
+  .road-jump .jump .dragon-art {
+    width: 16px;
+    height: 16px;
   }
 }

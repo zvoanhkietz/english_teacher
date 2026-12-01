@@ -3,7 +3,7 @@
  * credit) next to the AI fee they paid. Pure view + a small renderer (server: api/admin_costs.py).
  */
 import type { AiUsage, LearnerCost, UsageOut } from "../api/admin-schemas";
-import { coinEl } from "../ui/coin";
+import { amountEl } from "../ui/amounts";
 import { el } from "../ui/dom";
 import { shortDate } from "../ui/exams";
 import { lineIcon } from "../ui/icons";
@@ -130,9 +130,9 @@ function row(r: CostRow, cls = ""): HTMLElement {
     el("td", { text: r.lessons }),
     el("td", { text: r.inOut }),
     el("td", { text: r.cache }),
-    coinEl("td", {}, r.cost),
-    coinEl("td", {}, r.fee),
-    coinEl("td", { class: r.loss ? "cost-loss" : "cost-gain" }, r.margin),
+    amountEl("td", {}, r.cost),
+    amountEl("td", {}, r.fee),
+    amountEl("td", { class: r.loss ? "cost-loss" : "cost-gain" }, r.margin),
   ]);
 }
 

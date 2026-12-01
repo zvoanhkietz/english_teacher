@@ -3,7 +3,7 @@
  * went back to the wallet (server: learner/tuition.py settle). Pure view + a small renderer.
  */
 import type { Course } from "../api/course-schemas";
-import { coinEl } from "./coin";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { shortDate } from "./exams";
 import { lineIcon } from "./icons";
@@ -86,7 +86,7 @@ function table(vm: StatementView): HTMLElement {
   );
   const total = el("tr", { class: "statement-total" }, [
     el("th", { scope: "row", text: "Hoàn về ví" }),
-    coinEl("td", { "data-testid": "statement-refund" }, vm.refundText),
+    amountEl("td", { "data-testid": "statement-refund" }, vm.refundText),
   ]);
   return el("table", { class: "statement-table" }, [
     el("tbody", {}, rows),

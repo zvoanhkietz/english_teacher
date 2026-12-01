@@ -321,6 +321,20 @@ test.describe("on a phone-sized screen", () => {
       await page.getByRole("link", { name: link }).click();
       await expect(page.getByTestId(id)).toBeVisible();
       await noSideScroll(page);
+      if (id === "roadmap") {
+        // the five stages of the dragon stay on one line, even on a narrow phone
+        for (const width of [390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          const tops = await page
+            .locator(".road-jump .jump")
+            .evaluateAll((buttons) =>
+              buttons.map((b) => Math.round(b.getBoundingClientRect().top)),
+            );
+          expect(tops).toHaveLength(5);
+          expect(new Set(tops).size, `jump bar at ${width}px`).toBe(1);
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
     }
     for (const id of ["wallet", "badges-page"]) {
       await page.goto(`/#/${id.replace("-page", "")}`);

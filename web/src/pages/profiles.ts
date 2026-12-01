@@ -91,10 +91,10 @@ export function readProfileForm(raw: {
 
 /** Levels a learner can aim for, with what each means. */
 export const GOAL_LEVELS = [
-  { code: "A2", label: "A2 · Giao tiếp cơ bản" },
-  { code: "B1", label: "B1 · Tự tin trò chuyện" },
-  { code: "B2", label: "B2 · Lưu loát" },
-  { code: "C1", label: "C1 · Thành thạo" },
+  { code: "A2", label: "Fledgling (A2) · Giao tiếp cơ bản" },
+  { code: "B1", label: "Flyer (B1) · Tự tin trò chuyện" },
+  { code: "B2", label: "Soarer (B2) · Lưu loát" },
+  { code: "C1", label: "Legend (C1) · Thành thạo" },
 ] as const;
 export const GOAL_MONTHS = [2, 3, 4, 6, 9, 12];
 

@@ -5,6 +5,7 @@
  */
 
 import type { Checkin, Exams, GameSummary } from "../api/schemas";
+import { amountEl } from "./amounts";
 import { skillLabel } from "./competency";
 import { el } from "./dom";
 import { dragonArt, stageName } from "./dragon";
@@ -60,7 +61,7 @@ export function placementCard(vm: PlacementCardView, onStart: () => void): HTMLE
     el("header", { class: "card-head" }, [
       el("span", { class: "icon-badge violet" }, [lineIcon("flag", 18)]),
       el("h2", { class: "section-title", text: vm.title }),
-      el("span", { class: "today-xp", text: vm.xpText }),
+      amountEl("span", { class: "today-xp" }, vm.xpText),
     ]),
     el(
       "ul",
@@ -139,7 +140,7 @@ export function breakthroughView(
 function checkLine(done: boolean, text: string): HTMLElement {
   return el("li", { class: done ? "way-check is-done" : "way-check" }, [
     lineIcon(done ? "check" : "target", 16),
-    el("span", { text }),
+    amountEl("span", {}, text),
   ]);
 }
 
@@ -164,7 +165,7 @@ export function breakthroughCard(vm: BreakthroughView, onStart: () => void): HTM
       ),
     );
   }
-  body.push(el("p", { class: "muted card-text", text: vm.note }), start);
+  body.push(amountEl("p", { class: "muted card-text" }, vm.note), start);
   return el(
     "section",
     {

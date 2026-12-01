@@ -6,7 +6,7 @@
  */
 
 import type { RouteName } from "../router";
-import { coin } from "./coin";
+import { coin } from "./amounts";
 import { el } from "./dom";
 import { dragonArt } from "./dragon";
 import { type LineIcon, lineIcon } from "./icons";

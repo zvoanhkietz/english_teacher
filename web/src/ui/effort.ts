@@ -5,6 +5,7 @@
  */
 
 import type { GameSummary, Mission, Quest } from "../api/schemas";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { dragonArt } from "./dragon";
 import { type LineIcon, lineIcon, missionLook } from "./icons";
@@ -117,7 +118,7 @@ function missionCard(card: TodayCard, on: TodayHandlers): HTMLElement {
     el("div", { class: "topic-top" }, top),
     el("div", { class: "today-meta" }, [
       el("span", { class: "topic-kind", text: card.kind }),
-      el("span", { class: "today-xp", text: card.xpText }),
+      amountEl("span", { class: "today-xp" }, card.xpText),
     ]),
     el("h3", { class: "topic-title", text: card.title }),
     el("p", { class: "topic-why", text: card.why }),
@@ -148,7 +149,7 @@ export function todaySection(vm: TodayView, on: TodayHandlers): HTMLElement {
   const bonus = el(
     "p",
     { class: vm.bonusEarned ? "today-bonus earned" : "today-bonus", "data-testid": "daily-bonus" },
-    [lineIcon(vm.bonusEarned ? "check" : "zap", 16), el("span", { text: vm.bonusText })],
+    [lineIcon(vm.bonusEarned ? "check" : "zap", 16), amountEl("span", {}, vm.bonusText)],
   );
   return el("section", { class: "topics", "data-testid": "today" }, [
     el("div", { class: "today-head" }, [
@@ -230,7 +231,7 @@ function questBlock(vm: QuestView): HTMLElement {
   return el("div", { class: vm.done ? "quest is-done" : "quest", "data-testid": "quest" }, [
     el("div", { class: "quest-head" }, [
       el("strong", { text: "Tuần này" }),
-      el("span", { class: vm.done ? "quest-reward earned" : "quest-reward", text: vm.rewardText }),
+      amountEl("span", { class: vm.done ? "quest-reward earned" : "quest-reward" }, vm.rewardText),
     ]),
     el("ul", { class: "quest-rows" }, rows),
     el("p", { class: vm.done ? "quest-status is-done" : "quest-status muted" }, [
@@ -262,7 +263,7 @@ export function effortBody(vm: EffortView): Node[] {
       el("strong", { class: "effort-level", text: vm.bar.title }),
     ]),
     el("div", { class: "effort-bar" }, [xpBar(vm.bar)]), // the level is the line above
-    el("p", { class: "muted card-text", text: vm.totalText }),
+    amountEl("p", { class: "muted card-text" }, vm.totalText),
   ];
   if (vm.quest) body.push(questBlock(vm.quest));
   return body;

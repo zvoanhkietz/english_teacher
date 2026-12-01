@@ -1773,3 +1773,47 @@ img.dragon-art {
   object-fit: contain;
   user-select: none;
 }
+
+/* ---------- settings: as wide as every page; the profile on the left, the rest beside it ---------- */
+.settings .profile-form,
+.settings .danger-zone {
+  width: 100%;
+  margin: 0;
+}
+
+@media (min-width: 960px) {
+  .settings {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+
+  .settings > .page-title,
+  .settings > .notice,
+  .settings > .error-box,
+  .settings > .muted {
+    grid-column: 1 / -1;
+  }
+
+  /* the profile's fields in pairs (name | who, job | interests, minutes | days a week); the
+     goal, the checkbox and the buttons take the whole line */
+  .settings [data-testid="settings-form"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+    align-items: start;
+  }
+
+  .settings [data-testid="settings-form"] > .section-title,
+  .settings [data-testid="settings-form"] > .field:has(.goal-row),
+  .settings [data-testid="settings-form"] > .field.check,
+  .settings [data-testid="settings-form"] > .form-error,
+  .settings [data-testid="settings-form"] > .form-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+/* the look and the data, one under the other (beside the profile form on a wide screen) */
+.settings-side {
+  display: grid;
+  gap: var(--gap);
+  align-content: start;
+}

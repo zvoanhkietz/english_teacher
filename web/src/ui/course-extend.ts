@@ -3,7 +3,7 @@
  * day to one month past the course's end. Once, for 10% of the tuition however long.
  */
 import type { Course } from "../api/course-schemas";
-import { coinEl, coinText } from "./coin";
+import { amountEl, amountText } from "./amounts";
 import { el } from "./dom";
 import { credit } from "./statement";
 
@@ -89,7 +89,7 @@ export function extendSheet(
     choice = next;
     days.value = String(next.days);
     date.value = next.until;
-    line.replaceChildren(...coinText(summary(view, next)));
+    line.replaceChildren(...amountText(summary(view, next)));
   };
   days.addEventListener("input", () => {
     if (days.value) show(clampChoice(view, Number(days.value)));
@@ -103,7 +103,7 @@ export function extendSheet(
     b.addEventListener("click", () => show(clampChoice(view, q.days)));
     return b;
   });
-  const yes = coinEl(
+  const yes = amountEl(
     "button",
     { type: "button", class: "primary", "data-testid": "confirm-yes" },
     `Gia hạn, trừ ${credit(view.fee)} credit`,
@@ -129,7 +129,7 @@ export function extendSheet(
           `Khoá học kết thúc ngày ${longDate(view.endsOn)}. Bạn được gia hạn một lần, ` +
           `muộn nhất tới ${longDate(view.latest)} (một tháng).`,
       }),
-      coinEl(
+      amountEl(
         "p",
         { class: "muted" },
         `Phí: ${credit(view.fee)} credit (10% học phí), dù gia hạn bao nhiêu ngày.`,

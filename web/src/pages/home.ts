@@ -6,6 +6,7 @@
 
 import type { Home } from "../api/schemas";
 import { activityChart, type DayBar, dayBars } from "../ui/activity";
+import { amountEl } from "../ui/amounts";
 import { type CompetencyShown, competencyBody, SKILL_LOOK } from "../ui/competency";
 import {
   type CourseActions,
@@ -191,8 +192,8 @@ function stats(home: Home): StatTile[] {
       key: "week",
       icon: "zap",
       tone: "violet",
-      value: `${home.weekXp >= 0 ? "+" : ""}${home.weekXp}`,
-      label: "XP tuần này",
+      value: `${home.weekXp >= 0 ? "+" : ""}${home.weekXp} XP`,
+      label: "tuần này",
       percent: null,
     },
   ];
@@ -358,7 +359,7 @@ function statRow(tiles: readonly StatTile[]): HTMLElement {
         t.dragon
           ? el("span", { class: "icon-badge dragon-badge" }, [dragonArt(t.dragon, 34)])
           : el("span", { class: `icon-badge ${t.tone}` }, [lineIcon(t.icon, 20)]),
-        el("strong", { class: "stat-value", text: t.value }),
+        amountEl("strong", { class: "stat-value" }, t.value),
         el("span", { class: "stat-label", text: t.label }),
       ];
       if (t.percent !== null) {

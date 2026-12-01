@@ -10,7 +10,7 @@ import {
   type Goal,
   type Quote,
 } from "../api/course-schemas";
-import { coinEl } from "./coin";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { stageName } from "./dragon";
 import { shortDate } from "./exams";
@@ -73,13 +73,13 @@ function quoteBox(vm: QuoteView | null, failed: boolean): Node[] {
     return [el("p", { class: "form-error", text: "Không tính được học phí. Thử lại nhé." })];
   if (vm === null) return [el("p", { class: "muted", text: "Đang tính học phí…" })];
   const out: Node[] = [
-    coinEl("p", { class: "quote-tuition", "data-testid": "quote-tuition" }, vm.tuitionText),
-    coinEl("p", { class: "muted" }, vm.monthlyText),
+    amountEl("p", { class: "quote-tuition", "data-testid": "quote-tuition" }, vm.tuitionText),
+    amountEl("p", { class: "muted" }, vm.monthlyText),
     el("p", { class: "muted", text: vm.endText }),
-    coinEl("p", {}, vm.afterText),
+    amountEl("p", {}, vm.afterText),
   ];
   if (!vm.enough)
-    out.push(coinEl("p", { class: "form-error", "data-testid": "quote-short" }, vm.warning));
+    out.push(amountEl("p", { class: "form-error", "data-testid": "quote-short" }, vm.warning));
   return out;
 }
 

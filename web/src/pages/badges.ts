@@ -1,6 +1,7 @@
 /** Effort: the XP level, badges (earned ones bright, the rest dimmed) and the XP ledger. */
 
 import type { Game, GameSummary, LedgerEntry } from "../api/schemas";
+import { amountEl } from "../ui/amounts";
 import { el, replaceChildren } from "../ui/dom";
 import { dragonArt, stageName } from "../ui/dragon";
 import { badgeLook, lineIcon } from "../ui/icons";
@@ -137,10 +138,11 @@ export function renderBadges(
     children.push(
       el("section", { class: "sheet" }, [
         xpBar(vm.xp),
-        el("p", {
-          class: "muted",
-          text: [vm.totalText, vm.countText, vm.bestStreakText].filter(Boolean).join(" · "),
-        }),
+        amountEl(
+          "p",
+          { class: "muted" },
+          [vm.totalText, vm.countText, vm.bestStreakText].filter(Boolean).join(" · "),
+        ),
       ]),
     );
     children.push(

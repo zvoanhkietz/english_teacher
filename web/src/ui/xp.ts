@@ -4,6 +4,7 @@
  */
 
 import type { GameSummary, LedgerEntry } from "../api/schemas";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { nextStageName, stageName } from "./dragon";
 import { lineIcon } from "./icons";
@@ -58,7 +59,7 @@ export function xpBar(vm: XpBarView, compact = false): HTMLElement {
       [fill],
     ),
   ];
-  if (!compact) children.push(el("span", { class: "xp-text muted", text: vm.xpText }));
+  if (!compact) children.push(amountEl("span", { class: "xp-text muted" }, vm.xpText));
   if (vm.streakText) {
     children.push(el("span", { class: "xp-streak" }, [lineIcon("flame", 16), vm.streakText]));
   }

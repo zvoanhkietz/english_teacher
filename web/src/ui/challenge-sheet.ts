@@ -3,7 +3,9 @@
  * pass at the learner's level, and how XP is won and lost, so nothing in the ledger comes as a
  * surprise. "Bắt đầu" is the click that starts the lesson (audio needs it).
  */
+
 import type { Rules } from "../api/schemas";
+import { amountEl } from "./amounts";
 import { el } from "./dom";
 import { lineIcon, missionLook } from "./icons";
 import { MISSION_TYPE_VI } from "./mission-card";
@@ -133,7 +135,7 @@ export function openChallengeSheet(
         el("div", {}, [
           el("div", { class: "today-meta" }, [
             el("span", { class: `topic-kind ${vm.icon.tone}`, text: vm.kind }),
-            el("span", { class: "today-xp", text: vm.stake }),
+            amountEl("span", { class: "today-xp" }, vm.stake),
           ]),
           el("h2", { class: "sheet-title", text: vm.title }),
           ...(vm.why ? [el("p", { class: "muted", text: vm.why })] : []),
