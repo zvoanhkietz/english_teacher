@@ -1,7 +1,15 @@
 /* ---------- home dashboard ---------- */
 .home {
   display: grid;
+  /* one column as wide as the page: a row that scrolls sideways (today's missions) must not
+     widen it (a grid column grows to its content's minimum otherwise) */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
+}
+
+.home > *,
+.topics {
+  min-width: 0;
 }
 
 .hero {
@@ -1816,4 +1824,28 @@ img.dragon-art {
   display: grid;
   gap: var(--gap);
   align-content: start;
+}
+
+/* why a lesson scored lower than its parts (little speech, the transcript open) */
+.score-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--sun-soft);
+  list-style: none;
+}
+
+.score-notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.score-notes .lc {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
 }

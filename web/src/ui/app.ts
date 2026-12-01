@@ -8,12 +8,13 @@ import type { AvatarHandle } from "../avatar/types";
 import type { CameraHandle } from "../camera/camera";
 import { VisionLink } from "../camera/vision-link";
 import { AVATARS, type AvatarPreset, BACKGROUNDS } from "../config";
-import { type ServerJson, utteranceFrame } from "../protocol";
+import { type ServerJson, type SpeechAudio, utteranceFrame } from "../protocol";
 import { defaultPreferences, type Preferences } from "../state/preferences";
 import { Store, type UiState } from "../state/store";
 import { TutorSocket } from "../ws/client";
 import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
 import { type BusyCode, busyText, isBusy } from "./connection";
+import { HoldControl, holdView, renderHold } from "./hold";
 import type { Layout } from "./layout";
 import {
   confirmEarlyEnd,
@@ -116,6 +117,15 @@ export class App {
   /** A lesson was saved and its grade is still to come (told over the connection). */
   private awaitingReport = false;
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly hold = new HoldControl({
+    state: () => this.store.current,
+    setHolding: (on) => this.store.dispatch({ type: "hold", on }),
+    send: (on) => {
+      if (this.store.current.lessonActive) this.socket.sendJson({ type: "turn.hold", on });
+    },
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
 
   constructor(private readonly deps: AppDeps) {
     this.prefs = deps.preferences ?? defaultPreferences();
@@ -126,7 +136,7 @@ export class App {
         onOpen: () => this.store.dispatch({ type: "connection", value: "connected" }),
         onClose: (code, willRetry) => this.onSocketClosed(code, willRetry),
         onJson: (msg) => this.onServerJson(msg),
-        onAudio: (audio) => this.queue?.push(audio),
+        onAudio: (audio) => (audio.header.cue ? this.playCue(audio) : this.queue?.push(audio)),
         onBadMessage: () => undefined,
       },
       {
@@ -155,7 +165,10 @@ export class App {
         )
       : null;
     this.avatarReady = this.loadAvatar();
-    this.store.subscribe((s) => this.render(s));
+    this.store.subscribe((s) => {
+      this.render(s);
+      this.updateListening(); // her pose follows "waiting for you" too
+    });
     this.bindControls();
     this.render(this.store.current);
   }
@@ -476,6 +489,15 @@ export class App {
     return ok;
   }
 
+  /**
+   * "Go on.": a short cue while the learner thinks. It is not one of her turns, so it skips the
+   * speech queue (no caption, no barge-in, nothing reported back).
+   */
+  private playCue(audio: SpeechAudio): void {
+    if (!this.store.current.lessonActive || this.queue?.playing) return;
+    this.out?.enqueue(audio, () => undefined);
+  }
+
   forceEnd(): void {
     if (this.store.current.lessonActive) this.socket.sendJson({ type: "turn.force_end" });
   }
@@ -574,7 +596,9 @@ export class App {
    * her eyes look away. She moves freely again when she starts to speak.
    */
   private updateListening(): void {
-    this.avatar?.controls.listen(this.learnerTalking);
+    // she also keeps listening (leaning in, nodding) while she waits for them to go on
+    const { pending, holding } = this.store.current;
+    this.avatar?.controls.listen(this.learnerTalking || pending || holding);
     this.avatar?.controls.think(this.store.current.phase === "thinking");
   }
 
@@ -612,6 +636,7 @@ export class App {
     layout.doneButton.addEventListener("click", () => this.forceEnd());
     layout.hintButton.addEventListener("click", () => this.askHint());
     layout.hintFab.addEventListener("click", () => this.askHint());
+    layout.holdButton.addEventListener("click", () => this.hold.toggle());
     layout.exitButton.addEventListener("click", () => this.deps.onExit?.());
     layout.chatToggle.addEventListener("click", () => this.toggleChat());
     layout.missionClose.addEventListener("click", () => {
@@ -716,6 +741,7 @@ export class App {
     const canHint = turnInfo(s).canHint && !this.exam;
     layout.hintFab.hidden = !canHint;
     layout.hintFab.disabled = !canHint;
+    renderHold(layout.holdButton, holdView(s, this.exam));
     if (this.exam) {
       layout.hintButton.hidden = true;
       layout.hintButton.disabled = true;

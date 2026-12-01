@@ -356,8 +356,57 @@ select:focus-visible {
   }
 }
 
-.controls .done {
+/* hint, "wait" and "done": side by side, on the learner's turn */
+.turn-actions {
   justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.controls .hold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 9px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  color: #1d232b;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+
+.controls .hold[aria-pressed="true"] {
+  background: var(--turn-you);
+  color: #fff;
+  animation: hold-breathe 2.4s ease-in-out infinite;
+}
+
+.controls .hold[hidden] {
+  display: none;
+}
+
+@keyframes hold-breathe {
+  50% {
+    box-shadow:
+      0 0 0 8px rgb(255 255 255 / 0.18),
+      0 6px 18px rgb(0 0 0 / 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls .hold[aria-pressed="true"] {
+    animation: none;
+  }
+}
+
+.controls .done {
   font: inherit;
   font-size: 14px;
   font-weight: 600;

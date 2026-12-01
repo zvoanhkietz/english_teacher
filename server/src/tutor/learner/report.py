@@ -132,6 +132,35 @@ def _usable_estimates(value: Any) -> Any:
     return list(kept.values())
 
 
+RoundVerdict = Literal["right", "partly", "wrong"]
+
+
+class RoundCheck(_Report):
+    """The grader's own verdict on one round Emma scored live (1 = the first round listed)."""
+
+    round: Annotated[int, Field(ge=1, le=50)]
+    verdict: RoundVerdict
+    why_vi: Annotated[str, _clip(160)] = ""
+
+
+def _usable_checks(value: Any) -> Any:
+    """Keep the first well-formed verdict of each round; a bad one never fails the grade."""
+    if not isinstance(value, list):
+        return []
+    kept: dict[int, Any] = {}
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        number, verdict = item.get("round"), item.get("verdict")
+        if (
+            isinstance(number, int)
+            and 1 <= number <= 50
+            and verdict in ("right", "partly", "wrong")
+        ):
+            kept.setdefault(number, item)
+    return list(kept.values())
+
+
 class AiReport(_Report):
     """What Claude says about one lesson: an absolute estimate per skill, and words for the
     learner. (Pronunciation is never estimated here: Claude cannot hear it.)"""
@@ -156,6 +185,10 @@ class AiReport(_Report):
     facts: Annotated[list[Annotated[str, _clip(160)]], _first(5)] = Field(default_factory=list)
     recap_en: Annotated[str, _clip(300)] = ""
     mission_done: bool | None = None
+    # the grader's verdict on each challenge round Emma scored live: it decides the points
+    round_checks: Annotated[list[RoundCheck], BeforeValidator(_usable_checks)] = Field(
+        default_factory=list
+    )
     skill_ratings: Annotated[list[SkillRating], _first(8)] = Field(default_factory=list)
     next_topics: Annotated[list[TopicIdea], _first(5)] = Field(default_factory=list)
     app_feedback: Annotated[list[AppFeedback], BeforeValidator(_usable_notes), _first(5)] = Field(

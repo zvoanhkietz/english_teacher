@@ -1,6 +1,7 @@
 /** WebAudio output for 16-bit PCM chunks, scheduled back to back without gaps. */
 import type { SpeechAudio } from "../protocol";
 import type { AudioOut } from "./speech-queue";
+import { speechQueued } from "./unlock";
 
 export class PcmPlayer implements AudioOut {
   private readonly gain: GainNode;
@@ -13,6 +14,7 @@ export class PcmPlayer implements AudioOut {
   }
 
   enqueue(audio: SpeechAudio, onEnded: () => void): void {
+    speechQueued(this.ctx);
     const { pcm16 } = audio;
     if (pcm16.length === 0) {
       queueMicrotask(onEnded);

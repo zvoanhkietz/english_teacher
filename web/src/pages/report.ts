@@ -31,6 +31,8 @@ export interface ReportView {
   readonly newWords: readonly { readonly en: string; readonly vi: string }[];
   readonly measured: readonly string[];
   readonly note: string | null;
+  /** Why this lesson scored lower than its parts (little speech, the transcript open). */
+  readonly scoreNotes: readonly string[];
   readonly canRegrade: boolean;
   readonly level: string | null;
   /** What this lesson showed about each skill (competency, not points for effort). */
@@ -49,7 +51,7 @@ export interface ReportView {
   } | null;
 }
 
-function roundRow(r: {
+interface RoundShown {
   kind: string;
   item: string;
   points: number;
@@ -59,7 +61,27 @@ function roundRow(r: {
   solved: boolean;
   percent: number | null;
   said: string;
-}): { title: string; detail: string; points: string } {
+  checked: string;
+}
+
+/** What the examiner said of a round after the lesson (it decides the points). */
+const VERDICT_VI: Readonly<Record<string, string>> = {
+  right: "giám khảo: đúng",
+  partly: "giám khảo: đúng một phần",
+  wrong: "giám khảo: chưa đúng",
+};
+
+function roundRow(r: RoundShown): { title: string; detail: string; points: string } {
+  const row = liveRow(r);
+  const verdict = VERDICT_VI[r.checked];
+  if (!verdict) return row;
+  // a right-or-wrong round: the examiner's word replaces Emma's, not added to it
+  const plain = r.kind === "quick" || r.kind === "question";
+  const said = verdict.charAt(0).toUpperCase() + verdict.slice(1);
+  return { ...row, detail: plain ? said : `${row.detail} · ${verdict}` };
+}
+
+function liveRow(r: RoundShown): { title: string; detail: string; points: string } {
   if (r.kind === "shadow")
     return { title: r.item, detail: "Nói theo", points: `${r.percent ?? 0}%` };
   if (r.kind === "vocab") {
@@ -98,11 +120,12 @@ const LABELS: Readonly<Record<string, string>> = {
   range: "Vốn từ",
   interaction: "Tương tác",
   coherence: "Mạch lạc",
+  volume: "Lượng nói",
   comprehension: "Hiểu ý",
   reaction: "Phản xạ",
   independence: "Tự lực",
 };
-const SPEAKING = ["fluency", "clarity", "accuracy", "range", "interaction", "coherence"];
+const SPEAKING = ["fluency", "clarity", "accuracy", "range", "interaction", "coherence", "volume"];
 const LISTENING = ["comprehension", "reaction", "independence"];
 
 const NOTES: Readonly<Record<ReportState, string | null>> = {
@@ -156,6 +179,7 @@ export function reportView(detail: LessonDetail): ReportView {
     newWords: ai?.new_words ?? [],
     measured: measuredFacts(detail.metrics),
     note: NOTES[state],
+    scoreNotes: scores?.notes ?? [],
     canRegrade: state === "failed" || state === "grading",
     level: ai?.cefr || null,
     evidence: detail.evidence,
@@ -274,6 +298,15 @@ export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement
       );
     }
     children.push(el("div", { class: "report-head" }, head));
+    if (vm.scoreNotes.length > 0) {
+      children.push(
+        el(
+          "ul",
+          { class: "score-notes", "data-testid": "score-notes" },
+          vm.scoreNotes.map((n) => el("li", {}, [lineIcon("info", 16), el("span", { text: n })])),
+        ),
+      );
+    }
   }
   if (vm.state === "grading") {
     children.push(el("div", { class: "skeleton", "aria-hidden": "true" }));

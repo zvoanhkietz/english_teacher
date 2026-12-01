@@ -2,6 +2,7 @@ import { SESSION_EXPIRED } from "./api/account-schema";
 import { ApiClient } from "./api/client";
 import { MicVad } from "./audio/mic-vad";
 import { PcmPlayer } from "./audio/pcm-player";
+import { keepAwake, speechContext, whenSpeechBlocked } from "./audio/unlock";
 import { startCamera } from "./camera/camera";
 import { Coach } from "./coach";
 import { AdminPage } from "./pages/admin";
@@ -69,6 +70,19 @@ async function fetchToken(): Promise<string> {
   return String(body.token);
 }
 
+// the teacher's audio: made now, resumed by any tap (starting a lesson waits for the connection
+// and the character before it plays: by then the tap that allowed audio is over)
+const speech = speechContext();
+keepAwake(document, () => speech);
+whenSpeechBlocked(() =>
+  showNotice(
+    shell.root,
+    "Chạm để bật âm thanh",
+    "Điện thoại đang tạm chặn âm thanh nên Emma chưa nói và chưa nghe được bạn. Chạm “Đã hiểu” " +
+      "để bật lại. Nếu vẫn không nghe, kiểm tra nút gạt im lặng và âm lượng của máy.",
+  ),
+);
+
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 const app = new App({
@@ -77,11 +91,11 @@ const app = new App({
   fetchToken,
   createSocket: (url) => new WebSocket(url),
   createAudio: async () => {
-    const ctx = new AudioContext();
+    const ctx = speechContext();
     await ctx.resume();
     return new PcmPlayer(ctx);
   },
-  createMic: (callbacks, options) => MicVad.create(callbacks, options),
+  createMic: (callbacks, options) => MicVad.create(callbacks, { ...options, audioContext: speech }),
   newId: () => crypto.randomUUID(),
   nowMs: () => performance.now(),
   createAvatar: async (node, preset) =>

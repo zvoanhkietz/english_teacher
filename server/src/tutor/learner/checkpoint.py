@@ -13,11 +13,13 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from math import ceil
 
+from tutor.learner.challenges import Round
 from tutor.learner.competency import SKILLS, SkillState, at_gate
 from tutor.learner.criteria import HIGHEST_BAND, Criteria, MissionResult, criteria_for
 from tutor.learner.dragon import stage_name
 from tutor.learner.missions import EXAM_KINDS, SKILL_DRILL
-from tutor.learner.report import CEFR_ORDER
+from tutor.learner.report import CEFR_ORDER, AiReport
+from tutor.learner.scoring import curve
 
 CHECKPOINT, PLACEMENT, FINAL, BREAKTHROUGH = EXAM_KINDS
 RETRY_DAYS = 3  # after a failed exam, the next try opens this many days later
@@ -206,17 +208,50 @@ def final_task(band: int) -> ExamTask:
 FINAL_MIN_SKILLS = 4  # fewer skills measured: the exam is incomplete, not failed
 
 
-def final_score(values: dict[str, float], band: int) -> int:
-    """0..100 over the skills the exam measured: a skill at the start of the goal band scores
-    70, half a band above it 95."""
-    from tutor.learner.competency import SKILLS
+FINAL_SKILL_FLOOR = 55  # no skill may lag behind this, whatever the average
+EXAM_UNSURE_COST = 0.4  # bands taken off an estimate given with no confidence at all
+EXAM_LISTENING_FROM = 2  # listening questions answered: they count next to Claude's estimate
+_ROUND_PASS, _ROUND_SPAN = 60, 1.25  # a round score of 60 is the middle of the exam's band
 
-    per_skill = [
-        max(0.0, min(100.0, FINAL_AT_GOAL + (values[s] - band) * FINAL_POINT_PER_BAND))
+
+def skill_scores(values: dict[str, float], band: int) -> dict[str, int]:
+    """0..100 per measured skill: the start of the goal band scores 70, half a band above 95."""
+    return {
+        s: round(max(0.0, min(100.0, FINAL_AT_GOAL + (values[s] - band) * FINAL_POINT_PER_BAND)))
         for s in SKILLS
         if s in values
-    ]
-    return round(sum(per_skill) / len(per_skill)) if per_skill else 0
+    }
+
+
+def final_score(values: dict[str, float], band: int) -> int:
+    """The average over the skills the exam measured."""
+    per_skill = skill_scores(values, band)
+    return round(sum(per_skill.values()) / len(per_skill)) if per_skill else 0
+
+
+def exam_values(
+    ai: AiReport | None,
+    rounds: tuple[Round, ...],
+    band: int,
+    sounds: list[int],
+    pron_curve: tuple[tuple[float, float], ...],
+) -> dict[str, float]:
+    """Where an exam puts each skill. An estimate Claude was unsure of counts lower; the
+    listening questions (each checked after the exam) count next to its listening estimate;
+    the sounds of three or more sentences read aloud are pronunciation."""
+    values: dict[str, float] = (
+        {e.skill: e.value - (1 - e.confidence) * EXAM_UNSURE_COST for e in ai.estimates}
+        if ai is not None
+        else {}
+    )
+    asked = [r for r in rounds if r.kind == "question"]
+    if len(asked) >= EXAM_LISTENING_FROM:
+        score = 100 * sum(r.points for r in asked) / sum(r.max_points for r in asked)
+        heard = band + 0.5 + (score - _ROUND_PASS) / 100 * _ROUND_SPAN
+        values["listening"] = (values["listening"] + heard) / 2 if "listening" in values else heard
+    if len(sounds) >= 3:
+        values["pronunciation"] = curve(sum(sounds) / len(sounds), pron_curve)
+    return values
 
 
 def judge_final(
@@ -228,10 +263,23 @@ def judge_final(
     if len(values) < FINAL_MIN_SKILLS:
         why = f"Chưa đo đủ kỹ năng ({len(values)}/6): bài thi không được tính, thi lại được"
         return MissionResult(False, 0, pass_mark, abandoned=True, why_vi=why)
+    per_skill = skill_scores(values, band)
     score = final_score(values, band)
-    passed = score >= pass_mark
-    why = f"Đạt {score} điểm (cần {pass_mark})" if passed else f"Được {score} điểm, cần {pass_mark}"
-    return MissionResult(passed, score, pass_mark, excellent=score >= excellent, why_vi=why)
+    weakest = min(per_skill, key=lambda s: per_skill[s])
+    lagging = per_skill[weakest] < FINAL_SKILL_FLOOR
+    passed = score >= pass_mark and not lagging
+    if passed:
+        why = f"Đạt {score} điểm (cần {pass_mark})"
+    elif lagging and score >= pass_mark:
+        why = (
+            f"Được {score} điểm, nhưng {SKILL_VI[weakest]} chỉ {per_skill[weakest]} "
+            f"(mỗi kỹ năng cần từ {FINAL_SKILL_FLOOR})"
+        )
+    else:
+        why = f"Được {score} điểm, cần {pass_mark}"
+    return MissionResult(
+        passed, score, pass_mark, excellent=passed and score >= excellent, why_vi=why
+    )
 
 
 def exam_criteria(mission_type: str, band: int) -> Criteria:

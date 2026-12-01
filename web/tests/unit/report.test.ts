@@ -46,6 +46,8 @@ const scores = {
   listening: 74,
   parts: { fluency: 70, accuracy: 75, comprehension: 90, reaction: 80, independence: 60 },
   partial: false,
+  cap: null,
+  notes: [] as string[],
 };
 const graded: LessonDetail = {
   lesson: lesson(),
@@ -91,6 +93,28 @@ describe("lesson report", () => {
     const bar = root.querySelector('[role="progressbar"]');
     expect(bar?.getAttribute("aria-valuenow")).toBe("81");
     expect(root.querySelector("[data-testid=regrade]")).toBeNull();
+  });
+
+  it("says why a lesson scored lower than its parts", () => {
+    const notes = [
+      "Bạn mở khung chat ở 100% số lượt: phần Nghe được tính như đọc.",
+      "Bạn mới nói 20 giây: buổi này tối đa 25 điểm.",
+    ];
+    const low = {
+      ...graded,
+      report: {
+        ...(graded.report as NonNullable<LessonDetail["report"]>),
+        scores: { ...scores, overall: 25, cap: 25, notes, parts: { ...scores.parts, volume: 40 } },
+      },
+    };
+    const vm = reportView(low);
+    expect(vm.scoreNotes).toEqual(notes);
+    expect(vm.speakingParts.map((p) => p.label)).toContain("Lượng nói");
+    const root = renderReport(vm, vi.fn());
+    expect(root.querySelectorAll("[data-testid=score-notes] li")).toHaveLength(2);
+    expect(
+      renderReport(reportView(graded), vi.fn()).querySelector("[data-testid=score-notes]"),
+    ).toBeNull();
   });
 
   it("explains lessons being graded, too short, or not graded by AI", () => {

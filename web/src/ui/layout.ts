@@ -18,6 +18,8 @@ export interface Layout
     ProgressElements {
   /** Asks Emma for a hint; always on the call screen (the chat may be hidden). */
   readonly hintFab: HTMLButtonElement;
+  /** "Đợi đã": Emma waits while the learner thinks (see ui/hold.ts). */
+  readonly holdButton: HTMLButtonElement;
   /** Back to the home screen, shown while no lesson is running. */
   readonly exitButton: HTMLButtonElement;
   /** "Bài kiểm tra": shown during an exam (chat closed, no hints). */
@@ -142,6 +144,15 @@ export function buildLayout(): Layout {
   });
   hintFab.append(lineIcon("lightbulb", 22), el("span", { text: "Gợi ý" }));
   hintFab.hidden = true;
+  const holdButton = el("button", {
+    class: "hold",
+    type: "button",
+    "data-testid": "hold",
+    title: "Emma chờ bạn suy nghĩ, không chen vào (bấm lại hoặc nói tiếp để tiếp tục)",
+    "aria-pressed": "false",
+  });
+  holdButton.append(lineIcon("clock", 18), el("span", { text: "Đợi đã" }));
+  holdButton.hidden = true;
   const exitButton = el("button", {
     class: "pill call-exit",
     type: "button",
@@ -188,8 +199,7 @@ export function buildLayout(): Layout {
         chatToggle,
       ]),
       startButton,
-      hintFab,
-      doneButton,
+      el("div", { class: "turn-actions" }, [hintFab, holdButton, doneButton]),
     ]),
   ]);
 
@@ -256,6 +266,7 @@ export function buildLayout(): Layout {
     ...mission,
     ...progress,
     hintFab,
+    holdButton,
     exitButton,
     examBadge,
   };

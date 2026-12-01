@@ -25,6 +25,8 @@ export interface UiState {
   readonly lessonActive: boolean;
   readonly phase: Phase;
   readonly pending: boolean;
+  /** The learner pressed "Đợi đã": Emma waits until they speak or release it. */
+  readonly holding: boolean;
   /** The microphone hears the learner right now (local VAD). */
   readonly learnerSpeaking: boolean;
   readonly headphones: boolean;
@@ -42,6 +44,7 @@ export const initialState: UiState = {
   lessonActive: false,
   phase: "idle",
   pending: false,
+  holding: false,
   learnerSpeaking: false,
   headphones: false,
   captions: [],
@@ -59,6 +62,7 @@ export type Action =
   | { type: "lesson"; active: boolean }
   | { type: "headphones"; value: boolean }
   | { type: "learnerSpeaking"; value: boolean }
+  | { type: "hold"; on: boolean }
   | { type: "toggleMetrics" }
   | { type: "localError"; code: string; message: string }
   | { type: "clearError" };
@@ -84,7 +88,12 @@ function appendCaption(captions: readonly Caption[], caption: Caption): readonly
 function onServer(state: UiState, msg: ServerJson): UiState {
   switch (msg.type) {
     case "state":
-      return { ...state, phase: msg.state, pending: msg.state === "listening" && state.pending };
+      return {
+        ...state,
+        phase: msg.state,
+        pending: msg.state === "listening" && state.pending,
+        holding: msg.state === "listening" && state.holding,
+      };
     case "stt.result":
       return {
         ...state,
@@ -143,13 +152,20 @@ export function reduce(state: UiState, action: Action): UiState {
     case "lesson":
       return action.active
         ? { ...state, lessonActive: true, captions: [], corrections: [], error: null }
-        : { ...state, lessonActive: false };
+        : { ...state, lessonActive: false, holding: false };
     case "headphones":
       return { ...state, headphones: action.value };
     case "learnerSpeaking":
+      // speaking again ends a "wait" (the server ends it too when the words arrive)
       return state.learnerSpeaking === action.value
         ? state
-        : { ...state, learnerSpeaking: action.value };
+        : {
+            ...state,
+            learnerSpeaking: action.value,
+            holding: action.value ? false : state.holding,
+          };
+    case "hold":
+      return state.holding === action.on ? state : { ...state, holding: action.on };
     case "toggleMetrics":
       return { ...state, showMetrics: !state.showMetrics };
     case "localError":

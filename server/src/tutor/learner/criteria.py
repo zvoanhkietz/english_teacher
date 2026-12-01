@@ -106,6 +106,9 @@ class MissionFacts:
     goal_reached: bool | None = None  # the grader's verdict on the mission's goal
     saw_text_share: float | None = None
     duration_s: float = 0.0
+    graded: bool = False  # Claude graded the lesson (its quality checks apply)
+    interaction: float | None = None  # Claude's interaction estimate (ability scale)
+    mean_turn_words: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +122,10 @@ class MissionResult:
     why_vi: str = ""  # one line for the learner
 
 
+# a conversation mission is passed by talking WELL, not only enough: longer turns from A2 up, and
+# interaction at the band the mission was pitched at (Claude's estimate)
+TALK_TURN_WORDS = (3, 5, 7, 10)  # A1, A2, B1, B2: words per turn on average
+
 ABANDONED_ROUNDS_SHARE = 0.5  # fewer than half the rounds played: it was not really tried
 ABANDONED_TURNS_SHARE = 0.5
 
@@ -130,7 +137,7 @@ def judge(
     c = asked or criteria_for(mission_type, band)
     if is_scored(mission_type):
         return _judge_scored(mission_type or "", band, c, facts)
-    return _judge_talk(c, facts)
+    return _judge_talk(c, facts, band)
 
 
 def _judge_scored(kind: str, band: int, c: Criteria, f: MissionFacts) -> MissionResult:
@@ -161,7 +168,24 @@ def _judge_scored(kind: str, band: int, c: Criteria, f: MissionFacts) -> Mission
     )
 
 
-def _judge_talk(c: Criteria, f: MissionFacts) -> MissionResult:
+def _talk_quality(f: MissionFacts, band: int) -> list[str]:
+    """What a conversation lacked besides its length (only once Claude has graded it)."""
+    if not f.graded:
+        return []
+    missing = []
+    need_words = TALK_TURN_WORDS[max(0, min(HIGHEST_BAND, band))]
+    if (f.mean_turn_words or 0.0) < need_words:
+        missing.append(f"câu trả lời trung bình {f.mean_turn_words or 0:g} từ (cần {need_words})")
+    if f.interaction is None:
+        missing.append("chưa đủ để chấm khả năng tương tác")
+    elif f.interaction < band:
+        missing.append("tương tác chưa tới trình độ của nhiệm vụ")
+    if f.goal_reached is not True:
+        missing.append("chưa đạt mục tiêu của nhiệm vụ")
+    return missing
+
+
+def _judge_talk(c: Criteria, f: MissionFacts, band: int = 0) -> MissionResult:
     if f.learner_turns < c.turns * ABANDONED_TURNS_SHARE:
         why = f"Mới nói {f.learner_turns}/{c.turns} lượt"
         return MissionResult(False, f.overall or 0, 0, abandoned=True, why_vi=why)
@@ -175,7 +199,9 @@ def _judge_talk(c: Criteria, f: MissionFacts) -> MissionResult:
         )
     if f.vi_turns > c.max_vi_turns:
         missing.append(f"{f.vi_turns} lượt tiếng Việt (tối đa {c.max_vi_turns})")
-    if f.goal_reached is False:
+    if f.graded:
+        missing.extend(_talk_quality(f, band))
+    elif f.goal_reached is False:
         missing.append("chưa đạt mục tiêu của nhiệm vụ")
     passed = not missing
     score = f.overall or 0
@@ -221,4 +247,8 @@ def describe_for_learner(mission_type: str | None, band: int, asked: Criteria | 
         if c.max_vi_turns == 0
         else f"tối đa {c.max_vi_turns} lượt tiếng Việt"
     )
-    return f"Nói ít nhất {c.turns} lượt, bạn nói từ {round(c.talk_share * 100)}% thời gian, {vi}."
+    words = TALK_TURN_WORDS[max(0, min(HIGHEST_BAND, band))]
+    return (
+        f"Nói ít nhất {c.turns} lượt, bạn nói từ {round(c.talk_share * 100)}% thời gian, {vi}; "
+        f"mỗi câu trung bình từ {words} từ, và giám khảo AI thấy bạn đạt mục tiêu của nhiệm vụ."
+    )

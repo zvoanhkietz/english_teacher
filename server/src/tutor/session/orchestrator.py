@@ -49,6 +49,7 @@ from tutor.protocol import (
     StateMsg,
     SttResult,
     TurnForceEnd,
+    TurnHold,
     UiChat,
     VisionFrameHeader,
     VisionObservation,
@@ -64,7 +65,9 @@ from tutor.session.reducer import reduce
 from tutor.session.screening import is_backchannel, is_echo, is_unclear, save_wav
 from tutor.session.state import SessionState, TurnRules
 from tutor.session.teacher_turn import TeacherTurn, TurnIO, TurnOutcome
+from tutor.tts.base import TtsChunk
 from tutor.tts.router import TtsRouter
+from tutor.tts.sentence_chunker import Segment
 
 log = structlog.get_logger(__name__)
 # games where the learner answers in a word or two: such answers are never dropped as noise
@@ -74,6 +77,8 @@ MAX_UTTERANCE_S = 60
 MAX_PENDING_UTTERANCES = 20
 STT_CONTEXT_CHARS = 400  # Whisper's prompt holds ~224 tokens; keep the most recent words
 JPEG_MAGIC = b"\xff\xd8\xff"
+CUE_SEGMENT = 9999  # a listening cue's audio: not one of her turn's segments
+CUE_ECHO_S = 4.0  # the microphone may still hear a cue this long after it began
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 MAX_LATENCY_S = 60.0  # a longer gap is the learner being away, not their reaction time
 MAX_PRACTICE_CHARS = 160  # a practice sentence, not a paragraph
@@ -175,6 +180,8 @@ class Orchestrator:
         self._starting = False  # a recorded lesson is being opened (async)
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
+        self._cue: tuple[str, float] | None = None  # the last listening cue and when it began
+        self._cue_audio: dict[tuple[str, str], tuple[TtsChunk, ...]] = {}  # synthesized once
 
     # ---------- inbound ----------
     def dispatch(self, event: ev.Event) -> None:
@@ -206,7 +213,12 @@ class Orchestrator:
                 self._recorder.event("barge_in")
                 self.dispatch(ev.BargeIn(turn_id))
             case TurnForceEnd():
-                self.dispatch(ev.ForceEnd())
+                self.dispatch(ev.ForceEnd(by_learner=True))
+            case TurnHold(on=on):
+                if self._exam:
+                    return  # no time out in an exam: fluency is measured
+                self._journal.write("turn.hold", on=on)
+                self.dispatch(ev.HoldChanged(on, now))
             case VisionOff():
                 self._frame = None  # never send a stale photo after the camera is off
                 self.dispatch(ev.CameraOff())
@@ -273,6 +285,7 @@ class Orchestrator:
                 look=avatar_look(avatar),
                 profile=info.profile_text,
                 mission=info.mission_text,
+                short_answers=self._short_answers,
             )
         )
 
@@ -315,7 +328,9 @@ class Orchestrator:
             return
         result = await self._transcribe(uid, audio, overlap)
         teacher_text = "".join(self._speaking.outcome.spoken) if self._speaking else ""
-        echo = overlap and not result.is_empty and is_echo(result.text, teacher_text)
+        echo = (overlap and not result.is_empty and is_echo(result.text, teacher_text)) or (
+            self._cue_echo(result.text, received_at)
+        )
         # also when the learner started just before her audio began (not flagged as overlap)
         over_teacher = overlap or self.state.phase == "speaking"
         heard = not result.is_empty and not echo
@@ -331,6 +346,13 @@ class Orchestrator:
             return
         self._heard[uid] = result
         self.dispatch(ev.UtteranceReceived(uid, seconds, received_at))
+
+    def _cue_echo(self, heard: str, received_at: float) -> bool:
+        """Her own "Go on." picked up by the microphone (it plays outside her turns)."""
+        if self._cue is None or not heard.strip():
+            return False
+        text, at = self._cue
+        return received_at - at < CUE_ECHO_S and is_echo(heard, text)
 
     def _on_frame(self, head: VisionFrameHeader, jpeg: bytes) -> None:
         if not jpeg.startswith(JPEG_MAGIC) or len(jpeg) > MAX_FRAME_BYTES:
@@ -410,6 +432,9 @@ class Orchestrator:
                 timer = self._timers.pop(name, None)
                 if timer:
                     timer.cancel()
+            case fx.SpeakCue(text=text):
+                self._journal.write("cue", text=text)
+                self._spawn(self._speak_cue(text, self.state.turn_id), "cue")
 
     def _spawn(self, coro: Any, name: str) -> asyncio.Task[Any]:
         task = asyncio.create_task(coro, name=name)
@@ -509,10 +534,40 @@ class Orchestrator:
                 self.dispatch(ev.ForceEnd())
             elif name == fx.SILENCE_TIMER:
                 self.dispatch(ev.SilenceTimeout(now=time.monotonic()))
+            elif name == fx.SPEECH_TIMER:
+                self._journal.write("speech.stale")
+                self.dispatch(ev.SpeechStale(now=time.monotonic()))
             elif name == fx.FACE_AWAY_TIMER:
                 self.dispatch(ev.FaceAwayTimeout(now=time.monotonic()))
 
         self._timers[name] = asyncio.create_task(fire(), name=f"timer-{name}")
+
+    async def _speak_cue(self, text: str, turn_id: int) -> None:
+        """A short "Go on." while the learner thinks, played outside her turns (no caption)."""
+        key = (text, self._pace)
+        try:
+            if key not in self._cue_audio:
+                segment = Segment("en", text)
+                self._cue_audio[key] = tuple(
+                    [c async for c in self._engines.tts.synthesize(segment, self._pace)]
+                )
+        except TutorError as exc:
+            log.warning("cue.failed", code=exc.code)
+            return
+        if self.state.turn_id != turn_id or not self.state.utterances or self.state.speech_open:
+            return  # they started talking again (or she answered) while it was made
+        self._cue = (text, time.monotonic())
+        chunks = self._cue_audio[key]
+        for seq, chunk in enumerate(chunks):
+            header = SpeechAudioHeader(
+                turn_id=turn_id,
+                segment_id=CUE_SEGMENT,
+                seq=seq,
+                sample_rate=self._engines.tts.sample_rate,
+                last=seq == len(chunks) - 1,
+                cue=True,
+            )
+            self.send_audio(header, chunk.pcm16)
 
     # ---------- teacher turn ----------
     def _start_teacher(self, effect: fx.RunTeacherTurn) -> None:
@@ -525,7 +580,7 @@ class Orchestrator:
         io = TurnIO(
             send_json=self.send,
             send_audio=self.send_audio,
-            on_first_audio=lambda: self.dispatch(ev.TeacherAudioStarted(turn_id)),
+            on_first_audio=lambda: self.dispatch(ev.TeacherAudioStarted(turn_id, time.monotonic())),
             on_control=self._on_control,
             pace=lambda: self._pace,
         )

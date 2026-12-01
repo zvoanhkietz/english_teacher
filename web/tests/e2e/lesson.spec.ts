@@ -357,6 +357,18 @@ test.describe("on a phone-sized screen", () => {
     expect(focused).toBe("SELECT");
   });
 
+  test("today's missions scroll inside their row, the page does not", async ({ page }) => {
+    await page.goto("/");
+    // a fresh browser: the learner of the first test has had a lesson, so "Hôm nay" shows
+    await page.locator(".profile-card", { hasText: "Kiet" }).first().click({ timeout: 30_000 });
+    await expect(page.getByTestId("today")).toBeVisible();
+    await noSideScroll(page);
+    const row = await page.locator("[data-testid=today] .topic-grid").boundingBox();
+    expect((row?.x ?? 0) + (row?.width ?? 0)).toBeLessThanOrEqual(390 + 1);
+    const pageWidth = await page.evaluate(() => document.querySelector(".page")?.scrollWidth ?? 0);
+    expect(pageWidth).toBeLessThanOrEqual(390);
+  });
+
   test("the admin page fits a phone (admin data stubbed: no Cloudflare login here)", async ({
     page,
   }) => {

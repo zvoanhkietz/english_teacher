@@ -76,6 +76,13 @@ class CancelTimer:
     name: str
 
 
+@dataclass(frozen=True, slots=True)
+class SpeakCue:
+    """A short listening cue ("Go on.") while the learner is mid-thought; not a teacher turn."""
+
+    text: str
+
+
 Effect = (
     StartLlm
     | CloseLlm
@@ -87,8 +94,10 @@ Effect = (
     | SendClient
     | StartTimer
     | CancelTimer
+    | SpeakCue
 )
 
 FORCE_COMMIT_TIMER = "force_commit"
 SILENCE_TIMER = "silence"
+SPEECH_TIMER = "speech_open"
 FACE_AWAY_TIMER = "face_away"

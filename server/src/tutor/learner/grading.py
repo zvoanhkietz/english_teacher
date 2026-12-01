@@ -14,7 +14,7 @@ from typing import Any
 import structlog
 
 from tutor.errors import EvaluationError
-from tutor.learner.challenges import ChallengeResult, Round
+from tutor.learner.challenges import ChallengeResult, Round, checked
 from tutor.learner.challenges import result as challenge_result
 from tutor.learner.checkpoint import (
     BREAKTHROUGH,
@@ -22,6 +22,7 @@ from tutor.learner.checkpoint import (
     FINAL,
     PLACEMENT,
     exam_criteria,
+    exam_values,
     judge_final,
     judge_placement,
     void_if_read,
@@ -40,7 +41,7 @@ from tutor.learner.missions import EXAM_KINDS
 from tutor.learner.models import Evaluation, Lesson, LessonStatus, Mistake, Profile, normalize
 from tutor.learner.report import AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
-from tutor.learner.scoring import LessonScores, curve, score_lesson
+from tutor.learner.scoring import LessonScores, score_lesson
 from tutor.learner.tuition import EXAM_EXCELLENT, EXAM_PASS
 from tutor.llm.usage import GRADING, Usage
 
@@ -180,10 +181,11 @@ class Grader:
             turns,
             mistakes,
             metrics,
-            extra.mission,
+            _mission_for_grader(extra),
             extra.skills,
             profile.interests,
             profile.occupation,
+            rounds,
         )
         try:
             ai: AiReport | None = await self._evaluator.evaluate(data)
@@ -206,6 +208,8 @@ class Grader:
         extra: GradeExtra | None = None,
     ) -> GradeOutcome:
         extra = extra or GradeExtra()
+        if ai is not None:
+            rounds = checked(rounds, ai.round_checks)  # the examiner's verdicts decide
         scores = score_lesson(metrics, ai, profile.cefr)
         recurring = 0
         if ai is not None:
@@ -228,7 +232,9 @@ class Grader:
             lesson, profile, metrics, scores, ai, status, recurring, challenge, extra.mission_type
         )
         measured = (
-            await self._final_values(lesson, ai) if extra.kind in (FINAL, BREAKTHROUGH) else {}
+            await self._final_values(lesson, ai, rounds, extra.band or 0)
+            if extra.kind in (FINAL, BREAKTHROUGH)
+            else {}
         )
         outcome = replace(outcome, mission=_judged(extra, outcome, measured))
         if outcome.mission is not None:
@@ -252,16 +258,16 @@ class Grader:
         log.info("eval.done", lesson=lesson.id, status=status, overall=scores.overall)
         return outcome
 
-    async def _final_values(self, lesson: Lesson, ai: AiReport | None) -> dict[str, float]:
-        """Where a final exam puts each skill: Claude's estimates, and the measured sounds of
-        the sentences read aloud (three or more)."""
+    async def _final_values(
+        self, lesson: Lesson, ai: AiReport | None, rounds: tuple[Round, ...], band: int
+    ) -> dict[str, float]:
+        """Where an exam puts each skill: Claude's estimates (an unsure one counts lower), the
+        listening questions it asked and checked, and the measured sounds of the sentences read
+        aloud (three or more)."""
         from tutor.learner.evidence import PRON_CURVE
 
-        values: dict[str, float] = {e.skill: e.value for e in ai.estimates} if ai else {}
         sounds = [a.percent for a in await self._lessons.find_pron_attempts(lesson.id)]
-        if len(sounds) >= 3:
-            values["pronunciation"] = curve(sum(sounds) / len(sounds), PRON_CURVE)
-        return values
+        return exam_values(ai, rounds, band, sounds, PRON_CURVE)
 
     async def _remember(self, lesson: Lesson, ai: AiReport, noted: tuple[Mistake, ...]) -> None:
         now = self._now_iso()
@@ -286,6 +292,17 @@ def _challenge(rounds: tuple[Round, ...], extra: GradeExtra) -> ChallengeResult 
     return challenge_result(rounds, asked.rounds, asked.pass_score)
 
 
+EXAM_FOR_GRADER = (
+    "An exam of every skill. Judge only what the learner shows here; the level the exam was "
+    "set at says nothing about the learner's level."
+)
+
+
+def _mission_for_grader(extra: GradeExtra) -> str | None:
+    """The grader never learns the level an exam aims at: it would pull the estimates to it."""
+    return EXAM_FOR_GRADER if extra.kind in EXAM_KINDS else extra.mission
+
+
 def _judged(
     extra: GradeExtra, outcome: GradeOutcome, measured: dict[str, float] | None = None
 ) -> MissionOutcome | None:
@@ -302,6 +319,9 @@ def _judged(
         vi_turns=m.vi_turns,
         overall=outcome.scores.overall if outcome.scores else None,
         goal_reached=outcome.ai.mission_done if outcome.ai else None,
+        graded=outcome.ai is not None,
+        interaction=_estimate(outcome.ai, "interaction"),
+        mean_turn_words=m.mean_turn_words,
         saw_text_share=m.saw_text_share,
         duration_s=outcome.lesson.duration_s,
     )
@@ -316,6 +336,12 @@ def _judged(
     return MissionOutcome(
         extra.mission_type, extra.kind, extra.band, extra.stake, result, extra.target_skill
     )
+
+
+def _estimate(ai: AiReport | None, skill: str) -> float | None:
+    if ai is None:
+        return None
+    return next((e.value for e in ai.estimates if e.skill == skill), None)
 
 
 def _asked(extra: GradeExtra) -> Criteria:

@@ -185,3 +185,54 @@ def test_grammar_corrections_per_100_words_need_enough_words():
     assert compute_metrics(many, (), 300.0, grammar_mistakes=3).errors_per_100 == pytest.approx(5.0)
     assert compute_metrics(many, (), 300.0).errors_per_100 == 0.0
     assert compute_metrics(many[:1], (), 60.0, grammar_mistakes=2).errors_per_100 is None
+
+
+# ---------- a lesson can only score what it shows ----------
+def silent_speaker_lesson() -> LessonMetrics:
+    """A real lesson: the phone's speaker gave nothing, the learner read Emma's words on screen
+    and said 31 words in five minutes."""
+    return LessonMetrics(
+        duration_s=286.3,
+        learner_turns=5,
+        learner_seconds=19.9,
+        teacher_seconds=79.2,
+        talk_share=0.2,
+        words=31,
+        wpm=93.7,
+        mean_turn_words=6.2,
+        clarity=0.814,
+        saw_text_share=1.0,
+    )
+
+
+def listening_only(level: str) -> AiReport:
+    row = {"skill": "listening", "level": level, "within": "mid", "confidence": 0.5}
+    return AiReport.model_validate({**FAKE_REPORT, "estimates": [row], "cefr": level})
+
+
+def test_twenty_seconds_of_speech_cannot_score_like_a_good_lesson():
+    s = score_lesson(silent_speaker_lesson(), listening_only("A1"), "A1")
+    assert s.overall <= 30  # it used to be 72
+    assert s.cap is not None and s.overall <= s.cap
+    assert any("20 giây" in n for n in s.notes)
+
+
+def test_listening_with_the_words_on_screen_is_reading():
+    heard = score_lesson(good_metrics(saw_text_share=0.0), estimate("A2"), "A2")
+    half = score_lesson(good_metrics(saw_text_share=0.5), estimate("A2"), "A2")
+    read = score_lesson(good_metrics(saw_text_share=1.0), estimate("A2"), "A2")
+    assert read.listening < half.listening < heard.listening
+    assert read.listening <= 35
+    assert any("khung chat" in n for n in read.notes) and heard.notes == ()
+
+
+def test_how_much_the_learner_speaks_counts_in_speaking():
+    quiet = score_lesson(good_metrics(talk_share=0.1), estimate("A2"), "A2")
+    talkative = score_lesson(good_metrics(talk_share=0.45), estimate("A2"), "A2")
+    assert quiet.speaking < talkative.speaking
+    assert quiet.parts["volume"] < talkative.parts["volume"]
+
+
+def test_a_full_lesson_is_not_capped():
+    s = score_lesson(good_metrics(learner_seconds=200.0, talk_share=0.45), estimate("B1"), "A2")
+    assert s.cap is None and s.notes == ()

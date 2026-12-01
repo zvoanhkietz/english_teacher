@@ -313,6 +313,8 @@ export const roundSchema = z.object({
   hints: z.number().catch(0),
   solved: z.boolean().catch(true),
   percent: z.number().nullable().catch(null),
+  /** The examiner's verdict after the lesson (it decides the points): right | partly | wrong. */
+  checked: z.string().catch("").default(""),
 });
 
 /** The lesson's mission as it was judged (server: learner/criteria.py). */
@@ -343,6 +345,10 @@ export const reportSchema = z.object({
       listening: z.number(),
       parts: z.record(z.string(), z.number()),
       partial: z.boolean(),
+      /** The most the lesson could score for how little the learner said (when it bit). */
+      cap: z.number().nullable().catch(null).default(null),
+      /** Why the score is lower than its parts, in Vietnamese. */
+      notes: z.array(z.string()).catch([]).default([]),
     })
     .nullable()
     .catch(null)

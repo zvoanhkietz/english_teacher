@@ -556,6 +556,7 @@ class _Active:
     mission_type: str | None = None
     criteria: Criteria | None = None  # what the mission asks at its band (None: no mission)
     model: str = ""  # shadowing: the sentence Emma asked them to repeat
+    model_scored: bool = False  # a repeat of `model` was scored
     # shadowing: what they said, Whisper's confidence, and the phoneme scorer's clarity
     attempt: tuple[str, float | None, int | None] | None = None
     last_latency: int | None = None
@@ -675,7 +676,7 @@ class ServiceRecorder:
         if active.mission_type == "shadowing" and not interrupted:
             # "One more time!" names no sentence: the one she asked for before still stands;
             # nor does a turn that was cut off in the middle of its sentence
-            active.model = ch.model_sentence(text) or active.model
+            self._next_model(active, ch.model_sentence(text))
         if closing:
             active.recap = (text or text_vi).strip()
         for said, lang in ((text, "en"), (text_vi, "vi")):
@@ -724,7 +725,8 @@ class ServiceRecorder:
     def _round_from_tag(self, active: _Active, attrs: dict[str, str]) -> ch.Round | None:
         kind = attrs.get("kind", "")
         item = " ".join(attrs.get("item", "").split())[:120]
-        yes = attrs.get("correct", attrs.get("solved", "yes")).lower() in ("yes", "true", "1")
+        # a tag without its verdict is not a right answer (the grader checks every round anyway)
+        yes = attrs.get("correct", attrs.get("solved", "no")).lower() in ("yes", "true", "1")
         needs = active.criteria
         if kind == "vocab":
             hints = min(ch.VOCAB_MAX_HINTS, max(0, _int(attrs.get("hints"))))
@@ -757,6 +759,17 @@ class ServiceRecorder:
         log.warning("learner.unknown_round", kind=kind[:20])
         return None
 
+    def _next_model(self, active: _Active, sentence: str) -> None:
+        """A new sentence to repeat. One she moved on from without a try scores 0: skipping
+        the hard sentences must not raise the average."""
+        if not sentence or sentence == active.model:
+            return
+        asked = active.last_said.strip().endswith("?")  # they asked for another sentence
+        if active.model and not active.model_scored and not asked:
+            skipped = ch.Round("shadow", active.model[:200], 0, solved=False, percent=0)
+            self._keep_round(active, skipped)
+        active.model, active.model_scored = sentence, False
+
     def _score_attempt(self, active: _Active) -> None:
         """Shadowing: the learner's repeat stands once Emma answers it; score it now."""
         if active.attempt is None or not active.model:
@@ -766,6 +779,7 @@ class ServiceRecorder:
         if not ch.attempted(active.model, said, pron_percent):
             return  # they asked or said something else: that is not a failed repeat
         percent = ch.shadow_percent(active.model, said, mean_p, pron_percent)
+        active.model_scored = True
         scored = ch.Round(
             "shadow", active.model[:200], round(percent / 10), said=said[:200], percent=percent
         )

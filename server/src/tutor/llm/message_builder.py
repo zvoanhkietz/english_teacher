@@ -20,6 +20,8 @@ class TurnContext:
     pron: str | None = None
     interrupted_after: str | None = None
     resumed: bool = False
+    # the learner went quiet mid-sentence and stayed quiet after "Go on.": help, do not teach
+    cut_short: bool = False
     your_look: str | None = None
     mission: str | None = None
     profile: str | None = None
@@ -59,8 +61,16 @@ def render_ctx(ctx: TurnContext) -> str:
         lines.append(f'interrupted_after: "{escape(ctx.interrupted_after)}"')
     if ctx.resumed:
         lines.append(
-            "resumed: the learner kept talking before you replied; your previous reply was"
-            " discarded unheard. This is their whole message: answer it once."
+            "resumed: the learner kept talking before your reply was done; that reply was"
+            " dropped (interrupted_after, if present, is what they heard of it). This is their"
+            " whole message: answer it once."
+        )
+    if ctx.cut_short:
+        lines.append(
+            "cut_short: they stopped in the middle of their sentence and stayed quiet (searching"
+            " for a word). Reply in at most 8 words, in English: help them finish (echo their last"
+            " words as a question, or offer the word they may need). No correction, no new"
+            " question, no <vi>."
         )
     if ctx.your_look:
         lines.append(f"your_look: {escape(ctx.your_look)}")

@@ -248,3 +248,56 @@ async def test_story_parts_are_scored_on_what_the_learner_said(env):
         ("clarify", 10),
     ]
     assert shown[0].said.startswith("Then the dog") and shown[3].said == "Where exactly?"
+
+
+async def test_a_sentence_skipped_without_a_try_scores_zero(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    rec.teacher_turn("Say: I like green tea.", interrupted=False)
+    rec.learner_turn("I like green tea", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.teacher_turn("Great! Say: The weather is lovely this afternoon.", interrupted=False)
+    rec.learner_turn("next please", LearnerTurnStats("en", 1.0, 0.9, 900))  # not a try
+    rec.teacher_turn("Okay! Say: I walk to work.", interrupted=False)  # she moved on
+    rec.learner_turn("I walk to work", LearnerTurnStats("en", 1.0, 0.9, 900))
+    await rec.finish()
+    await settle(service)
+    items = [(r.item, r.percent) for r in shown]
+    assert ("The weather is lovely this afternoon.", 0) in items  # skipped: counted, at zero
+    assert len(items) == 3  # the last sentence, left at the end, is not punished
+
+
+async def test_the_examiner_decides_the_rounds_not_the_kind_teacher(env):
+    """Emma marked every answer right during the game; the grader, reading the transcript, finds
+    half of them wrong: the challenge is scored, judged and reported on the grader's verdicts."""
+    service, clock, kiet = env
+    service.grader._evaluator.report = {
+        **service.grader._evaluator.report,
+        "round_checks": [
+            {"round": n, "verdict": "right" if n % 2 else "wrong", "why_vi": "kiểm tra"}
+            for n in range(1, 7)
+        ],
+    }
+    m = await mission(service, kiet, "quick_fire")
+    rec = service.recorder()
+    await rec.begin(kiet.id, m.id)
+    for i in range(6):
+        rec.teacher_turn(f"Quick question {i}?", interrupted=False)
+        rec.learner_turn("an answer", LearnerTurnStats("en", 1.0, 0.9, 1500))
+        rec.round({"kind": "quick", "item": f"q{i}", "correct": "yes"})
+    rec.round({"kind": "quick", "item": "no verdict given"})  # a tag without a verdict
+    clock[0] += timedelta(minutes=3)
+    lesson_id = await rec.finish()
+    await settle(service)
+    detail = await service.lesson_detail(lesson_id)
+    challenge = detail.lesson.report["challenge"]
+    assert [i["checked"] for i in challenge["items"]][:6] == ["right", "wrong"] * 3
+    assert challenge["items"][6]["points"] == 0  # no verdict from Emma: not a right answer
+    assert challenge["score"] < 60 and not challenge["passed"]
+    assert detail.lesson.report["mission"]["passed"] is False
+    # the grader was shown the rounds to check
+    sent = service.grader._evaluator.calls[-1]
+    assert len(sent.rounds) == 7 and sent.rounds[0].item == "q0"

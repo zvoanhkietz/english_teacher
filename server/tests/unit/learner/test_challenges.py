@@ -110,7 +110,8 @@ def test_story_parts_score_by_length_and_half_when_off_the_story():
 def test_clarifying_questions():
     assert [ch.clarify_points(a) for a in ("yes", "PARTLY", "no", "maybe")] == [10, 4, 0, 0]
     assert "Hỏi đúng chỗ" in " ".join(how_to("clarify"))
-    assert "từ 12 từ thì được 10 điểm" in " ".join(how_to("story_build", 1))
+    story = " ".join(how_to("story_build", 1))
+    assert "từ 12 từ trở lên" in story and "giám khảo AI chấm từng đoạn" in story
     assert "từ 25 từ" in " ".join(how_to("story_build", 3))
 
 

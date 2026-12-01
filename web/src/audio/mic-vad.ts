@@ -15,6 +15,11 @@ import { type DenoisedStream, denoise } from "./denoise";
 export interface MicOptions {
   /** Remove background noise with RNNoise before voice detection. */
   readonly denoise: boolean;
+  /**
+   * Where the voice detector runs. The teacher's audio context, so that a phone that suspends
+   * it (made after a tap, screen locked) gets it back with every tap; its own otherwise.
+   */
+  readonly audioContext?: AudioContext;
 }
 
 export interface MicCallbacks {
@@ -46,6 +51,7 @@ export class MicVad {
       baseAssetPath: VENDOR_VAD_PATH,
       onnxWASMBasePath: VENDOR_ORT_PATH,
       startOnLoad: false,
+      ...(options.audioContext ? { audioContext: options.audioContext } : {}),
       ...VAD_LISTENING,
       ...VAD_TIMING,
       getStream: async () => {

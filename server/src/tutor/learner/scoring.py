@@ -5,6 +5,10 @@ The score of a lesson is feedback on that lesson, relative to the learner's own 
 do in absolute terms is the competency scale, learner/competency.py.) Half of each score comes
 from what this Mac measured, half from Claude's estimates. Without a report from Claude the
 measured parts alone make the score, marked `partial`.
+
+A lesson only scores what it shows: how much the learner spoke caps the score (twenty seconds in
+five minutes cannot be a good lesson, however clear those seconds were), how much of the time
+they spoke is a part of speaking, and listening with the words on screen counts as reading.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ SPEAKING_PARTS = {
     "interaction": 0.15,
     "coherence": 0.10,
     "shadowing": 0.20,  # only in shadowing lessons
+    "volume": 0.15,  # how much of the talking the learner did
 }
 # listening parts and their weights
 LISTENING_PARTS = {"comprehension": 0.5, "reaction": 0.25, "independence": 0.25}
@@ -38,6 +43,20 @@ TURN_WORDS_CURVE = ((1.0, 5.0), (2.0, 20.0), (6.0, 60.0), (12.0, 90.0), (18.0, 1
 CLARITY_CURVE = ((0.3, 0.0), (0.5, 20.0), (0.7, 60.0), (0.85, 85.0), (0.95, 100.0))
 SHADOW_CURVE = ((0.3, 0.0), (0.6, 50.0), (0.85, 85.0), (1.0, 100.0))
 LATENCY_CURVE = ((1000.0, 100.0), (2500.0, 80.0), (5000.0, 50.0), (10000.0, 10.0))
+# the learner's share of all the speaking (theirs and Emma's)
+TALK_SHARE_CURVE = ((0.05, 0.0), (0.15, 30.0), (0.3, 60.0), (0.45, 85.0), (0.6, 100.0))
+# the most a lesson can score for this many seconds of the learner's own speech
+SPEECH_CAP_CURVE = (
+    (0.0, 0.0),
+    (15.0, 20.0),
+    (30.0, 35.0),
+    (60.0, 60.0),
+    (120.0, 90.0),
+    (180.0, 100.0),
+)
+# listening done with the words on screen is reading: it scores like this, whatever was understood
+READING_SCORE = 30.0
+READ_NOTE_FROM = 0.5  # the report says so from this share of the turns
 # lost independence points per hint / Vietnamese turn / "say it again", per 10 learner turns
 HINT_COST = 10.0
 VI_TURN_COST = 8.0
@@ -52,6 +71,8 @@ class LessonScores:
     listening: int
     parts: dict[str, int]
     partial: bool
+    cap: int | None = None  # the most this lesson could score, for how little was said
+    notes: tuple[str, ...] = ()  # why the score is lower than its parts (Vietnamese)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -89,6 +110,8 @@ def measured_parts(m: LessonMetrics) -> dict[str, float]:
         parts["shadowing"] = curve(m.shadow_match, SHADOW_CURVE)
     if m.median_latency_ms is not None:
         parts["reaction"] = curve(m.median_latency_ms, LATENCY_CURVE)
+    if m.talk_share is not None and m.learner_turns > 0:
+        parts["volume"] = curve(m.talk_share, TALK_SHARE_CURVE)
     if m.learner_turns > 0:
         lost = HINT_COST * m.hints + VI_TURN_COST * m.vi_turns + REPEAT_COST * m.repeat_requests
         per = lost * INDEPENDENCE_PER_TURNS / max(INDEPENDENCE_PER_TURNS, m.learner_turns)
@@ -147,11 +170,28 @@ def score_lesson(
     listening = _weighted(parts, LISTENING_PARTS)
     if listening is None:
         listening = speaking
+    notes: list[str] = []
+    read = metrics.saw_text_share or 0.0
+    if read > 0:
+        listening = listening * (1 - read) + READING_SCORE * read
+        if read >= READ_NOTE_FROM:
+            notes.append(
+                f"Bạn mở khung chat ở {round(read * 100)}% số lượt: phần Nghe được tính như đọc."
+            )
+    cap = round(curve(metrics.learner_seconds, SPEECH_CAP_CURVE))
     overall = SPEAKING_WEIGHT * speaking + LISTENING_WEIGHT * listening
+    capped = round(overall) > cap  # said only when it lowers the score
+    if capped:
+        overall, speaking = cap, min(speaking, cap)
+        notes.append(
+            f"Bạn mới nói {round(metrics.learner_seconds)} giây: buổi này tối đa {cap} điểm."
+        )
     return LessonScores(
         overall=round(overall),
         speaking=round(speaking),
         listening=round(listening),
         parts={k: round(v) for k, v in sorted(parts.items())},
         partial=ai is None,
+        cap=cap if capped else None,
+        notes=tuple(notes),
     )

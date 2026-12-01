@@ -249,6 +249,31 @@ def test_lesson_end_cancels_running_turn_and_ignores_new_speech():
     assert reduce(state, ev.LessonEndRequested(now=12.0)) == (state, ())
 
 
+def test_stop_pressed_again_closes_without_waiting_for_the_goodbye_to_play():
+    # the goodbye was sent but never played (a phone whose audio did not start): no
+    # PlaybackIdle comes, and pressing stop again must end the lesson anyway
+    state, effects = run(started(), ev.LessonEndRequested(now=200.0))
+    turn = of(effects, fx.RunTeacherTurn)[0]
+    state, _ = run(
+        state,
+        ev.TeacherAudioStarted(turn.turn_id),
+        ev.TeacherTurnFinished(turn.turn_id, False, "Bye", True),
+    )
+    assert state.lesson_active and state.ending  # still waiting for the goodbye to be heard
+    assert reduce(state, ev.LessonEndRequested(now=201.0)) == (state, ())  # a double tap
+    state, effects = run(state, ev.LessonEndRequested(now=205.0))
+    assert not state.lesson_active and state.phase == "idle"
+    assert fx.CloseLlm() in effects and fx.SendClient(StateMsg(state="idle")) in effects
+
+
+def test_stop_pressed_again_while_the_goodbye_is_still_written_cancels_it():
+    state, effects = run(started(), ev.LessonEndRequested(now=200.0))
+    turn = of(effects, fx.RunTeacherTurn)[0]
+    state, effects = run(state, ev.LessonEndRequested(now=210.0))
+    assert fx.CancelTeacherTurn(turn.turn_id) in effects
+    assert not state.lesson_active and state.phase == "idle"
+
+
 def test_turn_without_audio_returns_to_listening_immediately():
     state, _ = run(SessionState(), ev.LessonStarted(now=0.0))
     state, effects = run(state, ev.TeacherTurnFinished(1, False, "", False))
@@ -348,7 +373,7 @@ def test_more_words_while_teacher_thinks_merge_into_one_turn():
     tid = of(effects, fx.RunTeacherTurn)[0].turn_id
     state, effects = run(state, ev.SpeechStarted())
     assert not of(effects, fx.CancelTeacherTurn)  # a sound is not yet words
-    state, effects = run(state, ev.UtteranceReceived("u2", 2.0, 113.0))
+    state, effects = run(state, ev.SpeechEnded(), ev.UtteranceReceived("u2", 2.0, 113.0))
     assert fx.CancelTeacherTurn(tid, resend=True) in effects
     assert state.phase == "listening"
     assert [u.utterance_id for u in state.utterances] == ["u1", "u2"]
@@ -390,6 +415,8 @@ def test_discarded_noise_resumes_waiting_for_a_pending_turn():
     # much later (noise kept coming): no more waiting than the minimum
     _, late = run(state, ev.SpeechDiscarded(now=125.0))
     assert late == [fx.StartTimer(fx.FORCE_COMMIT_TIMER, 0.3)]
+    state, effects = run(state, ev.ForceEnd())  # quiet after an unsure turn: "Go on." first
+    assert of(effects, fx.SpeakCue) and not of(effects, fx.RunTeacherTurn)
     _, effects = run(state, ev.ForceEnd())
     assert of(effects, fx.RunTeacherTurn)[0].learner_text == "I'm a software engineer"
 
@@ -481,8 +508,11 @@ def test_a_turn_ending_mid_sentence_waits_even_when_smart_turn_says_done():
     )
     assert not of(effects, fx.RunTeacherTurn)
     assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.unfinished_wait_s) in effects
-    _, effects = run(state, ev.ForceEnd())  # nothing followed: answer what we have
-    assert of(effects, fx.RunTeacherTurn)[0].learner_text == "I love code and I love"
+    state, effects = run(state, ev.ForceEnd())  # quiet mid-sentence: "Go on." first
+    assert of(effects, fx.SpeakCue)
+    _, effects = run(state, ev.ForceEnd())  # still nothing: answer what we have, briefly
+    turn = of(effects, fx.RunTeacherTurn)[0]
+    assert turn.learner_text == "I love code and I love" and turn.ctx.cut_short
 
 
 def test_low_score_and_mid_sentence_waits_the_longer_time():

@@ -45,13 +45,17 @@ PLAY: dict[str, tuple[str, ...]] = {
     ),
     "story_build": (
         "Emma tả một cảnh, bạn kể tiếp chuyện gì xảy ra.",
-        "Kể lạc khỏi câu chuyện: chỉ được một nửa số điểm.",
+        "Sau buổi học, giám khảo AI chấm từng đoạn: rõ, đúng mạch, ít lỗi được 10 điểm; ngắn, "
+        "khó hiểu hoặc nhiều lỗi được 5; lạc chuyện hay chỉ vài từ được 1.",
     ),
     "clarify": (
         "Emma cố ý nói mập mờ, bạn hỏi lại cho rõ.",
         "Hỏi đúng chỗ chưa rõ: 10 điểm; hỏi chưa đúng chỗ: 4; không hỏi: 0.",
     ),
-    "quick_fire": ("Emma hỏi nhanh từng câu ngắn, bạn trả lời ngay.",),
+    "quick_fire": (
+        "Emma hỏi nhanh từng câu ngắn, bạn trả lời ngay.",
+        "Câu trả lời phải đúng ý và đúng ngữ pháp: đúng ý mà sai ngữ pháp chỉ được 4 điểm.",
+    ),
 }
 
 
@@ -59,6 +63,12 @@ PLAY: dict[str, tuple[str, ...]] = {
 class XpRule:
     text: str
     delta: str  # "+70", "−21"
+
+
+CHECKED_NOTE = (
+    "Emma chấm nhanh trong lúc chơi; sau buổi học, giám khảo AI đọc lại cả buổi và chấm lại "
+    "từng vòng: kết quả cuối cùng theo giám khảo."
+)
 
 
 def _numbers(kind: str, band: int) -> tuple[str, ...]:
@@ -75,7 +85,7 @@ def _numbers(kind: str, band: int) -> tuple[str, ...]:
             f"được {ch.VOCAB_REVEALED} điểm.",
         )
     if kind == "story_build":
-        return (f"{c.rounds} đoạn; mỗi đoạn từ {c.part_words} từ thì được 10 điểm.",)
+        return (f"{c.rounds} đoạn, mỗi đoạn nên từ {c.part_words} từ trở lên.",)
     if kind == "quick_fire":
         fast = f"{c.fast_ms / 1000:g}".replace(".", ",")
         slow = f"{2 * c.fast_ms / 1000:g}".replace(".", ",")
@@ -90,7 +100,13 @@ def _numbers(kind: str, band: int) -> tuple[str, ...]:
 def how_to(kind: str, band: int = 1) -> tuple[str, ...]:
     """How to play and what it takes to pass, at the learner's band."""
     known = kind if kind in PLAY else "free_talk"
-    return (*PLAY[known], *_numbers(known, band), "Để đạt: " + describe_for_learner(known, band))
+    checked = (CHECKED_NOTE,) if is_scored(known) and known != "shadowing" else ()
+    return (
+        *PLAY[known],
+        *_numbers(known, band),
+        *checked,
+        "Để đạt: " + describe_for_learner(known, band),
+    )
 
 
 def xp_rules(kind: str, stake: int = 0) -> tuple[XpRule, ...]:

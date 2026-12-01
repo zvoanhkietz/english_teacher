@@ -15,12 +15,18 @@ computed here, never by the model. Shadowing is scored on this Mac from speech r
   leaves the story (Emma says so) gets half.
 - clarify: Emma says something vague on purpose; the learner must ask the right question to
   make it clear. Asked well 10, asked something but not what was unclear 4, no question 0.
+
+Emma marks each round live, as the teacher: she is kind and quick. After the lesson the grader
+(a strict examiner) reads the whole transcript and gives its own verdict on every round:
+`checked` applies it. Its verdict decides; a round it says nothing about keeps Emma's mark.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from typing import Protocol
 
 VOCAB_POINTS = (10, 8, 6, 4, 3, 2)  # by hints used before the right guess
 VOCAB_MAX_HINTS = 5
@@ -69,6 +75,58 @@ class Round:
     hints: int = 0
     solved: bool = True
     percent: int | None = None  # shadowing only
+    checked: str = ""  # the grader's verdict after the lesson: right | partly | wrong
+
+
+class Verdict(Protocol):
+    """One of the grader's round checks (learner/report.py RoundCheck)."""
+
+    @property
+    def round(self) -> int: ...
+    @property
+    def verdict(self) -> str: ...
+
+
+QUESTION_PARTLY = 5
+QUICK_PARTLY = 4  # right in meaning, with grammar mistakes (or close)
+VOCAB_PARTLY = 4  # found only once it was nearly given away, or a near word
+STORY_VERDICT = {"right": 10, "partly": 5, "wrong": 1}  # judged on quality, not length
+
+
+def _checked_points(r: Round, verdict: str) -> int:
+    right, partly = verdict == "right", verdict == "partly"
+    if r.kind == "quick":
+        return (
+            (r.points if r.solved else QUICK_POINTS[1])
+            if right
+            else (QUICK_PARTLY if partly else 0)
+        )
+    if r.kind == "question":
+        return QUESTION_POINTS if right else (QUESTION_PARTLY if partly else 0)
+    if r.kind == "vocab":
+        if right:
+            return r.points if r.solved else VOCAB_POINTS[3]
+        return min(r.points, VOCAB_PARTLY) if partly else VOCAB_REVEALED
+    if r.kind == "story":
+        return STORY_VERDICT[verdict]
+    if r.kind == "clarify":
+        return CLARIFY_POINTS["yes" if right else "partly" if partly else "no"]
+    return r.points
+
+
+def checked(rounds: tuple[Round, ...], checks: Iterable[Verdict]) -> tuple[Round, ...]:
+    """The rounds as the grader judged them (1 = the first round). Shadowing is measured, not
+    judged: it keeps its own score."""
+    verdicts = {c.round: c.verdict for c in checks}
+    out = []
+    for number, r in enumerate(rounds, start=1):
+        verdict = verdicts.get(number)
+        if verdict is None or r.kind == "shadow":
+            out.append(r)
+            continue
+        points = _checked_points(r, verdict)
+        out.append(replace(r, points=points, solved=verdict != "wrong", checked=verdict))
+    return tuple(out)
 
 
 @dataclass(frozen=True, slots=True)

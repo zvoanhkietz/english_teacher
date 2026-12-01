@@ -2,11 +2,13 @@
  * Plays the teacher's speech and measures its loudness for lip-sync. Browser-only.
  */
 import { PcmPlayer } from "../audio/pcm-player";
+import { speechContext } from "../audio/unlock";
 import { mouthEnvelope } from "./live2d-motion";
 
 export class SpeechLips {
   readonly player: PcmPlayer;
-  private readonly ctx = new AudioContext();
+  // shared with the rest of the app, which keeps it running (audio/unlock.ts)
+  private readonly ctx = speechContext();
   private readonly analyser: AnalyserNode;
   private readonly samples: Float32Array<ArrayBuffer>;
   /** Latest loudness of the teacher's voice (RMS, roughly 0..0.3). */

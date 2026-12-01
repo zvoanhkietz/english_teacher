@@ -13,6 +13,7 @@ class LessonStarted:
     look: str | None = None  # how the teacher's avatar looks (llm/avatar_looks.py)
     profile: str | None = None  # what the teacher remembers about this learner (learner/memory.py)
     mission: str | None = None  # today's goal, if the learner picked one
+    short_answers: bool = False  # a game answered in a word or two
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +47,9 @@ class TurnScored:
 
 @dataclass(frozen=True, slots=True)
 class ForceEnd:
-    """Learner pressed 'I'm done' or the force-commit timer fired."""
+    """Learner pressed 'I'm done' (`by_learner`) or the force-commit timer fired."""
+
+    by_learner: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +63,13 @@ class SpeechEnded:
 
 
 @dataclass(frozen=True, slots=True)
+class SpeechStale:
+    """Speech started long ago and no recording came: the microphone stopped mid-word."""
+
+    now: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class SpeechDiscarded:
     """An utterance turned out to be noise or the teacher's echo (dropped before the reducer)."""
 
@@ -69,6 +79,7 @@ class SpeechDiscarded:
 @dataclass(frozen=True, slots=True)
 class TeacherAudioStarted:
     turn_id: int
+    now: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +102,14 @@ class BargeIn:
 
 @dataclass(frozen=True, slots=True)
 class SilenceTimeout:
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
+class HoldChanged:
+    """The learner pressed "wait" (on) or released it (off)."""
+
+    on: bool
     now: float
 
 
@@ -132,12 +151,14 @@ Event = (
     | ForceEnd
     | SpeechStarted
     | SpeechDiscarded
+    | SpeechStale
     | SpeechEnded
     | TeacherAudioStarted
     | TeacherTurnFinished
     | PlaybackIdle
     | BargeIn
     | SilenceTimeout
+    | HoldChanged
     | FrameReceived
     | FaceObserved
     | FaceAwayTimeout

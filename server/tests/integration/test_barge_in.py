@@ -91,3 +91,26 @@ async def test_metrics_reported_for_learner_turn():
     metrics = out[-1]
     assert metrics["e2eMs"] is not None and metrics["e2eMs"] >= 0
     await orch.close()
+
+
+async def test_a_listening_cue_plays_aside_and_its_echo_is_not_the_learner():
+    import time
+    from dataclasses import replace
+
+    from tutor.session import effects as fx
+    from tutor.session.state import Utterance
+
+    orch, llm = make(tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.state = replace(orch.state, utterances=(Utterance("u1", 1.0, time.monotonic()),))
+    orch._apply(fx.SpeakCue("Go on."))
+    out = await drain(orch, until=lambda m: m.get("type") == "speech.audio" and m.get("last"))
+    cue = [m for m in out if m.get("type") == "speech.audio"]
+    assert cue and all(m["cue"] and m["turnId"] == 1 for m in cue)
+    assert not [m for m in out if m.get("type") == "speech.segment"]  # no caption, no turn
+    assert orch._cue_echo("go on", time.monotonic())
+    assert not orch._cue_echo("I go to school", time.monotonic())
+    assert len(llm.received) == 1  # Claude was not asked
+    await orch.close()

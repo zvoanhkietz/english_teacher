@@ -119,6 +119,8 @@ const speechAudioHeader = z.object({
   words: z.array(z.string()).default([]),
   wtimes: z.array(z.number()).default([]),
   wdurations: z.array(z.number()).default([]),
+  /** A short listening cue ("Go on.") while the learner thinks: not part of her turns. */
+  cue: z.boolean().default(false),
 });
 export type SpeechAudioHeader = z.infer<typeof speechAudioHeader>;
 
@@ -134,6 +136,8 @@ export type ClientJson =
   | { type: "speech.started" }
   | { type: "barge_in"; turnId: number; segmentId: number; playedMs: number }
   | { type: "turn.force_end" }
+  // "wait, I'm thinking": no reply and no nudge until the learner speaks or releases it
+  | { type: "turn.hold"; on: boolean }
   | { type: "hint.request" }
   // the conversation panel is open: the learner can read what Emma says instead of listening
   | { type: "ui.chat"; open: boolean }

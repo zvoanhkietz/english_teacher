@@ -33,6 +33,20 @@ class TurnRules:
     short_turn_wait_s: float = 1.5
     # a turn ending on "and", "the", "because"... is a mid-sentence pause, whatever Smart Turn says
     unfinished_wait_s: float = 2.5
+    # the longest she waits in silence for a learner who usually pauses long mid-thought
+    max_wait_s: float = 4.0
+    # added to the learner's own usual mid-turn pause (their 75th percentile)
+    patience_margin_s: float = 0.4
+    # after "Go on." for a half-finished sentence, this much more time to carry on
+    cue_wait_s: float = 2.0
+    # Smart Turn this unsure (or a dangling last word) and still quiet: a short cue, not a reply
+    cue_below_score: float = 0.3
+    # the learner starts talking this soon after her reply was first heard: she stops and
+    # answers the whole message instead (they had not finished)
+    yield_window_s: float = 1.5
+    # "speech started" with no recording after this long: the microphone stopped mid-word (a
+    # phone suspended it): stop waiting for that speech
+    speech_open_max_s: float = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +54,7 @@ class SessionState:
     rules: TurnRules = TurnRules()
     lesson_active: bool = False
     ending: bool = False
+    ending_since: float = 0.0  # when stop was pressed (a second press later ends at once)
     phase: Phase = "idle"
     started_at: float = 0.0
     turn_id: int = 0
@@ -55,6 +70,15 @@ class SessionState:
     resumed: bool = False
     # the learner is mid-utterance (speech.started seen, its audio not arrived yet)
     speech_open: bool = False
+    # the learner's silences inside a turn (s), most recent last: how long they usually pause
+    pauses: tuple[float, ...] = ()
+    # "Go on." was said for the turn being spoken: the next quiet commits it, cut short
+    cued: bool = False
+    # the learner pressed "wait": no reply and no silence nudge until they speak or release
+    holding: bool = False
+    # a game where one-word answers are normal: no "Go on." after a one-word answer
+    short_answers: bool = False
+    teacher_audio_at: float | None = None  # when her current reply was first heard
     look: str | None = None
     profile: str | None = None
     mission: str | None = None

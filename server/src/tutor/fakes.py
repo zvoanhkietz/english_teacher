@@ -140,6 +140,7 @@ class FakeLlm:
 
 
 FAKE_REPORT = {
+    "mission_done": True,  # a good lesson: the mission's goal was reached
     "estimates": [
         {"skill": "listening", "level": "A2", "within": "high", "confidence": 0.8},
         {"skill": "fluency", "level": "A2", "within": "mid", "confidence": 0.8},

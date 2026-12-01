@@ -211,7 +211,9 @@ describe("rendering", () => {
   it("status text reflects connection, pending and phase", () => {
     expect(statusText(state({ connection: "connecting" }))).toContain("kết nối");
     expect(statusText(state({ connection: "disconnected" }))).toContain("Mất kết nối");
-    expect(statusText(state({ connection: "connected", pending: true }))).toContain("phím cách");
+    expect(statusText(state({ connection: "connected", pending: true }))).toContain(
+      "chờ bạn nói tiếp",
+    );
     expect(
       statusText(state({ connection: "connected", lessonActive: true, phase: "speaking" })),
     ).toBe("Đang nói");

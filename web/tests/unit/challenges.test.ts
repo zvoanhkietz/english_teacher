@@ -139,6 +139,14 @@ describe("the challenge in the report", () => {
           items: [
             { kind: "vocab", item: "umbrella", points: 10, max_points: 10, meaning_vi: "cái ô" },
             { kind: "shadow", item: "I like tea.", points: 8, max_points: 10, percent: 80 },
+            // Emma said right; the examiner, after the lesson, found a grammar mistake
+            {
+              kind: "quick",
+              item: "What did you do?",
+              points: 4,
+              max_points: 10,
+              checked: "partly",
+            },
           ],
         },
       },
@@ -148,6 +156,7 @@ describe("the challenge in the report", () => {
     expect(vm.challenge?.rounds).toEqual([
       { title: "umbrella", detail: "cái ô · đúng ngay", points: "10/10" },
       { title: "I like tea.", detail: "Nói theo", points: "80%" },
+      { title: "What did you do?", detail: "Giám khảo: đúng một phần", points: "4/10" },
     ]);
     const root = renderReport(vm, vi.fn());
     expect(root.querySelector("[data-testid=challenge]")?.textContent).toContain("Chưa đạt");

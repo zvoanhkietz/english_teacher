@@ -20,10 +20,17 @@ export function turnInfo(state: UiState): TurnInfo {
   if (state.learnerSpeaking) {
     return { turn: "you-speaking", text: "Emma đang nghe bạn…", canHint: false };
   }
+  if (state.holding) {
+    return {
+      turn: "you",
+      text: "Emma đang chờ — cứ suy nghĩ, nói tiếp khi sẵn sàng",
+      canHint: false,
+    };
+  }
   if (state.pending) {
     return {
       turn: "you",
-      text: "Bạn nói tiếp đi, hoặc nhấn phím cách khi xong",
+      text: "Emma đang chờ bạn nói tiếp… (nhấn phím cách khi xong)",
       canHint: false,
     };
   }

@@ -192,6 +192,11 @@ async def test_passing_the_breakthrough_opens_the_next_band_and_a_new_bar(env):
         "estimates": estimates("B1", "low"),
     }
     await talk(service, clock, kiet.id, exam.id, turns=10)
+    # the grader is never told the level the exam aims at (it would pull its estimates there)
+    from tutor.learner.grading import EXAM_FOR_GRADER
+
+    sent = service.grader._evaluator.calls[-1]
+    assert sent.mission == EXAM_FOR_GRADER and "B1" not in sent.mission
     state = (await service.game.view(kiet.id)).state
     assert (state.realm, state.level, state.xp) == (2, 1, 400)  # the B1 bar starts with 400
     assert await reasons(service, kiet.id) == [("breakthrough_passed", 400)]

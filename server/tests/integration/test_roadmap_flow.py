@@ -67,7 +67,9 @@ async def run_lesson(service, clock, profile_id, mission_id=None, turns=10):
     info = await rec.begin(profile_id, mission_id)
     for i in range(turns):
         rec.teacher_turn("Tell me more.", interrupted=False)
-        rec.learner_turn(f"I went out {i}.", LearnerTurnStats("en", 3.0, 0.9, 1000))
+        rec.learner_turn(
+            f"I went out with my friends on day {i}.", LearnerTurnStats("en", 3.0, 0.9, 1000)
+        )
     clock[0] += timedelta(minutes=3)
     lesson_id = await rec.finish()
     while service._tasks:

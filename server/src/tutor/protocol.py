@@ -70,6 +70,13 @@ class TurnForceEnd(_Msg):
     type: Literal["turn.force_end"]
 
 
+class TurnHold(_Msg):
+    """The learner pressed "Đợi đã" (on) or released it (off): they are thinking."""
+
+    type: Literal["turn.hold"]
+    on: bool
+
+
 class VisionOff(_Msg):
     """The learner turned the camera off: forget the last photo."""
 
@@ -123,6 +130,7 @@ ClientJson = Annotated[
     | SpeechStarted
     | BargeIn
     | TurnForceEnd
+    | TurnHold
     | HintRequest
     | UiChat
     | VisionOff
@@ -207,6 +215,8 @@ class SpeechAudioHeader(_Msg):
     words: tuple[str, ...] = ()
     wtimes: tuple[int, ...] = ()
     wdurations: tuple[int, ...] = ()
+    # a short listening cue ("Go on.") while the learner thinks: played aside from her turns
+    cue: bool = False
 
 
 class AvatarMood(_Msg):

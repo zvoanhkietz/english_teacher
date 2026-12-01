@@ -34,6 +34,10 @@ SOURCE_AI_MISSION = 0.6  # the grader's estimate in a lesson with a mission
 SOURCE_MEASURED = 0.5  # numbers measured on this Mac
 SOURCE_AI_FREE = 0.4  # the grader's estimate in free talk
 SOURCE_LEGACY = 0.3  # lessons graded before the competency scale
+SOURCE_PLACEMENT = 0.8  # the placement test: a first guess from one lesson, not an exam
+# an estimate the grader was unsure of starts lower, up to half a band: better to climb than to
+# be placed too high on a first guess
+PLACEMENT_UNSURE_COST = 0.5
 
 HELP_FACTOR = 0.85  # each hint or Vietnamese turn
 HELP_FLOOR = 0.4
@@ -84,6 +88,7 @@ class EvidenceInput:
     pron_percents: tuple[int, ...] = ()  # one per measured practice sentence
     pron_weak: tuple[str, ...] = ()  # the sounds most often off, e.g. "θ→t"
     exam: bool = False
+    placement: bool = False  # the placement test: one lesson's guess, trusted like a challenge
 
     @property
     def saw_text_share(self) -> float:
@@ -121,11 +126,14 @@ def _from_grader(data: EvidenceInput) -> list[Evidence]:
     source, trust = ("exam", SOURCE_EXAM) if data.exam else ("ai_free", SOURCE_AI_FREE)
     if not data.exam and data.mission_type:
         source, trust = "ai_mission", SOURCE_AI_MISSION
+    if data.placement:
+        trust = SOURCE_PLACEMENT
     out = []
     for e in data.ai.estimates:
         weight = trust * (0.5 + 0.5 * e.confidence) * _conditions(e.skill, data)
+        value = e.value - (1 - e.confidence) * PLACEMENT_UNSURE_COST if data.placement else e.value
         detail = e.evidence_vi or f"Ước lượng {e.level} ({_WITHIN_VI[e.within]})"
-        out.append(Evidence(e.skill, e.value, round(weight, 3), source, detail))
+        out.append(Evidence(e.skill, round(max(0.0, value), 3), round(weight, 3), source, detail))
     return out
 
 

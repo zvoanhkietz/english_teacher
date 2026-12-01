@@ -295,6 +295,11 @@
     order: 2;
   }
 
+  .turn-actions {
+    justify-self: center;
+    justify-content: center;
+  }
+
   .chip {
     min-width: 44px;
     min-height: 44px;

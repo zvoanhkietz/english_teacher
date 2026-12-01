@@ -12,6 +12,7 @@ from datetime import date, datetime
 import structlog
 
 from tutor.learner import competency as cp
+from tutor.learner.challenges import checked
 from tutor.learner.checkpoint import BREAKTHROUGH, CHECKPOINT, FINAL, PLACEMENT
 from tutor.learner.competency import Evidence, SkillState
 from tutor.learner.evidence import (
@@ -231,6 +232,8 @@ class CompetencyService:
 
     async def _input(self, outcome: GradeOutcome, states: dict[str, SkillState]) -> EvidenceInput:
         rounds = await self._lessons.find_rounds(outcome.lesson.id)
+        if outcome.ai is not None:  # as the examiner judged them, like the lesson's score
+            rounds = checked(rounds, outcome.ai.round_checks)
         attempts = await self._lessons.find_pron_attempts(outcome.lesson.id)
         mission = outcome.mission
         pitched = mission_band(outcome.mission_type, states, outcome.profile.cefr)
@@ -243,6 +246,7 @@ class CompetencyService:
             mission_type=outcome.mission_type,
             band=pitched,
             exam=outcome.mission is not None and outcome.mission.exam,
+            placement=outcome.mission is not None and outcome.mission.kind == PLACEMENT,
             pron_percents=tuple(a.percent for a in attempts),
             pron_weak=most_common_sounds(a.weak for a in attempts),
         )

@@ -48,6 +48,7 @@ function audio(turnId: number, segmentId: number, last: boolean, samples = 10): 
       lang: "en",
       words: [],
       wtimes: [],
+      cue: false,
       wdurations: [],
     },
     pcm16: new Int16Array(samples),
