@@ -117,7 +117,10 @@ async def test_passing_the_final_exam_settles_the_course_and_refunds_the_wallet(
     ]
     assert await service.courses.balance(kiet.id) == 20000 - 1200 + st.refund
     rows = (await service.game.view(kiet.id)).ledger
-    assert rows[0].reason == "final_passed" and rows[0].delta_applied == 400
+    # the final is the breakthrough into the goal band: a new bar, started with 400 XP
+    assert rows[0].reason == "breakthrough_passed" and rows[0].delta_applied == 400
+    state = (await service.game.view(kiet.id)).state
+    assert (state.realm, state.level, state.xp) == (1, 1, 400)  # the A2 bar
 
 
 async def test_two_failed_exams_end_the_course_and_above_half_marks_refund_forty_percent(env):
@@ -293,5 +296,27 @@ async def test_an_exam_on_the_last_day_graded_after_it_still_settles_the_course(
     await service.regrade(lesson_id)
     while service._tasks:
         await asyncio.gather(*list(service._tasks), return_exceptions=True)
+    settled = (await service.courses.history(kiet.id))[0]
+    assert settled.course.status == "passed" and settled.statement.refund > 0
+
+
+async def test_breaking_through_into_the_goal_band_passes_the_course(env):
+    from tutor.learner.competency import SKILLS, SkillState
+    from tutor.learner.effort import GameState, floor_of, realm_xp
+
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await service.courses.start(kiet, "B1", 3, 5)
+    today = clock[0].astimezone().date()
+    ready = {s: SkillState(1.75, 1.75, 0.8, 6, today, 1) for s in SKILLS}  # 75 into A2
+    await service.competency.save_states(kiet.id, ready)
+    level, xp = floor_of(realm_xp(1), 1)  # the A2 bar full
+    state = GameState(level=level, xp=xp, realm=1)
+    await service.game._repo.commit(kiet.id, state, (), (), None, clock[0].isoformat())
+    exam = await service.exams.open(kiet, "breakthrough")
+    assert (exam.kind, exam.band) == ("breakthrough", 2)
+    grader.report = {**grader.report, "estimates": estimates("B1", "low")}
+    await talk(service, clock, kiet.id, exam.id)
+    assert await service.courses.view(kiet) is None  # long before the final exam opens
     settled = (await service.courses.history(kiet.id))[0]
     assert settled.course.status == "passed" and settled.statement.refund > 0

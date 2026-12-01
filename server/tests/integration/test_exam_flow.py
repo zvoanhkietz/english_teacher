@@ -8,7 +8,7 @@ import pytest
 
 from tutor.errors import ValidationFailed
 from tutor.fakes import FakeEvaluator
-from tutor.learner.competency import SkillState
+from tutor.learner.competency import SKILLS, SkillState
 from tutor.learner.recorder import LearnerTurnStats
 from tutor.learner.service import LearnerService
 from tutor.learner.sqlite_competency import SqliteCompetencyRepository
@@ -83,11 +83,11 @@ async def reasons(service, profile_id):
 async def test_a_new_learner_takes_the_placement_test_once(env):
     service, clock = env
     kiet = await service.create_profile("Kiet", "adult")
-    view = await service.exams.view(kiet.id)
-    assert view.placement_open is True and view.gates == ()
-    exam = await service.exams.open(kiet, None)
+    view = await service.exams.view(kiet)
+    assert view.placement_open is True and view.breakthrough is not None
+    exam = await service.exams.open(kiet, "placement")
     assert (exam.kind, exam.source, exam.title_vi) == ("placement", "exam", "Bài xếp lớp")
-    assert (await service.exams.open(kiet, None)).id == exam.id  # opened once, not twice
+    assert (await service.exams.open(kiet, "placement")).id == exam.id  # opened once, not twice
     info, lesson_id = await talk(service, clock, kiet.id, exam.id)
     assert info.exam is True and info.mission_text.startswith("EXAM. Placement test.")
     assert (info.goal_turns, info.goal_rounds) == (8, 0)
@@ -96,90 +96,25 @@ async def test_a_new_learner_takes_the_placement_test_once(env):
     # what Claude estimated counts at full weight; what the machine measured counts as always
     assert {e.evidence.source for e in detail.evidence} == {"exam", "measured"}
     assert await reasons(service, kiet.id) == [("placement_done", 100)]
+    # placed at A2: the XP bar is A2's, not A1's
+    assert (await service.game.view(kiet.id)).state.realm == 1
     skills = {s.skill: s for s in (await service.competency.view(kiet.id)).skills}
     # one lesson was enough: every skill it measured has a band and a number
     assert skills["grammar"].measured and skills["grammar"].secured_band == 1
     assert not skills["pronunciation"].measured  # nothing was read aloud in this one
-    assert (await service.exams.view(kiet.id)).placement_open is False
+    assert (await service.exams.view(kiet)).placement_open is False
     with pytest.raises(ValidationFailed):
-        await service.exams.open(kiet, None)
+        await service.exams.open(kiet, "placement")  # once
 
 
 async def test_a_placement_test_left_half_way_stays_open(env):
     service, clock = env
     kiet = await service.create_profile("Kiet", "adult")
-    exam = await service.exams.open(kiet, None)
+    exam = await service.exams.open(kiet, "placement")
     await talk(service, clock, kiet.id, exam.id, turns=6)
     assert (await service.roadmap._repo.find_mission(exam.id)).status == "suggested"
     assert await reasons(service, kiet.id) == []  # not finished: nothing won, nothing lost
-    assert (await service.exams.open(kiet, None)).id == exam.id
-
-
-async def test_a_passed_exam_opens_the_next_band(env):
-    service, clock = env
-    kiet = await service.create_profile("Kiet", "adult")
-    with pytest.raises(ValidationFailed):
-        await service.exams.open(kiet, "pronunciation")  # not at the top of a band
-    await at_the_top(service, clock, kiet.id)
-    gates = (await service.home(kiet.id)).exams.gates
-    assert [(g.skill, g.target_band, g.open) for g in gates] == [("pronunciation", 2, True)]
-    exam = await service.exams.open(kiet, "pronunciation")
-    assert (exam.type, exam.kind, exam.band, exam.target_skill) == (
-        "shadowing",
-        "checkpoint",
-        2,
-        "pronunciation",
-    )
-    info, lesson_id = await repeat(service, clock, kiet.id, exam.id, "She likes green tea")
-    # the exam is played at B1: eight sentences of up to twelve words
-    assert info.exam and "EXAM." in info.mission_text and "8 sentences" in info.mission_text
-    assert (info.band, info.goal_rounds) == (2, 8)
-    detail = await service.lesson_detail(lesson_id)
-    assert detail.mission.status == "done" and detail.mission.xp == 400
-    assert await reasons(service, kiet.id) == [("checkpoint_passed", 400)]
-    skill = next(
-        s for s in (await service.competency.view(kiet.id)).skills if s.skill == "pronunciation"
-    )
-    assert skill.secured_band == 2 and skill.at_gate is False
-    assert (await service.exams.view(kiet.id)).gates == ()
-
-
-async def test_a_failed_exam_costs_xp_and_can_be_retaken_after_three_days(env):
-    service, clock = env
-    kiet = await service.create_profile("Kiet", "adult")
-    await at_the_top(service, clock, kiet.id)
-    exam = await service.exams.open(kiet, "pronunciation")
-    _, lesson_id = await repeat(service, clock, kiet.id, exam.id, "She like tea")
-    detail = await service.lesson_detail(lesson_id)
-    judged = detail.lesson.report["mission"]
-    assert detail.mission.status == "failed" and judged["passed"] is False
-    assert (judged["score"], judged["threshold"]) == (50, 70)
-    assert await reasons(service, kiet.id) == [("checkpoint_failed", -100)]
-    waiting = (await service.exams.view(kiet.id)).gates[0]
-    assert waiting.open is False and waiting.retry_on.isoformat() == "2026-12-04"
-    with pytest.raises(ValidationFailed):
-        await service.exams.open(kiet, "pronunciation")
-    clock[0] += timedelta(days=3)
-    again = await service.exams.open(kiet, "pronunciation")
-    assert again.id != exam.id and again.status == "suggested"
-
-
-async def test_an_exam_with_the_chat_open_is_void_and_a_slip_costs_nothing(env):
-    service, clock = env
-    kiet = await service.create_profile("Kiet", "adult")
-    await at_the_top(service, clock, kiet.id)
-    exam = await service.exams.open(kiet, "pronunciation")
-    rec = service.recorder()  # opened by mistake, closed at once
-    await rec.begin(kiet.id, exam.id)
-    await finish(service, clock, rec, minutes=0.2)
-    assert (await service.roadmap._repo.find_mission(exam.id)).status == "suggested"
-    assert await reasons(service, kiet.id) == []
-    _, lesson_id = await repeat(
-        service, clock, kiet.id, exam.id, "She likes green tea", saw_text=True
-    )
-    judged = (await service.lesson_detail(lesson_id)).lesson.report["mission"]
-    assert judged["passed"] is False and "khung chat" in judged["why_vi"]
-    assert await reasons(service, kiet.id) == [("checkpoint_failed", -100)]
+    assert (await service.exams.open(kiet, "placement")).id == exam.id
 
 
 async def test_a_skill_left_alone_sinks_and_the_day_starts_with_a_review_of_it(env):
@@ -209,48 +144,117 @@ async def test_a_skill_left_alone_sinks_and_the_day_starts_with_a_review_of_it(e
     assert (await service.roadmap._repo.find_mission(drill.id)).xp == 40
 
 
-async def test_an_exam_passed_while_claude_is_down_still_opens_the_band(env):
-    service, clock = env
-    kiet = await service.create_profile("Kiet", "adult")
-    await at_the_top(service, clock, kiet.id)
-    exam = await service.exams.open(kiet, "pronunciation")
-    service.grader._evaluator.fail = True
-    _, lesson_id = await repeat(service, clock, kiet.id, exam.id, "She likes green tea")
-    skill = next(
-        s for s in (await service.competency.view(kiet.id)).skills if s.skill == "pronunciation"
-    )
-    assert skill.secured_band == 2  # the score came from the rounds, not from Claude
-    assert await reasons(service, kiet.id) == []  # the prize waits for the grade
-    service.grader._evaluator.fail = False
-    await service.regrade(lesson_id)
-    await settle(service)
-    assert await reasons(service, kiet.id) == [("checkpoint_passed", 400)]
-    again = next(
-        s for s in (await service.competency.view(kiet.id)).skills if s.skill == "pronunciation"
-    )
-    assert again.secured_band == 2  # counted again: no second band
+def estimates(level, within):
+    skills = ("listening", "fluency", "grammar", "vocabulary", "interaction")
+    return [{"skill": s, "level": level, "within": within, "confidence": 0.8} for s in skills]
 
 
-async def test_an_exam_opened_earlier_cannot_be_taken_once_its_skill_has_sunk(env):
+async def ready_to_break_through(service, clock, profile_id, realm=1, full=True):
+    """The A2 bar full (or not), and all six skills 75 points into A2."""
+    from tutor.learner.effort import GameState, floor_of, realm_xp
+
+    today = clock[0].astimezone().date()
+    skills = {s: SkillState(realm + 0.75, realm + 0.75, 0.8, 6, today, realm) for s in SKILLS}
+    await service.competency.save_states(profile_id, skills)
+    filled = realm_xp(realm) if full else realm_xp(realm) // 2
+    level, xp = floor_of(filled, realm)
+    state = GameState(level=level, xp=xp, realm=realm)
+    await service.game._repo.commit(profile_id, state, (), (), None, clock[0].isoformat())
+
+
+async def test_the_breakthrough_opens_with_a_full_bar_and_every_skill_ready(env):
     service, clock = env
     kiet = await service.create_profile("Kiet", "adult")
-    await at_the_top(service, clock, kiet.id)
-    exam = await service.exams.open(kiet, "pronunciation")
-    clock[0] += timedelta(days=60)  # not practised: no longer at the top of the band
-    info, _ = await repeat(service, clock, kiet.id, exam.id, "She likes green tea")
+    await ready_to_break_through(service, clock, kiet.id, full=False)
+    way = (await service.exams.view(kiet)).breakthrough
+    assert (way.to_band, way.xp_full, way.skills_ready, way.open) == (2, False, True, False)
+    with pytest.raises(ValidationFailed):
+        await service.exams.open(kiet, "breakthrough")
+    await ready_to_break_through(service, clock, kiet.id)
+    today = clock[0].astimezone().date()
+    weak = SkillState(1.6, 1.6, 0.8, 6, today, 1)  # 60 points into A2: not yet
+    await service.competency.save_states(kiet.id, {"listening": weak})
+    way = (await service.exams.view(kiet)).breakthrough
+    assert way.xp_full and not way.skills_ready and not way.open
+    assert [s.skill for s in way.skills if not s.ready] == ["listening"]
+    assert way.skills[0].needed == 170
+
+
+async def test_passing_the_breakthrough_opens_the_next_band_and_a_new_bar(env):
+    service, clock = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await ready_to_break_through(service, clock, kiet.id)
+    exam = await service.exams.open(kiet, "breakthrough")
+    assert (exam.kind, exam.band, exam.title_vi) == ("breakthrough", 2, "Vượt ải lên B1")
+    assert (await service.exams.open(kiet, "breakthrough")).id == exam.id  # opened once
+    service.grader._evaluator.report = {
+        **service.grader._evaluator.report,
+        "estimates": estimates("B1", "low"),
+    }
+    await talk(service, clock, kiet.id, exam.id, turns=10)
+    state = (await service.game.view(kiet.id)).state
+    assert (state.realm, state.level, state.xp) == (2, 1, 400)  # the B1 bar starts with 400
+    assert await reasons(service, kiet.id) == [("breakthrough_passed", 400)]
+    skills = (await service.competency.view(kiet.id)).skills
+    assert all(s.secured_band == 2 for s in skills)  # every skill may now grow into B1
+    badges = {b.badge_id for b in (await service.game.view(kiet.id)).badges}
+    assert "realm_B1" in badges
+    assert (await service.exams.view(kiet)).breakthrough.open is False  # a new, empty bar
+
+
+async def test_failing_the_breakthrough_costs_30_percent_of_the_bar_and_three_days(env):
+    service, clock = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await ready_to_break_through(service, clock, kiet.id)
+    exam = await service.exams.open(kiet, "breakthrough")
+    service.grader._evaluator.report = {
+        **service.grader._evaluator.report,
+        "estimates": estimates("A2", "mid"),
+    }
+    await talk(service, clock, kiet.id, exam.id, turns=10)
+    assert await reasons(service, kiet.id) == [("breakthrough_failed", -1980)]  # 30% of 6 600
+    state = (await service.game.view(kiet.id)).state
+    assert state.realm == 1 and (state.level, state.xp) == (8, 0)  # 4 620 of 6 600
+    way = (await service.exams.view(kiet)).breakthrough
+    assert not way.xp_full and way.retry_on is not None
+    assert (await service.roadmap._repo.find_mission(exam.id)).status == "failed"
+
+
+async def test_a_breakthrough_with_the_chat_open_does_not_count(env):
+    service, clock = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await ready_to_break_through(service, clock, kiet.id)
+    exam = await service.exams.open(kiet, "breakthrough")
+    service.grader._evaluator.report = {
+        **service.grader._evaluator.report,
+        "estimates": estimates("B1", "high"),
+    }
+    rec = service.recorder()
+    await rec.begin(kiet.id, exam.id)
+    for i in range(10):
+        rec.teacher_turn("Tell me more.", interrupted=False)
+        rec.learner_turn(f"I went out {i}.", LearnerTurnStats("en", 6.0, 0.9, 1000, saw_text=True))
+    await finish(service, clock, rec)
+    assert (await service.game.view(kiet.id)).state.realm == 1
+    assert (await reasons(service, kiet.id))[0][0] == "breakthrough_failed"
+
+
+async def test_a_breakthrough_that_closed_cannot_be_started(env):
+    service, clock = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await ready_to_break_through(service, clock, kiet.id)
+    exam = await service.exams.open(kiet, "breakthrough")
+    clock[0] += timedelta(days=60)  # not practised: the skills sank below the line
+    info, _ = await talk(service, clock, kiet.id, exam.id, turns=10)
     assert info.exam is False and info.mission_text is None
-    assert await reasons(service, kiet.id) == []
-    skill = next(
-        s for s in (await service.competency.view(kiet.id)).skills if s.skill == "pronunciation"
-    )
-    assert skill.secured_band == 1
+    assert (await service.game.view(kiet.id)).state.realm == 1
 
 
-async def test_two_requests_at_once_open_one_exam(env):
+async def test_two_requests_at_once_open_one_breakthrough(env):
     service, clock = env
     kiet = await service.create_profile("Kiet", "adult")
-    await at_the_top(service, clock, kiet.id)
+    await ready_to_break_through(service, clock, kiet.id)
     a, b = await asyncio.gather(
-        service.exams.open(kiet, "pronunciation"), service.exams.open(kiet, "pronunciation")
+        service.exams.open(kiet, "breakthrough"), service.exams.open(kiet, "breakthrough")
     )
     assert a.id == b.id

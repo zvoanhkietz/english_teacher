@@ -20,13 +20,14 @@ Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Clau
 | Màn hình | Có gì |
 |---|---|
 | Chọn hồ sơ | Mỗi người (ví dụ bố và con) một hồ sơ trên máy, không mật khẩu |
-| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung) và thẻ **Nỗ lực** (cấp, thanh XP, nhiệm vụ tuần) tách riêng; ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; nút "Thi lên B1" khi một kỹ năng chạm đỉnh bậc; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
+| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung, vòng ngưỡng vượt ải trên radar) và thẻ **Nỗ lực** (thanh XP của bậc, tầng, nhiệm vụ tuần) tách riêng; thẻ **Vượt ải** (còn thiếu gì, nút vào thi); ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit (icon đồng xu) trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
 | Buổi học | Cuộc gọi với Emma; thẻ nhiệm vụ phía trên nhân vật (ẩn được); thanh tiến độ buổi; nút Gợi ý; kết thúc sớm thì app hỏi lại và nói rõ sẽ mất gì. Khi **thi**: khung chat bị khoá ở trạng thái đóng và không có gợi ý |
 | Báo cáo buổi | Vòng điểm tổng; nhiệm vụ ĐẠT hay CHƯA ĐẠT so với ngưỡng; từng kỹ năng thay đổi bao nhiêu điểm và vì bằng chứng nào; điểm nổi bật và việc cần luyện; sổ XP của buổi; huy hiệu mới; chi tiết và lời thoại gập lại |
 | Lộ trình | Con đường zigzag từ trên xuống, 32 trạm kỹ năng nghe–nói từ A1 đến B2; mỗi cấp có tên, ý nghĩa và một phương tiện (xe đạp → xe máy → mô tô → ô tô → máy bay); trạm đầy dần theo điểm, đạt 70 là xong; bấm một trạm để chọn kiểu luyện |
 | Sổ tay | Lỗi hay mắc (kèm câu đúng) và từ mới gom từ mọi buổi; nút "Ôn từ mới" (trò Đoán từ) và "Sửa lỗi hay mắc" (Phản xạ nhanh) |
 | Lịch sử | Mọi buổi kèm điểm, biểu đồ 20 buổi gần nhất |
 | Huy hiệu | Huy hiệu đã có và chưa có, sổ cộng/trừ XP |
+| Quản trị (chỉ tài khoản admin) | Mức hài lòng, đánh giá thấp kèm lý do AI suy luận, ghi chú lỗi và góp ý, từng học viên, tóm tắt tuần; **Chi phí AI**: mỗi học viên bao nhiêu buổi, token vào/ra/cache, chi phí Claude (USD theo giá API và quy ra credit), phí AI đã thu và chênh lệch. Token được đếm từ phiên bản có bảng `ai_usage` (V18); buổi cũ chỉ có chi phí |
 | Cài đặt | Sửa hồ sơ, mục tiêu và số ngày học mỗi tuần; đổi nhân vật và phòng; bật/tắt lưu ghi âm gỡ lỗi; tải dữ liệu về (JSON, gồm sổ XP có bằng chứng); xoá hồ sơ (gõ lại tên để xác nhận) |
 
 Buổi đầu tiên của hồ sơ mới là buổi làm quen; từ buổi sau mới có chủ đề gợi ý.
@@ -69,11 +70,16 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 
 - Mỗi lần đo là một **bằng chứng** có trọng số (bài kiểm tra 1,0 · thử thách 0,8 · Claude chấm buổi có nhiệm vụ 0,6 · số đo 0,5 · Claude chấm buổi tự do 0,4). Điểm chỉ dịch một phần về phía bằng chứng, nên một buổi hay không đủ để lên bậc. Kỹ năng chưa đủ bằng chứng thì chưa hiện số.
 - **Suy giảm.** Sau 7 ngày không luyện một kỹ năng, điểm của nó giảm dần, nhiều nhất một bậc; luyện càng nhiều thì quên càng chậm (chu kỳ bán rã 21–111 ngày). Khi có kỹ năng đang giảm, nhiệm vụ đầu tiên trong ngày là bài ôn giữ kỹ năng đó.
-- **Kiểm tra lên bậc.** Điểm một kỹ năng dừng ở x99 cho đến khi qua bài kiểm tra của bậc kế tiếp: chính dạng luyện của kỹ năng đó với yêu cầu của bậc trên, đề cố định, chat khoá, không gợi ý, Emma chỉ nói tiếng Anh. Đạt: mở bậc, +400 XP. Trượt hoặc bỏ dở: −100 XP và chờ 3 ngày.
+- **Đỉnh bậc.** Điểm một kỹ năng dừng ở x99 cho đến khi **vượt ải** (xem dưới): không kỹ năng nào lên bậc mới một mình.
 - **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP): không có đạt hay trượt, đo xong thì mỗi kỹ năng có bậc khởi đầu. Không làm thì app vẫn tự xếp sau vài buổi.
 - Mức chung là trung bình có trọng số, không vượt quá kỹ năng yếu nhất 100 điểm. Trình độ CEFR của hồ sơ đi theo mức chung.
 
-**Nỗ lực** là XP và cấp nỗ lực. XP chỉ đến từ nhiệm vụ được chấm đạt.
+**Nỗ lực** là XP. Mỗi bậc là một **ải** có thanh XP riêng chia 10 tầng ("B1 · Tầng 6/10"): A1 4 400 · A2 6 600 · B1 8 800 · B2 11 000 · C1 13 200 XP. Làm nhiệm vụ vừa lấp thanh XP vừa thêm bằng chứng năng lực. XP chỉ đến từ nhiệm vụ được chấm đạt.
+
+**Vượt ải** là cách duy nhất lên bậc mới. Bài vượt ải mở khi thanh XP đã đầy **và** cả sáu kỹ năng đã đo, mỗi kỹ năng từ 70/100 trở lên trong bậc (vòng đứt nét trên radar). Đây là một bài thi đủ sáu kỹ năng ở bậc kế tiếp, khoảng 12 phút, chat khoá, không gợi ý; đạt từ 70 điểm.
+- Đạt: cả sáu kỹ năng mở bậc mới, bắt đầu thanh XP của bậc đó với 400 XP, nhận huy hiệu "Vượt ải".
+- Trượt: mất 30% thanh XP, chờ 3 ngày và lấp đầy thanh lại. Bỏ dở hoặc đo chưa đủ để chấm: không mất gì, bài vẫn mở.
+- Trong khoá học, vượt ải vào bậc đích là đạt khoá học (tất toán ngay). Thi cuối khoá cũng là vượt ải vào bậc đích.
 
 | Việc | XP |
 |---|---|
@@ -89,9 +95,10 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 
 - **Càng giỏi càng khó.** Điều kiện đạt lấy theo bậc của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
 - Lần thứ ba trong ngày của cùng một loại nhiệm vụ chỉ còn nửa XP. Nghe kể chuyện từ A2 trở lên mà mở khung chat thì còn nửa XP.
-- Cấp n cần 150 × 1,12^(n−1) XP (150, 170, 190 … 420 ở cấp 10), không có trần. XP mất có thể làm tụt cấp, nhưng không dưới mốc 5, 10, 15…
-- XP kiếm theo luật cũ được giữ nguyên tổng và xếp lại lên đường cong mới (một dòng "chuyển đổi" trong sổ).
-- Con số nằm trong `server/src/tutor/learner/effort.py`; chạy thử bốn kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`.
+- **Chống cày.** XP nhiệm vụ mỗi ngày tính đủ tới 250, một nửa tới 400, sau đó 0 (thưởng bộ ba, nhiệm vụ tuần và các khoản trừ không bị trần). Học tiếp vẫn được và vẫn tính năng lực; chỉ thanh XP dừng. Nhiệm vụ giao tiếp (Trò chuyện 70, Đóng vai 100) cho nhiều XP hơn bài luyện ngắn (40).
+- XP mất có thể làm tụt tầng, không bao giờ tụt bậc. Thanh đầy thì XP thêm không vào thanh nữa: lúc đó việc cần làm là đưa kỹ năng tới ngưỡng và vượt ải.
+- XP kiếm theo luật cũ được đặt lên thanh của bậc hiện tại (một dòng "chuyển đổi" trong sổ).
+- Con số nằm trong `server/src/tutor/learner/effort.py` và `checkpoint.py`; chạy thử năm kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`. Học đều 5 ngày/tuần (3 nhiệm vụ/ngày) được khoảng 1 260 XP/tuần, đầy thanh A1 sau 4 tuần; cày 10 bài luyện ngắn mỗi ngày chỉ được 33 XP mỗi nhiệm vụ (học đều: 84).
 
 ## Credit và khoá học
 
@@ -99,7 +106,7 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 
 - **Đăng ký khoá học:** chọn bậc đích, số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
 - **Trong khoá:** mỗi buổi có nói trừ 10 credit phí dùng AI (tối đa 4 buổi tính phí mỗi ngày). Không có khoá thì phí này trừ thẳng vào ví.
-- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
+- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Vượt ải vào bậc đích trước đó cũng là đạt khoá. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
 - **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
 - Con số nằm trong `server/src/tutor/learner/tuition.py`.
 

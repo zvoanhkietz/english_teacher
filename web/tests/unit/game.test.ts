@@ -17,25 +17,52 @@ const entry = (patch: Partial<LedgerEntry>): LedgerEntry => ({
   ...patch,
 });
 
-const none = { level: 1, xp: 0, xpNeeded: 150, streak: 0, bestStreak: 0, totalXp: 0 };
+const none = {
+  level: 1,
+  xp: 0,
+  xpNeeded: 150,
+  realm: "A2",
+  floors: 10,
+  bar: 700,
+  barNeeded: 6600,
+  full: false,
+  streak: 0,
+  bestStreak: 0,
+  totalXp: 0,
+};
 
 describe("XP", () => {
   it("shows the level bar, the streak and signed numbers", () => {
-    const vm = xpBarView({ ...none, level: 4, xp: 55, xpNeeded: 220, streak: 5, bestStreak: 6 });
+    const vm = xpBarView({
+      ...none,
+      level: 4,
+      xp: 55,
+      xpNeeded: 220,
+      realm: "A2",
+      floors: 10,
+      bar: 700,
+      barNeeded: 6600,
+      full: false,
+      streak: 5,
+      bestStreak: 6,
+    });
     expect(vm).toEqual({
-      levelText: "Cấp 4",
-      title: "Cấp 4",
-      xpText: "55/220 XP",
-      percent: 25,
+      levelText: "A2 · Tầng 4/10",
+      chipText: "A2 4/10",
+      title: "A2 · Tầng 4/10",
+      xpText: "700/6600 XP",
+      percent: 11,
       streakText: "Chuỗi 5 ngày",
       streakDays: "5",
     });
     expect(xpBarView(none).streakText).toBe("");
     const bar = xpBar(vm);
     expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe(
-      "Cấp 4: 55/220 XP",
+      "A2 · Tầng 4/10: 700/6600 XP",
     );
-    expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("25");
+    expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("11");
+    const full = xpBarView({ ...none, level: 10, bar: 6600, full: true });
+    expect([full.xpText, full.percent]).toEqual(["Thanh đầy (6600 XP) · chờ vượt ải", 100]);
     expect(xpBar(vm, true).querySelector(".xp-text")).toBeNull();
     expect([signed(5), signed(-3), signed(0)]).toEqual(["+5", "−3", "0"]);
   });
@@ -48,7 +75,16 @@ describe("XP", () => {
       note: "",
     });
     const floored = ledgerLine(entry({ reason: "missed_day", delta: -15, applied: -4 }));
-    expect(floored.note).toBe("(luật trừ −15, XP đã chạm mốc giữ)");
+    expect(floored.note).toBe("(luật trừ −15, thanh XP đã về đầu bậc)");
+    const topped = ledgerLine(entry({ reason: "mission_done", delta: 70, applied: 30 }));
+    expect(topped.note).toBe("(luật cộng +70, thanh XP đã đầy)");
+    const capped = entry({
+      reason: "mission_done",
+      detail: "80/65 · đủ XP hôm nay",
+      delta: 25,
+      applied: 25,
+    });
+    expect(ledgerLine(capped).note).toBe("(đã đủ XP hôm nay: phần thêm giảm hoặc không tính)");
     expect(ledgerLine(entry({ reason: "abandoned", delta: -10, applied: 0 })).kind).toBe("none");
     // a reason from a newer server is still a sentence, never a code
     expect(ledgerLine(entry({ reason: "new_rule" })).text).toBe("Thay đổi XP khác");
@@ -70,6 +106,7 @@ describe("XP", () => {
       text("weekly_missed"),
       text("missed_days", "3"),
       text("migrated", "3→2"),
+      text("breakthrough_passed"),
     ]).toEqual([
       "Đạt nhiệm vụ",
       "Đạt nhiệm vụ xuất sắc",
@@ -80,7 +117,8 @@ describe("XP", () => {
       "Hoàn thành nhiệm vụ tuần",
       "Tuần trước chưa xong nhiệm vụ tuần",
       "Tuần trước thiếu 3 ngày học đã cam kết",
-      "Chuyển sang thang cấp mới (cấp 3→2)",
+      "Chuyển sang thanh XP theo bậc",
+      "Vượt ải: mở bậc mới",
     ]);
     const lost = ledgerLine(entry({ reason: "mission_abandoned", delta: -35, applied: -35 }));
     expect([lost.deltaText, lost.kind]).toEqual(["−35", "loss"]);
@@ -103,7 +141,19 @@ describe("XP", () => {
 
 describe("badges page and lesson XP", () => {
   const game: Game = {
-    summary: { level: 2, xp: 30, xpNeeded: 170, streak: 1, bestStreak: 3, totalXp: 180 },
+    summary: {
+      level: 2,
+      xp: 30,
+      xpNeeded: 170,
+      realm: "A2",
+      floors: 10,
+      bar: 700,
+      barNeeded: 6600,
+      full: false,
+      streak: 1,
+      bestStreak: 3,
+      totalXp: 180,
+    },
     quest: null,
     badges: [
       {

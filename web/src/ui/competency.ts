@@ -66,6 +66,8 @@ export interface CompetencyCardView {
   readonly scale: number;
   readonly rings: readonly { readonly at: number; readonly label: string }[];
   readonly rows: readonly SkillRowView[];
+  /** The breakthrough's threshold (points every skill needs), drawn as a dashed ring. */
+  readonly threshold: number | null;
 }
 
 function nextBand(band: string): string {
@@ -84,7 +86,7 @@ export function skillRow(s: AbilityShown): SkillRowView {
     note = `đang giảm (−${s.lost}), cần ôn`;
     noteKind = "declining";
   } else if (s.atGate) {
-    note = `sẵn sàng thi lên ${nextBand(s.band)}`;
+    note = `đỉnh bậc ${s.band}: chờ vượt ải lên ${nextBand(s.band)}`;
     noteKind = "gate";
   }
   return {
@@ -101,7 +103,10 @@ export function skillRow(s: AbilityShown): SkillRowView {
   };
 }
 
-export function competencyCardView(c: CompetencyShown): CompetencyCardView {
+export function competencyCardView(
+  c: CompetencyShown,
+  threshold: number | null = null,
+): CompetencyCardView {
   const rows = c.skills.map(skillRow);
   const scale = FULL_SCALE;
   const rings = Array.from({ length: scale / POINTS_PER_BAND }, (_, i) => ({
@@ -114,6 +119,7 @@ export function competencyCardView(c: CompetencyShown): CompetencyCardView {
     scale,
     rings,
     rows,
+    threshold: threshold !== null && threshold > 0 && threshold <= scale ? threshold : null,
   };
 }
 
@@ -155,6 +161,18 @@ export function competencyRadar(vm: CompetencyCardView): SVGSVGElement {
     svg.append(node("polygon", { class: "tri-grid", points: ring(n, r.at / vm.scale) }));
     const at = radarPoint(0, n, r.at / vm.scale);
     svg.append(node("text", { class: "radar-ring", x: `${at.x + 4}`, y: `${at.y + 11}` }, r.label));
+  }
+  if (vm.threshold !== null) {
+    const at = vm.threshold / vm.scale;
+    svg.append(node("polygon", { class: "radar-threshold", points: ring(n, at) }));
+    const mark = radarPoint(Math.floor(n / 2), n, at);
+    svg.append(
+      node(
+        "text",
+        { class: "radar-threshold-label", x: `${mark.x + 4}`, y: `${mark.y - 4}` },
+        "ngưỡng vượt ải",
+      ),
+    );
   }
   const share = (points: number): number => Math.min(1, points / vm.scale);
   const outline = (pick: (r: SkillRowView) => number): string =>
@@ -199,8 +217,11 @@ function row(r: SkillRowView): HTMLElement {
 }
 
 /** The body of the "Năng lực" card: overall level, the radar, one row per skill. */
-export function competencyBody(c: CompetencyShown): readonly Node[] {
-  const vm = competencyCardView(c);
+export function competencyBody(
+  c: CompetencyShown,
+  threshold: number | null = null,
+): readonly Node[] {
+  const vm = competencyCardView(c, threshold);
   const head = el("p", { class: "competency-overall" }, [
     el("span", { class: "muted", text: "Tổng quan" }),
     el("strong", { class: vm.band ? "" : "pending", text: vm.overall }),

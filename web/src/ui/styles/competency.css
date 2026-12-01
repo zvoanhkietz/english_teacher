@@ -12,6 +12,20 @@
   font-weight: 700;
 }
 
+/* the breakthrough's threshold: every skill needs to reach this ring */
+.radar-threshold {
+  fill: none;
+  stroke: var(--coral);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+.radar-threshold-label {
+  fill: var(--coral);
+  font-size: 9px;
+  font-weight: 700;
+}
+
 .tri-dot.pending {
   fill: var(--panel);
   stroke: var(--tone);

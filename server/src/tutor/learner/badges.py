@@ -43,15 +43,24 @@ def level_badge(level: int) -> Badge:
     return Badge(f"level_{level}", name, f"Lên cấp {level}", "⭐")
 
 
+REALMS = ("A2", "B1", "B2", "C1")
+
+
+def realm_badge(band: str) -> Badge:
+    return Badge(f"realm_{band}", f"Vượt ải {band}", f"Qua bài thi vượt ải vào bậc {band}", "⛩️")
+
+
 def badge(badge_id: str) -> Badge | None:
-    if badge_id.startswith("level_") and badge_id[6:].isdigit():
+    if badge_id.startswith("level_") and badge_id[6:].isdigit():  # earned before the bars
         return level_badge(int(badge_id[6:]))
+    if badge_id.startswith("realm_") and badge_id[6:] in REALMS:
+        return realm_badge(badge_id[6:])
     return FIXED_BADGES.get(badge_id)
 
 
-def catalog(level: int) -> tuple[Badge, ...]:
-    """Every badge to show: the fixed ones and level badges up to a bit beyond the current."""
-    return (*_FIXED, *(level_badge(n) for n in range(2, max(level + 2, 6))))
+def catalog(_level: int = 1) -> tuple[Badge, ...]:
+    """Every badge to show: the fixed ones and one for each band broken into."""
+    return (*_FIXED, *(realm_badge(b) for b in REALMS))
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,13 +78,13 @@ class LessonResult:
     vi_turns: int
     listening: int | None
     cefr_up: bool
-    levels_reached: tuple[int, ...]
+    realms_reached: tuple[str, ...]  # bands broken into with this lesson ("B1")
 
 
 def earned_badges(
     stats: ProfileStats, lesson: LessonResult, already: frozenset[str]
 ) -> tuple[str, ...]:
-    ids = [f"level_{n}" for n in lesson.levels_reached]
+    ids = [f"realm_{b}" for b in lesson.realms_reached]
     if stats.lessons >= 1:
         ids.append("first_lesson")
     ids += [f"streak_{n}" for n in (3, 7, 30) if stats.streak >= n]

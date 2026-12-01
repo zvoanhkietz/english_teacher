@@ -62,9 +62,19 @@ export const missionSchema = z.object({
 export type Mission = z.infer<typeof missionSchema>;
 
 export const gameSummarySchema = z.object({
+  /** The floor of the band's bar (1..floors), and XP into it. */
   level: z.number(),
   xp: z.number(),
+  /** One floor of the bar. */
   xpNeeded: z.number(),
+  /** The band whose XP bar is being filled ("B1"). */
+  realm: z.string().default("A1"),
+  floors: z.number().default(10),
+  /** XP in the whole bar, and the whole bar. */
+  bar: z.number().default(0),
+  barNeeded: z.number().default(1),
+  /** A full bar: the breakthrough waits for the skills (or is open). */
+  full: z.boolean().default(false),
   streak: z.number(),
   bestStreak: z.number(),
   totalXp: z.number().default(0),
@@ -140,23 +150,36 @@ export const competencySchema = z.object({
 });
 export type Competency = z.infer<typeof competencySchema>;
 
-/** Exams the learner can take: the placement test, and one per skill at the top of its band. */
+/** One skill on the way to the breakthrough: far enough into its band or not yet. */
+export const skillReadySchema = z.object({
+  skill: z.string(),
+  points: z.number(),
+  /** The points it needs (70 into the band). */
+  needed: z.number(),
+  measured: z.boolean(),
+  ready: z.boolean(),
+});
+export type SkillReady = z.infer<typeof skillReadySchema>;
+
+/** The breakthrough into the next band: a full XP bar and six skills far enough into the band. */
+export const breakthroughSchema = z.object({
+  toBand: z.string(),
+  open: z.boolean(),
+  xpFull: z.boolean(),
+  skillsReady: z.boolean(),
+  skills: z.array(skillReadySchema).default([]),
+  /** Set while waiting after a failed try (ISO date). */
+  retryOn: z.string().nullable().default(null),
+});
+export type Breakthrough = z.infer<typeof breakthroughSchema>;
+
+/** Exams the learner can take: the placement test, and the breakthrough (none at the top). */
 export const examsSchema = z.object({
   placement: z.boolean().default(false),
-  gates: z
-    .array(
-      z.object({
-        skill: z.string(),
-        /** The band the exam opens ("B1"). */
-        toBand: z.string(),
-        open: z.boolean(),
-        /** Set while waiting after a failed try (ISO date). */
-        retryOn: z.string().nullable().default(null),
-      }),
-    )
-    .default([]),
+  breakthrough: breakthroughSchema.nullable().default(null),
 });
 export type Exams = z.infer<typeof examsSchema>;
+export type ExamKind = "placement" | "breakthrough";
 
 export const evidenceSchema = z.object({
   skill: z.string(),

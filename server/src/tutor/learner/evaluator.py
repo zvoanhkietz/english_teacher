@@ -20,6 +20,7 @@ from tutor.errors import EvaluationError
 from tutor.learner.metrics import LessonMetrics
 from tutor.learner.models import Mistake, Turn
 from tutor.learner.report import AiReport, json_schema
+from tutor.llm.usage import usage_from
 
 log = structlog.get_logger(__name__)
 MAX_TRANSCRIPT_CHARS = 12_000
@@ -236,7 +237,14 @@ class ClaudeEvaluator:
                         raise EvaluationError(str(failure))
                     log.info("eval.answered", turns=msg.num_turns)
                     report = parse_report(msg.structured_output, msg.result)
-                    return report.model_copy(update={"cost_usd": msg.total_cost_usd or 0.0})
+                    used = usage_from(msg.usage, msg.total_cost_usd or 0.0)
+                    tokens = (
+                        used.input_tokens,
+                        used.output_tokens,
+                        used.cache_read_tokens,
+                        used.cache_write_tokens,
+                    )
+                    return report.model_copy(update={"cost_usd": used.cost_usd, "tokens": tokens})
         except EvaluationError:
             raise
         except Exception as exc:

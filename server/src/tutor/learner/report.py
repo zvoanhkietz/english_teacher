@@ -162,6 +162,8 @@ class AiReport(_Report):
         default_factory=list
     )
     cost_usd: float = 0.0  # what this grading cost (set by the app, never asked of Claude)
+    # its tokens: input, output, cache read, cache write (set by the app, like the cost)
+    tokens: tuple[int, int, int, int] = (0, 0, 0, 0)
 
 
 def json_schema() -> dict[str, Any]:
@@ -179,7 +181,7 @@ def json_schema() -> dict[str, Any]:
         return node
 
     out = dict(inline(schema))
-    hidden = {*LEGACY_RATINGS, "cost_usd"}
+    hidden = {*LEGACY_RATINGS, "cost_usd", "tokens"}
     out["properties"] = {k: v for k, v in out["properties"].items() if k not in hidden}
     out["required"] = [*(k for k in out.get("required", []) if k != "estimates"), "estimates"]
     return out

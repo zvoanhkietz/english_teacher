@@ -331,3 +331,92 @@
     font-size: 28px;
   }
 }
+
+/* ---------- what Claude costs per learner ---------- */
+.admin-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cost-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-table th,
+.cost-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.cost-table th[scope="row"],
+.cost-table thead th:first-child {
+  text-align: left;
+}
+
+.cost-table th[scope="row"] strong,
+.cost-account {
+  display: block;
+}
+
+.cost-account {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.cost-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cost-total th,
+.cost-total td {
+  border-top: 2px solid var(--line);
+  border-bottom: 0;
+  font-weight: 800;
+}
+
+.cost-system {
+  color: var(--muted);
+}
+
+.cost-loss {
+  color: var(--coral);
+  font-weight: 800;
+}
+
+.cost-gain {
+  color: var(--teal);
+}
+
+.cost-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--coral-soft);
+  font-weight: 700;
+}
+
+/* the learner's name stays in view while the numbers scroll (phones) */
+.cost-table th[scope="row"],
+.cost-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+}

@@ -17,9 +17,12 @@ import structlog
 
 from tutor.learner.badges import LessonResult, ProfileStats, earned_badges
 from tutor.learner.effort import (
+    BREAKTHROUGH_XP,
+    CAPPED_REASONS,
     DAILY_SET_SIZE,
     QUALIFIED_MIN_SECONDS,
     QUALIFIED_MIN_TURNS,
+    REALM_XP,
     AppliedXp,
     GameState,
     QuestView,
@@ -27,11 +30,15 @@ from tutor.learner.effort import (
     XpChange,
     after_lesson_day,
     apply_changes,
+    breakthrough_changes,
+    breakthrough_passed,
     clamp_commit_days,
+    daily_cap,
     daily_set_bonus,
     free_practice,
     is_slip,
     mission_changes,
+    placed_in,
     quest_reward,
     quest_view,
     settle_week,
@@ -43,10 +50,17 @@ from tutor.learner.models import Profile
 from tutor.learner.report import CEFR_ORDER
 from tutor.learner.repository import ProfileRepository
 from tutor.learner.roadmap import LEVEL_UNLOCK_SKILLS, roadmap_view
-from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository, WeekRow
+from tutor.learner.sqlite_game import (
+    EarnedBadge,
+    LedgerRow,
+    SqliteGameRepository,
+    WeekRow,
+    band_of,
+)
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 
 log = structlog.get_logger(__name__)
+BREAKTHROUGH = "breakthrough"
 LEDGER_LIMIT = 50
 
 
@@ -86,6 +100,19 @@ def _proof(outcome: GradeOutcome) -> str:
     return json.dumps(facts, ensure_ascii=False)
 
 
+def _breakthrough(state: GameState, outcome: GradeOutcome) -> tuple[GameState, tuple[str, ...]]:
+    """A passed breakthrough (or the course's final exam) moves the bar to the next band, once:
+    graded again, the lesson is never paid twice (after_grade checks that first)."""
+    mission = outcome.mission
+    if mission is None or not mission.result.passed or mission.kind not in (BREAKTHROUGH, "final"):
+        return state, ()
+    target = mission.band if mission.band is not None else (state.realm or 0) + 1
+    if target <= (state.realm or 0):
+        return state, ()
+    moved = replace(breakthrough_passed(state), realm=min(len(REALM_XP) - 1, target))
+    return moved, (CEFR_ORDER[target],)
+
+
 def week_facts(rows: tuple[WeekRow, ...]) -> WeekFacts:
     days = {local_day(r.started_at) for r in rows if r.counted}
     return WeekFacts(len(days), sum(r.passed for r in rows), sum(r.learner_seconds for r in rows))
@@ -120,7 +147,7 @@ class GameService:
         quest = quest_view(await self._week(profile_id, week_start(today)), days)
         return GameView(
             state,
-            xp_needed(state.level),
+            xp_needed(state.realm),
             await self._repo.find_badges(profile_id),
             await self._repo.find_ledger(profile_id, ledger, offset=offset) if ledger else (),
             quest,
@@ -175,6 +202,16 @@ class GameService:
                 )
             return applied
 
+    async def _realm(self, state: GameState, outcome: GradeOutcome) -> GameState:
+        """The bar of the learner's band: set with the first XP, and moved up by a placement
+        test (competency is updated before this, so the profile's level is fresh)."""
+        mission = outcome.mission
+        placed = mission is not None and mission.kind == "placement" and mission.result.passed
+        if state.realm is not None and not placed:
+            return state
+        fresh = await self._profiles.find_by_id(outcome.lesson.profile_id)
+        return placed_in(state, band_of(fresh.cefr if fresh else outcome.profile.cefr))
+
     async def after_grade(self, outcome: GradeOutcome) -> None:
         lesson = outcome.lesson
         if outcome.status == "failed":
@@ -183,12 +220,13 @@ class GameService:
             if await self._repo.has_lesson_xp(lesson.id):
                 return  # graded again: rewarded already
             day = local_day(lesson.started_at)
-            changes, counted = await self._lesson_changes(outcome, day)
-            state = await self._repo.find_state(lesson.profile_id)
+            state = await self._realm(await self._repo.find_state(lesson.profile_id), outcome)
+            state, broke_into = _breakthrough(state, outcome)
+            changes, counted = await self._lesson_changes(outcome, day, state.realm)
             if counted:
                 state, _ = after_lesson_day(state, day)
-            state, applied, reached = apply_changes(state, changes)
-            badges = await self._badges(outcome, state, counted, reached)
+            state, applied, _ = apply_changes(state, changes)
+            badges = await self._badges(outcome, state, counted, broke_into)
             at = self._clock().isoformat()
             await self._repo.commit(
                 lesson.profile_id,
@@ -210,9 +248,18 @@ class GameService:
             )
 
     async def _lesson_changes(
-        self, outcome: GradeOutcome, day: date
+        self, outcome: GradeOutcome, day: date, realm: int | None
     ) -> tuple[tuple[XpChange, ...], bool]:
-        """The XP this lesson moves, and whether it counts as a day of practice."""
+        """The XP this lesson moves (within the day's cap), and whether it counts as a day of
+        practice."""
+        changes, counted = await self._raw_changes(outcome, day, realm)
+        start, end = day_bounds(day)
+        earned = await self._repo.reasons_xp(outcome.lesson.profile_id, CAPPED_REASONS, start, end)
+        return daily_cap(changes, earned), counted
+
+    async def _raw_changes(
+        self, outcome: GradeOutcome, day: date, realm: int | None
+    ) -> tuple[tuple[XpChange, ...], bool]:
         lesson, mission = outcome.lesson, outcome.mission
         start, end = day_bounds(day)
         if mission is None:
@@ -224,8 +271,14 @@ class GameService:
             return free_practice(outcome.metrics.learner_seconds, earned), long_enough
         if is_slip(mission.result, lesson.duration_s, outcome.metrics.learner_turns):
             return (), False
+        if mission.kind == BREAKTHROUGH:
+            if mission.result.passed:  # paid on the new bar (see _breakthrough)
+                return (XpChange("breakthrough_passed", BREAKTHROUGH_XP),), True
+            return breakthrough_changes(mission.result, realm), True
         same = await self._repo.missions_passed(lesson.profile_id, start, end, mission.type)
         changes = mission_changes(mission.result, mission.stake, same, mission.kind)
+        if mission.kind == "final" and mission.result.passed:
+            changes = (XpChange("breakthrough_passed", BREAKTHROUGH_XP),)  # the goal's band
         return changes, not mission.result.abandoned
 
     async def _bonuses(
@@ -262,7 +315,7 @@ class GameService:
         return applied
 
     async def _badges(
-        self, outcome: GradeOutcome, state: GameState, counted: bool, reached: tuple[int, ...]
+        self, outcome: GradeOutcome, state: GameState, counted: bool, reached: tuple[str, ...]
     ) -> tuple[str, ...]:
         m = outcome.metrics
         result = LessonResult(

@@ -10,6 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from tutor.llm.usage import Usage
+
 if TYPE_CHECKING:
     from tutor.learner.challenges import Round
 
@@ -65,8 +67,8 @@ class LessonRecorder(Protocol):
         """`text`: her English; `text_vi`: what she added in Vietnamese (kept as its own turn)."""
         ...
 
-    def ai_cost(self, usd: float) -> None:
-        """What one of Emma's turns cost (USD, as Claude reports it)."""
+    def ai_usage(self, usage: Usage) -> None:
+        """What one of Emma's turns used (tokens, and USD as Claude reports it)."""
         ...
 
     def pronounced(self, percent: int, text: str = "", weak: tuple[str, ...] = ()) -> None:
@@ -113,7 +115,7 @@ class NullRecorder:
     ) -> None:
         return None
 
-    def ai_cost(self, usd: float) -> None:
+    def ai_usage(self, usage: Usage) -> None:
         return None
 
     def pronounced(self, percent: int, text: str = "", weak: tuple[str, ...] = ()) -> None:

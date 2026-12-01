@@ -30,6 +30,7 @@ from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
 from tutor.learner.grading import MIN_CHALLENGE_ROUNDS as CHALLENGE_MIN_ROUNDS
 from tutor.learner.service import LearnerService
+from tutor.learner.sqlite_ai_usage import SqliteAiUsageRepository
 from tutor.learner.sqlite_competency import SqliteCompetencyRepository
 from tutor.learner.sqlite_feedback import SqliteFeedbackRepository
 from tutor.learner.sqlite_game import SqliteGameRepository
@@ -204,6 +205,7 @@ def create_app(
             wallet_repo=SqliteWalletRepository(db),
             feedback_repo=SqliteFeedbackRepository(db),
             analyst=analyst_factory(settings),
+            usage_repo=SqliteAiUsageRepository(db),
         )
         await learner.startup()
         pruned = prune_debug_audio(settings.debug_audio_dir)

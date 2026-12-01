@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
+
+from tutor.llm.usage import Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +27,7 @@ class LlmDone:
     interrupted: bool
     ttft_ms: int | None
     cost_usd: float = 0.0  # what this turn cost, as Claude reports it
+    usage: Usage = field(default_factory=Usage)  # its tokens (and the same cost)
 
 
 LlmEvent = LlmDelta | LlmDone

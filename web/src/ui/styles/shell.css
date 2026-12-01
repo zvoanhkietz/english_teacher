@@ -398,3 +398,32 @@
 .wallet-chip[hidden] {
   display: none;
 }
+
+/* ---------- credit: a coin after the number, never the word ---------- */
+.coin-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.coin {
+  display: inline-flex;
+  align-items: center;
+  color: var(--sun);
+  vertical-align: -0.15em;
+}
+
+.coin .lc {
+  flex: none;
+}
+
+/* read by screen readers, not shown */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

@@ -13,12 +13,19 @@ import {
   type ActingState,
   actingFrame,
   actingStep,
+  raisedArm,
   withGesture,
   withMood,
 } from "./live2d-acting";
 import { adaptToModel, BASE_FACE } from "./live2d-face";
-import { GESTURES, gestureMotionIndex } from "./live2d-gestures";
-import { CALM_SCALE, fitModel, LISTEN_FACE_FORWARD, LISTEN_FREE_PARAMS } from "./live2d-motion";
+import { armDrawings, GESTURES, gestureMotionIndex } from "./live2d-gestures";
+import {
+  CALM_SCALE,
+  EFFECTS_OFF,
+  fitModel,
+  LISTEN_FACE_FORWARD,
+  LISTEN_FREE_PARAMS,
+} from "./live2d-motion";
 import { modelPixelRatio } from "./render-scale";
 import { SpeechLips } from "./speech-lips";
 import type { AvatarControls, AvatarHandle } from "./types";
@@ -31,13 +38,22 @@ interface CoreModel {
   getParameterId(index: number): { getString(): { s?: string } | string };
   getParameterValueByIndex(index: number): number;
   setParameterValueByIndex(index: number, value: number, weight?: number): void;
+  getPartCount(): number;
+  getPartId(index: number): { getString(): { s?: string } | string };
+  setPartOpacityByIndex(index: number, opacity: number): void;
+}
+
+function idText(handle: { getString(): { s?: string } | string }): string {
+  const raw = handle.getString();
+  return typeof raw === "string" ? raw : String(raw.s ?? "");
 }
 
 function parameterIds(core: CoreModel): string[] {
-  return Array.from({ length: core.getParameterCount() }, (_, i) => {
-    const raw = core.getParameterId(i).getString();
-    return typeof raw === "string" ? raw : String(raw.s ?? "");
-  });
+  return Array.from({ length: core.getParameterCount() }, (_, i) => idText(core.getParameterId(i)));
+}
+
+function partIds(core: CoreModel): string[] {
+  return Array.from({ length: core.getPartCount() }, (_, i) => idText(core.getPartId(i)));
 }
 
 /**
@@ -63,6 +79,8 @@ interface Probe {
   lipIds: string[];
   /** Debug only: parameter values forced every frame (to study a model's parameters). */
   overrides: Record<string, number>;
+  /** Debug only: part opacities forced every frame (to look at a model's other arm drawings). */
+  partOverrides: Record<string, number>;
   ranges: Record<string, [number, number]>;
   /** Debug only: what the app can ask her to do, to look at a gesture or a mood on its own. */
   controls: AvatarControls | null;
@@ -126,8 +144,10 @@ export async function createLive2DAvatar(
     const fit = fitModel(app.screen, naturalHeight, framing);
     model.scale.set(fit.scale);
     model.position.set(fit.x, fit.y);
-    // eye contact: the camera sits above the screen centre
-    model.focus(app.screen.width / 2, app.screen.height * 0.18, true);
+    // eye contact: she looks straight out of the screen, at the learner. (`model.focus(x, y)`
+    // would not do: it only takes the direction to that point and turns her eyes and head all
+    // the way that way, so any point but her own face made her look aside.)
+    model.internalModel.focusController.focus(0, 0, true);
   };
   place();
   // Pixi's resizeTo only follows window resizes; the call tile also changes size when the chat
@@ -142,6 +162,7 @@ export async function createLive2DAvatar(
   const core = model.internalModel.coreModel as unknown as CoreModel;
   const ids = parameterIds(core);
   const lipIds = mouthParameters(ids, model);
+  const parts = new Map(partIds(core).map((id, i) => [id, i]));
   let acting: ActingState = ACTING_START;
   let listening = false;
   let thinking = false;
@@ -155,6 +176,7 @@ export async function createLive2DAvatar(
         snapshot: {},
         lipIds,
         overrides: {},
+        partOverrides: {},
         ranges: parameterRanges(core, ids),
         controls: null,
         gestures: [],
@@ -204,13 +226,26 @@ export async function createLive2DAvatar(
       });
     }
     for (const id of lipIds) setParam(id, lips.open * (1 - hold));
+    for (const [id, value] of Object.entries(EFFECTS_OFF)) setParam(id, value);
     // Her acting on top: feelings, posture, gestures, the beat of her hands (live2d-acting.ts).
     for (const [id, delta] of Object.entries(BASE_FACE)) addParam(id, delta);
     for (const [id, delta] of Object.entries(adaptToModel(actingFrame(acting), hasParam))) {
       addParam(id, delta);
     }
+    // A raised-arm gesture shows the left arm's other drawing (after the model's pose, so it wins)
+    const raised = acting.still < 0.5 ? raisedArm(acting) : 0;
+    if (raised > 0) {
+      for (const [id, opacity] of Object.entries(armDrawings(raised))) {
+        const i = parts.get(id);
+        if (i !== undefined) core.setPartOpacityByIndex(i, opacity);
+      }
+    }
     if (probe) {
       for (const [id, value] of Object.entries(probe.overrides)) setParam(id, value);
+      for (const [id, value] of Object.entries(probe.partOverrides)) {
+        const i = parts.get(id);
+        if (i !== undefined) core.setPartOpacityByIndex(i, value);
+      }
       probe.snapshot = Object.fromEntries(PROBE_IDS.map((id) => [id, paramValue(id)]));
       probe.gestures = acting.gestures.map((g) => g.name);
     }

@@ -18,7 +18,7 @@ from tutor.learner.criteria import HIGHEST_BAND, Criteria, MissionResult, criter
 from tutor.learner.missions import EXAM_KINDS, SKILL_DRILL
 from tutor.learner.report import CEFR_ORDER
 
-CHECKPOINT, PLACEMENT, FINAL = EXAM_KINDS
+CHECKPOINT, PLACEMENT, FINAL, BREAKTHROUGH = EXAM_KINDS
 RETRY_DAYS = 3  # after a failed exam, the next try opens this many days later
 PASS_EXTRA_ABOVE_TABLE = 10  # exams beyond B2 use the B2 demands with a higher pass mark
 PLACEMENT_TURNS = 8  # learner turns that make a placement test complete
@@ -260,3 +260,73 @@ def void_if_read(result: MissionResult, saw_text_share: float | None) -> Mission
         return result
     why = "Có mở khung chat trong bài kiểm tra: kết quả không được tính"
     return replace(result, passed=False, excellent=False, why_vi=why)
+
+
+# ---------- the breakthrough: from one band into the next ----------
+READY_WITHIN = 0.70  # every skill this far into the band (70 of its 100 points) opens it
+
+
+@dataclass(frozen=True, slots=True)
+class SkillReady:
+    skill: str
+    points: int  # today's value, 0..600 (None-like 0 when not measured)
+    needed: int  # the points it must reach
+    measured: bool
+
+    @property
+    def ready(self) -> bool:
+        return self.measured and self.points >= self.needed
+
+
+@dataclass(frozen=True, slots=True)
+class Breakthrough:
+    """Whether the exam into the next band can be taken, and what is still missing."""
+
+    to_band: int  # the band it opens (1 = A2 ...)
+    xp_full: bool
+    skills: tuple[SkillReady, ...]
+    retry_on: date | None  # set while a failed try is waited out
+
+    @property
+    def skills_ready(self) -> bool:
+        return all(s.ready for s in self.skills)
+
+    @property
+    def open(self) -> bool:
+        return self.xp_full and self.skills_ready and self.retry_on is None
+
+
+def breakthrough(
+    states: dict[str, SkillState],
+    realm: int,
+    xp_full: bool,
+    today: date,
+    last_failed: date | None,
+) -> Breakthrough | None:
+    """The breakthrough out of `realm` (None at the top band). It opens once the band's XP bar
+    is full and all six skills are measured and at least 70 points into the band."""
+    from tutor.learner.competency import decayed, is_measured, points
+
+    if realm >= len(CEFR_ORDER) - 2:  # C1 is the last bar; C2 is the finish
+        return None
+    needed = points(realm + READY_WITHIN)
+    skills = tuple(
+        SkillReady(
+            s,
+            points(decayed(states[s], today)) if s in states else 0,
+            needed,
+            s in states and is_measured(states[s]),
+        )
+        for s in SKILLS
+    )
+    retry = last_failed + timedelta(days=RETRY_DAYS) if last_failed else None
+    return Breakthrough(realm + 1, xp_full, skills, retry if retry and today < retry else None)
+
+
+def breakthrough_task(band: int) -> ExamTask:
+    """The exam into `band`: all six skills, at that band (as the course's final exam)."""
+    level = CEFR_ORDER[max(0, min(len(CEFR_ORDER) - 1, band))]
+    task = final_task(band)
+    return ExamTask(
+        task.type, f"Breakthrough exam into {level}", f"Vượt ải lên {level}", task.brief_en
+    )

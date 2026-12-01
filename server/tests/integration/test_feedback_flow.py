@@ -158,3 +158,40 @@ def test_the_digest_ranks_what_to_do_next(client, token):
     assert made["actions"][0]["title_vi"] == "Nói chậm hơn ở A2" and made["createdAt"]
     view = client.get("/api/admin/overview", headers=admin).json()["data"]
     assert view["digest"]["summary_vi"] == "Học viên học đều."
+
+
+def test_the_admin_sees_what_claude_costs_for_each_learner(client, token):
+    from tutor.llm.usage import Usage
+
+    lan = as_user(token, "lan@example.com")
+    _, lesson_id = lesson_of(client, lan, "Lan")
+    lesson_of(client, as_user(token, "minh@example.com"), "Minh")  # did nothing that costs
+    learner = client.app.state.learner
+    # Emma's turns, then the grading (its tokens come with the report)
+    emma = Usage(input_tokens=30, output_tokens=400, cache_read_tokens=86_000, cost_usd=0.02)
+    client.portal.call(learner.lessons.add_ai_usage, lesson_id, "lesson", emma)
+    learner.grader._evaluator.report = {
+        **learner.grader._evaluator.report,
+        "cost_usd": 0.03,
+        "tokens": [100, 800, 40_000, 2_000],
+    }
+    client.portal.call(learner.grader.grade, lesson_id)
+    # a low rating is explained by Claude (counted on Lan), a digest is no one's
+    client.post(f"/api/lessons/{lesson_id}/rating", json={"stars": 1}, headers=lan)
+    admin = as_user(token, ADMIN)
+    assert client.post("/api/admin/digest?days=30", headers=admin).status_code == 200
+    cost = client.get("/api/admin/overview?days=30", headers=admin).json()["data"]["aiUsage"]
+    first = cost["learners"][0]
+    assert (first["name"], first["account"], first["lessons"]) == ("Lan", "lan@example.com", 1)
+    assert (first["inputTokens"], first["outputTokens"]) == (30 + 100 + 50, 400 + 800 + 200)
+    assert first["cacheReadTokens"] == 86_000 + 40_000 + 4_000
+    assert first["costUsd"] == pytest.approx(0.06)  # Emma 0.02 + grading 0.03 + analysis 0.01
+    assert first["costCredit"] == pytest.approx(1.6)  # 0.06 USD × 26 000 đ / 1 000 đ
+    assert first["feeCredit"] == 10 and first["marginCredit"] == pytest.approx(8.4)
+    assert cost["learners"][1]["name"] == "Minh" and cost["learners"][1]["costUsd"] == 0
+    assert cost["system"]["costUsd"] == pytest.approx(0.01)  # the digest
+    assert cost["total"]["costUsd"] == pytest.approx(0.07) and cost["total"]["feeCredit"] == 10
+    assert cost["countedSince"] is not None
+    # the lessons keep their own total (Emma and grading, not the analysis): /stats/ai-cost
+    lessons, usd = client.portal.call(learner.lessons.ai_cost_since, "2026-11-01")
+    assert lessons == 2 and usd == pytest.approx(0.05)

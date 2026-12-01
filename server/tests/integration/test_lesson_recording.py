@@ -306,7 +306,7 @@ async def test_in_an_exam_the_screen_is_told_and_hint_requests_are_ignored():
     )
     try:
         kiet = await svc.create_profile("Kiet", "adult")
-        exam = await svc.exams.open(kiet, None)
+        exam = await svc.exams.open(kiet, "placement")
         orch, llm = make(svc, [GREETING, "Thanks.", GOODBYE])
         orch.on_json(LessonStart(type="lesson.start", profile_id=kiet.id, mission_id=exam.id))
         seen = await drain(orch, lambda m: m.get("type") == "turn.end")

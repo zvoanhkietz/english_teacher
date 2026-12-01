@@ -7,9 +7,9 @@ import { homeView, renderHome } from "../../src/pages/home";
 import { parseServerJson } from "../../src/protocol";
 import { challengeSheetView, openChallengeSheet } from "../../src/ui/challenge-sheet";
 import {
+  breakthroughCard,
+  breakthroughView,
   decliningMessage,
-  gateList,
-  gateViews,
   isExamKind,
   placementCard,
   placementCardView,
@@ -62,12 +62,53 @@ const placement = exam({
   band: null,
   targetSkill: "",
 });
+const ready = (skill: string, points: number, measured = true) => ({
+  skill,
+  points,
+  needed: 170,
+  measured,
+  ready: measured && points >= 170,
+});
 const exams: Exams = {
   placement: false,
-  gates: [
-    { skill: "pronunciation", toBand: "B1", open: true, retryOn: null },
-    { skill: "grammar", toBand: "B2", open: false, retryOn: "2026-12-04" },
-  ],
+  breakthrough: {
+    toBand: "B1",
+    open: false,
+    xpFull: false,
+    skillsReady: false,
+    skills: [
+      ready("listening", 180),
+      ready("fluency", 175),
+      ready("grammar", 160),
+      ready("vocabulary", 190),
+      ready("pronunciation", 0, false),
+      ready("interaction", 171),
+    ],
+    retryOn: null,
+  },
+};
+const openWay: Exams = {
+  placement: false,
+  breakthrough: {
+    ...(exams.breakthrough as NonNullable<Exams["breakthrough"]>),
+    open: true,
+    xpFull: true,
+    skillsReady: true,
+    skills: [ready("listening", 180)],
+  },
+};
+const bar = {
+  level: 10,
+  xp: 660,
+  xpNeeded: 660,
+  realm: "A2",
+  floors: 10,
+  bar: 3200,
+  barNeeded: 6600,
+  full: false,
+  streak: 1,
+  bestStreak: 1,
+  totalXp: 3200,
 };
 const examRules = {
   type: "shadowing",
@@ -91,7 +132,7 @@ describe("exams on the home page", () => {
   it("offers the placement test only to a learner who is not placed yet", () => {
     expect(placementCardView(null)).toBeNull();
     expect(placementCardView(exams)).toBeNull();
-    const vm = placementCardView({ placement: true, gates: [] });
+    const vm = placementCardView({ placement: true, breakthrough: null });
     expect(vm?.title).toBe("Bài xếp lớp");
     expect(vm?.xpText).toBe("+100 XP");
     expect(vm?.lines.join(" ")).toContain("Không có đạt hay trượt");
@@ -102,23 +143,55 @@ describe("exams on the home page", () => {
     expect(onStart).toHaveBeenCalledOnce();
   });
 
-  it("shows each skill's exam: open with what is at stake, or waiting with its date", () => {
-    expect(gateViews(null)).toEqual([]);
-    const [open, waiting] = gateViews(exams);
-    expect(open).toMatchObject({ label: "Phát âm", open: true, button: "Thi lên B1" });
-    expect(open?.note).toBe("Đạt: +400 XP và mở bậc B1. Trượt: −100 XP, chờ 3 ngày.");
-    expect(waiting).toMatchObject({ label: "Ngữ pháp", open: false, button: "Thi lại từ 04/12" });
-    expect(waiting?.note).toContain("chờ 3 ngày");
-    expect(gateList([], vi.fn())).toBeNull();
-    const onExam = vi.fn();
-    const list = gateList(gateViews(exams), onExam) as HTMLElement;
-    const buttons = [...list.querySelectorAll<HTMLButtonElement>("[data-testid=exam-start]")];
-    expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
-    for (const b of buttons) b.click();
-    expect(onExam.mock.calls).toEqual([["pronunciation"]]); // the waiting one does nothing
+  it("shows what the breakthrough still waits for, and opens it once everything is there", () => {
+    expect(breakthroughView(null, bar)).toBeNull();
+    expect(breakthroughView({ placement: false, breakthrough: null }, bar)).toBeNull();
+    const closed = breakthroughView(exams, bar);
+    expect(closed).toMatchObject({
+      title: "Vượt ải lên B1",
+      open: false,
+      xpText: "Thanh XP A2: 3200/6600 XP",
+      skillsText: "Kỹ năng đủ ngưỡng: 4/6",
+      button: "Chưa mở",
+      threshold: 170,
+    });
+    expect(closed?.missing.map((m) => m.text)).toEqual(["Ngữ pháp 160/170", "Phát âm đang đo/170"]);
+    expect(closed?.note).toBe(
+      "Đạt: cả sáu kỹ năng mở bậc B1, +400 XP vào thanh mới. Trượt: mất 30% thanh XP, thi lại sau 3 ngày.",
+    );
+    const onStart = vi.fn();
+    const shut = breakthroughCard(closed as NonNullable<typeof closed>, onStart);
+    const shutButton = shut.querySelector("[data-testid=breakthrough-start]") as HTMLButtonElement;
+    expect(shutButton.disabled).toBe(true);
+    shutButton.click();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(shut.querySelectorAll(".way-missing li")).toHaveLength(2);
+    const waiting = breakthroughView(
+      {
+        placement: false,
+        breakthrough: {
+          ...(openWay.breakthrough as NonNullable<Exams["breakthrough"]>),
+          open: false,
+          retryOn: "2026-12-04",
+        },
+      },
+      { ...bar, full: true },
+    );
+    expect(waiting?.button).toBe("Thi lại từ 04/12");
+    const open = breakthroughView(openWay, { ...bar, full: true });
+    expect(open).toMatchObject({
+      open: true,
+      xpText: "Thanh XP A2: đầy",
+      button: "Vào thi vượt ải",
+    });
+    const card = breakthroughCard(open as NonNullable<typeof open>, onStart);
+    expect(card.classList.contains("is-open")).toBe(true);
+    (card.querySelector("[data-testid=breakthrough-start]") as HTMLButtonElement).click();
+    expect(onStart).toHaveBeenCalledOnce();
     expect(shortDate("2026-12-04")).toBe("04/12");
     expect(shortDate("soon")).toBe("soon");
-    expect([isExamKind("checkpoint"), isExamKind("placement"), isExamKind("drill")]).toEqual([
+    expect(["breakthrough", "placement", "final", "drill"].map(isExamKind)).toEqual([
+      true,
       true,
       true,
       false,
@@ -130,7 +203,18 @@ describe("exams on the home page", () => {
       profile,
       recentLessons: [],
       totalLessons: 3,
-      game: { level: 2, xp: 10, xpNeeded: 170, streak: 1, bestStreak: 1 },
+      game: {
+        level: 2,
+        xp: 10,
+        xpNeeded: 170,
+        realm: "A2",
+        floors: 10,
+        bar: 700,
+        barNeeded: 6600,
+        full: false,
+        streak: 1,
+        bestStreak: 1,
+      },
       competency: {
         skills: [
           { skill: "pronunciation", points: 199, band: "A2", measured: true, atGate: true },
@@ -139,11 +223,11 @@ describe("exams on the home page", () => {
         overall: 240,
         band: "B1",
       },
-      exams: { ...exams, placement: true },
+      exams: { ...openWay, placement: true },
     });
     const vm = homeView(home, NOW, null);
     expect(vm.placement?.title).toBe("Bài xếp lớp");
-    expect(vm.gates).toHaveLength(2);
+    expect(vm.breakthrough?.open).toBe(true);
     const root = document.createElement("div");
     const on = {
       onStart: vi.fn(),
@@ -153,16 +237,15 @@ describe("exams on the home page", () => {
       onSeeAll: vi.fn(),
       onRetry: vi.fn(),
       onPlacement: vi.fn(),
-      onExam: vi.fn(),
+      onBreakthrough: vi.fn(),
     };
     renderHome(root, vm, on);
     (root.querySelector("[data-testid=placement-start]") as HTMLButtonElement).click();
     expect(on.onPlacement).toHaveBeenCalledOnce();
-    const gate = root.querySelector(
-      "[data-testid=competency] [data-testid=exam-gates] [data-exam=pronunciation] button",
-    ) as HTMLButtonElement;
-    gate.click();
-    expect(on.onExam).toHaveBeenCalledWith("pronunciation");
+    (root.querySelector("[data-testid=breakthrough-start]") as HTMLButtonElement).click();
+    expect(on.onBreakthrough).toHaveBeenCalledOnce();
+    // the radar draws the breakthrough's threshold
+    expect(root.querySelector("[data-testid=competency] .radar-threshold")).not.toBeNull();
     expect(root.textContent).not.toContain("mô phỏng");
     // an old server sends neither: the page is as before
     const old = homeView(
@@ -170,7 +253,7 @@ describe("exams on the home page", () => {
       NOW,
       null,
     );
-    expect([old.placement, old.gates, old.course]).toEqual([null, [], null]);
+    expect([old.placement, old.breakthrough, old.course]).toEqual([null, null, null]);
     expect(
       homeSchema.parse({ profile, recentLessons: [], totalLessons: 0, exams: 7 }).exams,
     ).toBeNull();
@@ -196,7 +279,18 @@ describe("exams on the home page", () => {
     expect(two).toContain("Các kỹ năng Nghe (−12 điểm), Ngữ pháp (−5 điểm)");
     const parsed = checkinSchema.parse({
       changes: [],
-      game: { level: 1, xp: 0, xpNeeded: 150, streak: 0, bestStreak: 0 },
+      game: {
+        level: 1,
+        xp: 0,
+        xpNeeded: 150,
+        realm: "A2",
+        floors: 10,
+        bar: 700,
+        barNeeded: 6600,
+        full: false,
+        streak: 0,
+        bestStreak: 0,
+      },
     });
     expect(parsed.declining).toEqual([]); // a server from before sends none
   });
@@ -353,6 +447,10 @@ describe("an exam before, during and after", () => {
       "Chưa qua bài kiểm tra lên bậc",
       "Hoàn thành bài xếp lớp",
     ]);
+    expect([line("breakthrough_passed"), line("breakthrough_failed")]).toEqual([
+      "Vượt ải: mở bậc mới",
+      "Chưa qua bài vượt ải",
+    ]);
   });
 });
 
@@ -362,20 +460,21 @@ describe("the API calls for exams", () => {
   const ok = (data: unknown) => reply(200, { success: true, data, error: null, meta: null });
 
   it("asks for the rules of one mission and opens exams", async () => {
-    const answers = [ok(examRules), ok(examRules), ok(exam()), ok(placement), ok(exams)];
+    const way = exam({ kind: "breakthrough", type: "free_talk", targetSkill: "" });
+    const answers = [ok(examRules), ok(examRules), ok(way), ok(placement), ok(exams)];
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => answers.shift() as Response);
     const api = new ApiClient({ fetch, fetchToken: async () => "tok" });
     expect((await api.rules("p1", "shadowing", "x 1")).exam).toBe(true);
     await api.rules("p1", "quick_fire");
-    expect((await api.openExam("p1", "pronunciation")).kind).toBe("checkpoint");
-    expect((await api.openExam("p1", null)).kind).toBe("placement");
-    expect((await api.exams("p1")).gates).toHaveLength(2);
+    expect((await api.openExam("p1", "breakthrough")).kind).toBe("breakthrough");
+    expect((await api.openExam("p1", "placement")).kind).toBe("placement");
+    expect((await api.exams("p1")).breakthrough?.skills).toHaveLength(6);
     const calls = fetch.mock.calls.map(([url, init]) => [init.method, url, init.body ?? null]);
     expect(calls).toEqual([
       ["GET", "/api/profiles/p1/rules?mission=x%201", null],
       ["GET", "/api/profiles/p1/rules?type=quick_fire", null],
-      ["POST", "/api/profiles/p1/exams", '{"skill":"pronunciation"}'],
-      ["POST", "/api/profiles/p1/exams", "{}"],
+      ["POST", "/api/profiles/p1/exams", '{"kind":"breakthrough"}'],
+      ["POST", "/api/profiles/p1/exams", '{"kind":"placement"}'],
       ["GET", "/api/profiles/p1/exams", null],
     ]);
   });

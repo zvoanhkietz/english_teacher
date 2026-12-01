@@ -61,7 +61,19 @@ const idea: Mission = {
   slot: 1,
   targetSkill: "",
 };
-const game = { level: 3, xp: 40, xpNeeded: 180, streak: 2, bestStreak: 4, totalXp: 360 };
+const game = {
+  level: 3,
+  xp: 40,
+  xpNeeded: 180,
+  realm: "A2",
+  floors: 10,
+  bar: 700,
+  barNeeded: 6600,
+  full: false,
+  streak: 2,
+  bestStreak: 4,
+  totalXp: 360,
+};
 const quest = {
   days: [2, 5] as [number, number],
   missions: [3, 10] as [number, number],
@@ -553,7 +565,7 @@ describe("Coach", () => {
     expect(t.shell.toast.textContent).toContain(
       "Tuần trước bạn học thiếu 2 ngày so với cam kết: −25 XP",
     );
-    expect(t.shell.railXp.querySelector('[aria-label="Cấp 3"]')).not.toBeNull();
+    expect(t.shell.railXp.querySelector('[aria-label="A2 · Tầng 3/10"]')).not.toBeNull();
     for (const run of timers) run();
     expect(t.shell.toast.hidden).toBe(true);
     t.go("#/history");
@@ -567,7 +579,9 @@ describe("Coach", () => {
     t.coach.start();
     await flush();
     expect(t.shell.links.badges.classList.contains("active")).toBe(true);
-    expect(t.page.querySelector("[data-testid=badges-page]")?.textContent).toContain("Cấp 3");
+    expect(t.page.querySelector("[data-testid=badges-page]")?.textContent).toContain(
+      "A2 · Tầng 3/10",
+    );
     expect(t.page.textContent).toContain("Chưa có điểm nào");
   });
 
@@ -736,7 +750,7 @@ describe("Coach", () => {
       saved: "p1",
       hash: "#/home",
       api: {
-        home: vi.fn(async () => ({ ...home, exams: { placement: true, gates: [] } })),
+        home: vi.fn(async () => ({ ...home, exams: { placement: true, breakthrough: null } })),
         openExam: vi.fn(async () => placement),
         rules,
       },
@@ -745,7 +759,7 @@ describe("Coach", () => {
     await flush();
     t.click("[data-testid=placement-start]");
     await flush();
-    expect(t.api.openExam).toHaveBeenCalledWith("p1", null);
+    expect(t.api.openExam).toHaveBeenCalledWith("p1", "placement");
     expect(rules).toHaveBeenCalledWith("p1", "free_talk", "x0"); // the rules of this very mission
     const sheet = t.shell.root.querySelector("[data-testid=challenge-sheet]") as HTMLElement;
     expect(sheet.dataset.exam).toBe("true");
@@ -762,8 +776,9 @@ describe("Coach", () => {
     expect(t.hash()).toBe("#/lesson");
   });
 
-  it("opens a skill's exam, and says so kindly when it is not open any more", async () => {
+  it("opens the breakthrough, and says so kindly when it is not open any more", async () => {
     const ability = { skill: "grammar", points: 199, band: "A2", measured: true, atGate: true };
+    const ready = { skill: "grammar", points: 199, needed: 170, measured: true, ready: true };
     const withGate = {
       ...home,
       competency: {
@@ -773,34 +788,47 @@ describe("Coach", () => {
       },
       exams: {
         placement: false,
-        gates: [{ skill: "grammar", toBand: "B1", open: true, retryOn: null }],
+        breakthrough: {
+          toBand: "B1",
+          open: true,
+          xpFull: true,
+          skillsReady: true,
+          skills: [ready],
+          retryOn: null,
+        },
       },
     };
     const homeCalls = vi.fn(async () => withGate);
     const openExam = vi
       .fn<CoachApi["openExam"]>()
-      .mockResolvedValueOnce({ ...idea, id: "x2", type: "quick_fire", kind: "checkpoint", xp: 400 })
+      .mockResolvedValueOnce({
+        ...idea,
+        id: "x2",
+        type: "free_talk",
+        kind: "breakthrough",
+        xp: 400,
+      })
       .mockRejectedValueOnce(new ApiError("validation_failed", "Không hợp lệ", 422))
       .mockRejectedValueOnce(new ApiError("storage", "Máy chủ đang bận.", 500));
     const t = setup({ saved: "p1", hash: "#/home", api: { home: homeCalls, openExam } });
     t.coach.start();
     await flush();
-    t.click("[data-exam=grammar] button");
+    t.click("[data-testid=breakthrough-start]");
     await flush();
-    expect(openExam).toHaveBeenCalledWith("p1", "grammar");
-    expect(t.api.rules).toHaveBeenCalledWith("p1", "quick_fire", "x2");
+    expect(openExam).toHaveBeenCalledWith("p1", "breakthrough");
+    expect(t.api.rules).toHaveBeenCalledWith("p1", "free_talk", "x2");
     expect(t.shell.root.querySelector("[data-testid=challenge-sheet]")?.textContent).toContain(
       "+400 XP khi đạt",
     );
     (t.shell.root.querySelector(".challenge-sheet .ghost") as HTMLButtonElement).click();
     const loads = homeCalls.mock.calls.length;
-    t.click("[data-exam=grammar] button"); // taken in another tab meanwhile: 422
+    t.click("[data-testid=breakthrough-start]"); // taken in another tab meanwhile: 422
     await flush();
     expect(t.shell.toast.hidden).toBe(false);
     expect(t.shell.toast.textContent).toContain("Bài kiểm tra này chưa mở");
     expect(homeCalls.mock.calls.length).toBe(loads + 1); // the page shows what is true now
     expect(t.shell.root.querySelector("[data-testid=challenge-sheet]")).toBeNull();
-    t.click("[data-exam=grammar] button"); // another failure keeps the server's own words
+    t.click("[data-testid=breakthrough-start]"); // another failure keeps the server's own words
     await flush();
     expect(t.shell.toast.textContent).toBe("Máy chủ đang bận.");
     expect(t.lessonPort.start).not.toHaveBeenCalled();

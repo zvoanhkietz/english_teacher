@@ -5,6 +5,7 @@
  * loaded only once; during a lesson the frame steps aside so the call fills the screen.
  */
 import type { RouteName } from "../router";
+import { coin } from "./coin";
 import { el } from "./dom";
 import { type LineIcon, lineIcon } from "./icons";
 import { credit, vnd } from "./statement";
@@ -97,7 +98,7 @@ export function buildShell(call: HTMLElement): ShellElements {
   const railXp = el("a", {
     class: "top-chips",
     href: "#/badges",
-    "aria-label": "Chuỗi ngày và cấp",
+    "aria-label": "Chuỗi ngày và thanh XP",
   });
   const walletChip = el("a", {
     class: "stat-chip sun wallet-chip",
@@ -191,7 +192,7 @@ export function renderShell(ui: ShellElements, vm: ShellView): void {
     vm.xp && vm.profileName !== null
       ? [
           chip("flame", `${vm.xp.streakDays}`, "coral", `Chuỗi ${vm.xp.streakDays} ngày`, " ngày"),
-          chip("star", vm.xp.levelText, "sun", vm.xp.title),
+          chip("star", vm.xp.chipText, "sun", vm.xp.title),
         ]
       : [];
   ui.railXp.replaceChildren(...chips);
@@ -205,10 +206,7 @@ function paintWallet(chip: HTMLAnchorElement, balance: number | null): void {
   chip.title = `≈ ${vnd(balance)}`;
   chip.setAttribute("aria-label", `Ví: ${text}, khoảng ${vnd(balance)}`);
   chip.replaceChildren(
-    lineIcon("wallet", 16),
-    el("span", { class: "chip-text" }, [
-      el("span", { text: credit(balance) }),
-      el("span", { class: "chip-unit", text: " credit" }),
-    ]),
+    el("span", { class: "chip-text" }, [el("span", { text: credit(balance) })]),
+    coin(16),
   );
 }

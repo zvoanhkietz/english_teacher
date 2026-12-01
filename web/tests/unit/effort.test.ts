@@ -34,7 +34,19 @@ const quest: Quest = {
   reward: 200,
   commitDays: 5,
 };
-const game = { level: 6, xp: 120, xpNeeded: 260, streak: 2, bestStreak: 9, totalXp: 1090 };
+const game = {
+  level: 6,
+  xp: 120,
+  xpNeeded: 260,
+  realm: "A2",
+  floors: 10,
+  bar: 700,
+  barNeeded: 6600,
+  full: false,
+  streak: 2,
+  bestStreak: 9,
+  totalXp: 1090,
+};
 
 describe("the day's three missions", () => {
   it("shows each mission with what it pays and whether it was done", () => {
@@ -100,11 +112,15 @@ describe("effort level and the week's quest", () => {
 
   it("names the level an effort level, with the bar and the lifetime total", () => {
     const vm = effortView(game, quest);
-    expect([vm.bar.title, vm.bar.xpText, vm.bar.percent]).toEqual(["Cấp 6", "120/260 XP", 46]);
+    expect([vm.bar.title, vm.bar.xpText, vm.bar.percent]).toEqual([
+      "A2 · Tầng 6/10",
+      "700/6600 XP",
+      11,
+    ]);
     expect(vm.totalText).toContain("Tổng cộng 1090 XP");
     const box = document.createElement("div");
     box.append(...effortBody(vm));
-    expect(box.querySelector(".effort-level")?.textContent).toBe("Cấp 6");
+    expect(box.querySelector(".effort-level")?.textContent).toBe("A2 · Tầng 6/10");
     expect(box.querySelector("[data-testid=quest]")?.textContent).toContain("Tuần này");
     expect(box.querySelectorAll("[data-quest]")).toHaveLength(3);
     expect(box.querySelector("[data-quest=days] [role=progressbar]")).not.toBeNull();
@@ -140,7 +156,7 @@ describe("home: effort and competency are two separate cards", () => {
 
   it("renders today's missions, the effort card and the competency card", () => {
     const vm = homeView(home, new Date(2026, 11, 2, 9), null);
-    expect(vm.stats[0]).toMatchObject({ key: "level", value: "Cấp 6", label: "cấp · nỗ lực" });
+    expect(vm.stats[0]).toMatchObject({ key: "level", value: "A2 · 6/10", label: "tầng · nỗ lực" });
     const root = document.createElement("div");
     const on = {
       onStart: vi.fn(),
@@ -154,10 +170,10 @@ describe("home: effort and competency are two separate cards", () => {
     expect(root.querySelectorAll("[data-testid=today] .topic-card")).toHaveLength(3);
     const effort = root.querySelector("[data-testid=effort]");
     expect(effort?.querySelector("h2")?.textContent).toBe("Nỗ lực");
-    expect(effort?.textContent).toContain("Cấp 6");
+    expect(effort?.textContent).toContain("A2 · Tầng 6/10");
     const competency = root.querySelector("[data-testid=competency]");
     expect(competency?.querySelector("h2")?.textContent).toBe("Năng lực");
-    expect(competency?.textContent).not.toContain("Cấp 6");
+    expect(competency?.textContent).not.toContain("Tầng 6/10");
     (root.querySelector("[data-topic=m1] [data-testid=topic-start]") as HTMLButtonElement).click();
     expect(on.onStartTopic).toHaveBeenCalledWith("m1");
   });
@@ -284,7 +300,18 @@ describe("answers from an older server still parse", () => {
       "",
     ]);
     expect(todayView([old]).cards[0]?.xpText).toBe("");
-    const summary = { level: 1, xp: 0, xpNeeded: 100, streak: 0, bestStreak: 0 };
+    const summary = {
+      level: 1,
+      xp: 0,
+      xpNeeded: 100,
+      realm: "A2",
+      floors: 10,
+      bar: 700,
+      barNeeded: 6600,
+      full: false,
+      streak: 0,
+      bestStreak: 0,
+    };
     const parsed = gameSchema.parse({ summary, badges: [], ledger: [] });
     expect([parsed.summary.totalXp, parsed.quest]).toEqual([0, null]);
     // a quest that is not the expected shape is dropped, not fatal

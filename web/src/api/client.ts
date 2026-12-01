@@ -29,6 +29,7 @@ import {
 import {
   type Checkin,
   checkinSchema,
+  type ExamKind,
   type Exams,
   examsSchema,
   type Game,
@@ -234,10 +235,9 @@ export class ApiClient {
     return examsSchema.parse(reply.data);
   }
 
-  /** Open an exam as a mission to start a lesson with. No skill: the placement test. */
-  async openExam(profileId: string, skill: string | null): Promise<Mission> {
-    const body = skill === null ? {} : { skill };
-    const reply = await this.request("POST", `/api/profiles/${profileId}/exams`, body);
+  /** Open an exam as a mission to start a lesson with. */
+  async openExam(profileId: string, kind: ExamKind): Promise<Mission> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/exams`, { kind });
     return missionSchema.parse(reply.data);
   }
 

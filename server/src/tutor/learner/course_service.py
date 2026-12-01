@@ -12,7 +12,7 @@ import structlog
 
 from tutor.errors import ValidationFailed
 from tutor.learner import tuition as tu
-from tutor.learner.checkpoint import FINAL, final_task
+from tutor.learner.checkpoint import BREAKTHROUGH, FINAL, final_task
 from tutor.learner.game_service import day_bounds, local_day
 from tutor.learner.grading import GradeOutcome
 from tutor.learner.missions import Mission
@@ -259,9 +259,31 @@ class CourseService:
     async def after_grade(self, outcome: GradeOutcome) -> None:
         await self._charge(outcome)
         mission = outcome.mission
-        if mission is None or mission.kind != FINAL or outcome.status == "failed":
+        if mission is None or outcome.status == "failed":
             return  # an exam waits for its grade (a failed grade is retried)
-        await self._exam_result(outcome)
+        if mission.kind == FINAL:
+            await self._exam_result(outcome)
+        elif mission.kind == BREAKTHROUGH:
+            await self._broke_through(outcome)
+
+    async def _broke_through(self, outcome: GradeOutcome) -> None:
+        """A breakthrough into the course's goal band, during the course, passes the course."""
+        assert outcome.mission is not None
+        mission, lesson = outcome.mission, outcome.lesson
+        if not mission.result.passed or mission.band is None:
+            return
+        day = local_day(lesson.started_at)
+        async with self._lock:
+            course = await self._wallet.find_active(lesson.profile_id)
+            if course is None or not course.started_on <= day <= course.ends_on:
+                return
+            if mission.band < CEFR_ORDER.index(course.goal_cefr):
+                return
+            if not await self._wallet.add_event(course.id, "exam", 0, self._at(), lesson.id):
+                return  # counted once
+            await self._wallet.record_attempt(course.id, mission.result.score, day)
+        log.info("course.goal_reached", course=course.id, band=mission.band)
+        await self._settle(course.id, passed=True)
 
     async def _charge(self, outcome: GradeOutcome) -> None:
         """The AI fee of a lesson in which the learner spoke: from the course that runs on

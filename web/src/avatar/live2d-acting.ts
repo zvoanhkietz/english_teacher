@@ -14,6 +14,7 @@ import {
   gestureWeight,
   holdFor,
   RISE_S,
+  raisedShare,
   varyGesture,
 } from "./live2d-gestures";
 import {
@@ -179,6 +180,14 @@ function armBusy(state: ActingState): number {
       .filter((g) => g.spec.arms)
       .map((g) => gestureWeight(state.t - g.at, RISE_S, holdFor(g.spec, g.hold))),
   );
+}
+
+/** How much the raised-arm drawing shows (0..1): a wave, a cheer or a raised finger in flight. */
+export function raisedArm(state: ActingState): number {
+  const weights = state.gestures
+    .filter((g) => g.spec.raisedArm)
+    .map((g) => gestureWeight(state.t - g.at, RISE_S, holdFor(g.spec, g.hold)));
+  return raisedShare(Math.max(0, ...weights));
 }
 
 const BEAT_UNDER_GESTURE = 0.35; // how much of the beat is left while an arm gesture shows

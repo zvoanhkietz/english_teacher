@@ -17,6 +17,7 @@ from tutor.errors import EvaluationError
 from tutor.learner.challenges import ChallengeResult, Round
 from tutor.learner.challenges import result as challenge_result
 from tutor.learner.checkpoint import (
+    BREAKTHROUGH,
     CHECKPOINT,
     FINAL,
     PLACEMENT,
@@ -41,6 +42,7 @@ from tutor.learner.report import AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.scoring import LessonScores, curve, score_lesson
 from tutor.learner.tuition import EXAM_EXCELLENT, EXAM_PASS
+from tutor.llm.usage import GRADING, Usage
 
 log = structlog.get_logger(__name__)
 MIN_LEARNER_TURNS = 3  # shorter lessons are kept but not graded
@@ -189,7 +191,7 @@ class Grader:
             log.warning("eval.failed", lesson=lesson.id, detail=str(exc)[:160])
             ai = None
         if ai is not None:
-            await self._lessons.add_ai_cost(lesson.id, ai.cost_usd)
+            await self._lessons.add_ai_usage(lesson.id, GRADING, Usage(*ai.tokens, ai.cost_usd))
         outcome = await self._save(lesson, profile, metrics, mistakes, ai, rounds, extra)
         return outcome
 
@@ -225,7 +227,9 @@ class Grader:
         outcome = GradeOutcome(
             lesson, profile, metrics, scores, ai, status, recurring, challenge, extra.mission_type
         )
-        measured = await self._final_values(lesson, ai) if extra.kind == FINAL else {}
+        measured = (
+            await self._final_values(lesson, ai) if extra.kind in (FINAL, BREAKTHROUGH) else {}
+        )
         outcome = replace(outcome, mission=_judged(extra, outcome, measured))
         if outcome.mission is not None:
             report["mission"] = mission_report(outcome.mission)
@@ -287,7 +291,7 @@ def _judged(
 ) -> MissionOutcome | None:
     if extra.mission_type is None or extra.band is None:
         return None
-    if extra.kind == FINAL and outcome.ai is None and outcome.status != "skipped":
+    if extra.kind in (FINAL, BREAKTHROUGH) and outcome.ai is None and outcome.status != "skipped":
         return None  # judged once Claude has graded it
     m, challenge = outcome.metrics, outcome.challenge
     facts = MissionFacts(
@@ -303,11 +307,11 @@ def _judged(
     )
     if extra.kind == PLACEMENT:
         result = judge_placement(m.learner_turns)
-    elif extra.kind == FINAL:
+    elif extra.kind in (FINAL, BREAKTHROUGH):
         result = judge_final(measured or {}, extra.band, m.learner_turns, EXAM_PASS, EXAM_EXCELLENT)
     else:
         result = judge(extra.mission_type, extra.band, facts, _asked(extra))
-    if extra.kind in (CHECKPOINT, FINAL):
+    if extra.kind in (CHECKPOINT, FINAL, BREAKTHROUGH):
         result = void_if_read(result, m.saw_text_share)
     return MissionOutcome(
         extra.mission_type, extra.kind, extra.band, extra.stake, result, extra.target_skill

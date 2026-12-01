@@ -12,17 +12,21 @@ from tutor.api.course_schemas import CourseOut
 from tutor.errors import TutorError
 from tutor.learner.badges import badge as find_badge
 from tutor.learner.badges import catalog
-from tutor.learner.checkpoint import ExamGate
+from tutor.learner.checkpoint import Breakthrough
 from tutor.learner.competency import points
 from tutor.learner.competency_service import CompetencyView, SkillView
 from tutor.learner.curriculum import skill as find_skill
 from tutor.learner.effort import (
+    FLOORS,
     KIND_XP,
     WEEKLY_QUEST_XP,
     AppliedXp,
     GameState,
     QuestView,
+    bar,
+    is_full,
     mission_kind,
+    realm_xp,
     xp_needed,
 )
 from tutor.learner.exam_service import ExamsView
@@ -208,9 +212,14 @@ class MissionOut(_Api):
 
 
 class GameSummaryOut(_Api):
-    level: int
-    xp: int
-    xp_needed: int
+    level: int  # the floor of the band's bar, 1..10
+    xp: int  # XP into that floor
+    xp_needed: int  # one floor
+    realm: str  # the band whose bar it is ("B1")
+    floors: int = FLOORS
+    bar: int  # XP filled into the band's bar
+    bar_needed: int  # the whole bar
+    full: bool  # the bar is full: the breakthrough waits on the skills
     streak: int
     best_streak: int
     total_xp: int  # everything ever earned, never lowered by a level change
@@ -221,7 +230,11 @@ class GameSummaryOut(_Api):
             total_xp=g.total_xp,
             level=g.level,
             xp=g.xp,
-            xp_needed=xp_needed(g.level),
+            xp_needed=xp_needed(g.realm),
+            realm=CEFR_ORDER[g.realm or 0],
+            bar=bar(g.level, g.xp, g.realm),
+            bar_needed=realm_xp(g.realm),
+            full=is_full(g),
             streak=g.streak,
             best_streak=g.best_streak,
         )
@@ -374,34 +387,56 @@ SkillName = Literal["listening", "fluency", "grammar", "pronunciation", "vocabul
 
 
 class ExamIn(_Api):
-    skill: SkillName | None = None  # None: the placement test
+    kind: Literal["placement", "breakthrough"] = "placement"
 
 
-class ExamGateOut(_Api):
-    """A skill at the top of its band: its exam, open or waiting after a failed try."""
-
+class SkillReadyOut(_Api):
     skill: str
-    to_band: str  # the band the exam opens ("B1")
+    points: int
+    needed: int
+    measured: bool
+    ready: bool
+
+
+class BreakthroughOut(_Api):
+    """The way into the next band: open once the XP bar is full and every skill is ready."""
+
+    to_band: str  # "B1"
     open: bool
-    retry_on: str | None
+    xp_full: bool
+    skills_ready: bool
+    skills: tuple[SkillReadyOut, ...]
+    retry_on: str | None  # waiting after a failed try
 
     @classmethod
-    def of(cls, g: ExamGate) -> ExamGateOut:
+    def of(cls, b: Breakthrough) -> BreakthroughOut:
         return cls(
-            skill=g.skill,
-            to_band=CEFR_ORDER[g.target_band],
-            open=g.open,
-            retry_on=g.retry_on.isoformat() if g.retry_on else None,
+            to_band=CEFR_ORDER[b.to_band],
+            open=b.open,
+            xp_full=b.xp_full,
+            skills_ready=b.skills_ready,
+            skills=tuple(
+                SkillReadyOut(
+                    skill=s.skill,
+                    points=s.points,
+                    needed=s.needed,
+                    measured=s.measured,
+                    ready=s.ready,
+                )
+                for s in b.skills
+            ),
+            retry_on=b.retry_on.isoformat() if b.retry_on else None,
         )
 
 
 class ExamsOut(_Api):
     placement: bool  # the placement test can be taken
-    gates: tuple[ExamGateOut, ...]
+    breakthrough: BreakthroughOut | None  # None at the top band
 
     @classmethod
     def of(cls, v: ExamsView) -> ExamsOut:
-        return cls(placement=v.placement_open, gates=tuple(ExamGateOut.of(g) for g in v.gates))
+        way = BreakthroughOut.of(v.breakthrough) if v.breakthrough else None
+        return cls(placement=v.placement_open, breakthrough=way)
 
 
 class EvidenceOut(_Api):

@@ -16,6 +16,7 @@ import {
   ChevronRight,
   CircleHelp,
   Clock,
+  Coins,
   createElement,
   Download,
   Drama,
@@ -87,6 +88,7 @@ const ICONS = {
   book: BookOpen,
   chart: ChartColumn,
   check: Check,
+  coins: Coins,
   chevron: ChevronRight,
   clock: Clock,
   download: Download,
@@ -162,6 +164,7 @@ export function missionLook(type: string): { readonly icon: LineIcon; readonly t
 /** A badge id -> its icon and colour (the server's emoji is not used on the web). */
 export function badgeLook(id: string): { readonly icon: LineIcon; readonly tone: string } {
   if (id.startsWith("level_")) return { icon: "star", tone: "sun" };
+  if (id.startsWith("realm_")) return { icon: "flag", tone: "violet" };
   if (id.startsWith("streak_")) return { icon: "flame", tone: "coral" };
   if (id.startsWith("lessons_")) return { icon: "book", tone: "teal" };
   if (id.startsWith("talk_")) return { icon: "mic", tone: "violet" };

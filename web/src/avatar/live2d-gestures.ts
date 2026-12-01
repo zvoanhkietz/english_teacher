@@ -6,6 +6,11 @@
  * Values are Cubism parameter deltas added on top of the idle motion. Arms use Mao's parameters
  * (degrees: ArmXA01 lifts the whole arm outward, ArmXA02 the forearm; L is the arm on screen
  * right); head, body and face parameters are standard and work on every model.
+ *
+ * Mao's arms hang down in their first drawing ("A"): lifting them only swings the arm out from the
+ * shoulder, like a puppet. Her left arm has a second drawing ("B") bent at the elbow with the hand
+ * up by her head: a wave, a cheer and a raised finger use it (`raisedArm`), and the avatar shows
+ * that drawing instead of the hanging one while the gesture lasts (`armDrawings`).
  */
 import type { ParamDeltas } from "./live2d-motion";
 
@@ -26,28 +31,40 @@ export interface GestureSpec {
   readonly arms: boolean;
   /** Seconds the pose is held when the caller gives no length. */
   readonly hold: number;
+  /** Drawn with the raised left arm (Mao's arm "B") instead of the hanging one. */
+  readonly raisedArm?: boolean;
 }
 
 const brows = (y: number): ParamDeltas => ({ ParamBrowLY: y, ParamBrowRY: y });
 const eyeSmile = (s: number): ParamDeltas => ({ ParamEyeLSmile: s, ParamEyeRSmile: s });
 
+// the hand up by her head, palm out, the wrist waving
 const WAVE: GestureSpec = {
-  pose: { ParamArmLA01: 26, ParamArmLA02: 2, ParamAngleZ: 7, ParamBodyAngleZ: 3, ...eyeSmile(0.3) },
+  pose: {
+    ParamArmLB02: 20,
+    ParamArmLB03: -5,
+    ParamHandLB: 10,
+    ParamAngleZ: 7,
+    ParamBodyAngleZ: 3,
+    ...eyeSmile(0.3),
+  },
   swings: [
-    { param: "ParamArmLA02", amplitude: 8, hz: 2.2, cycles: 3, shape: "sway" },
-    { param: "ParamArmLA03", amplitude: 14, hz: 2.2, cycles: 3, shape: "sway" },
+    { param: "ParamArmLB03", amplitude: 14, hz: 2.2, cycles: 3, shape: "sway" },
+    { param: "ParamArmLB02", amplitude: 4, hz: 2.2, cycles: 3, shape: "sway" },
   ],
   arms: true,
   hold: 1.3,
+  raisedArm: true,
 };
 
+// the free hand a little forward and out, not the whole arm spread from the shoulder (her right
+// hand holds the wand: moving it swings the wand out like a spear)
 const OPEN: GestureSpec = {
   pose: {
-    ParamArmLA01: 12,
-    ParamArmRA01: 12,
-    ParamArmLA02: 5,
-    ParamArmRA02: 5,
+    ParamArmLA01: 8,
+    ParamArmLA02: 8,
     ParamAngleY: 2,
+    ParamAngleZ: 3,
     ...brows(0.15),
   },
   swings: [],
@@ -59,41 +76,45 @@ export const GESTURES: Readonly<Record<string, GestureSpec>> = {
   // hello / goodbye: one arm up, the forearm waves, head tilted, a smile in the eyes
   wave: WAVE,
   handup: WAVE,
-  // a tip or a rule: one arm up, leaning in a little, brows up
+  // a tip or a rule: the hand up at her shoulder, leaning in a little, brows up
   index: {
     pose: {
-      ParamArmRA01: 18,
-      ParamArmRA02: 6,
+      ParamArmLB01: 10,
+      ParamArmLB02: 10,
+      ParamHandLB: 10,
       ParamAngleX: -6,
       ParamAngleZ: -5,
       ParamBodyAngleX: -3,
       ParamBodyAngleY: 3,
       ...brows(0.25),
     },
-    swings: [{ param: "ParamArmRA02", amplitude: 3, hz: 2, cycles: 2, shape: "dip" }],
+    swings: [{ param: "ParamArmLB02", amplitude: 4, hz: 2, cycles: 2, shape: "dip" }],
     arms: true,
     hold: 1.2,
+    raisedArm: true,
   },
   // open hands: an example, an offer, a choice
   open: OPEN,
   side: OPEN,
-  // real praise: both arms up, a happy nod
+  // real praise: a fist up by her head ("you did it!"), a happy nod
   thumbup: {
     pose: {
-      ParamArmLA01: 16,
-      ParamArmRA01: 16,
-      ParamArmLA02: 6,
-      ParamArmRA02: 6,
+      ParamArmLB01: -10,
+      ParamHandLB: -10,
       ParamAngleZ: 5,
       ...eyeSmile(0.4),
       ...brows(0.15),
     },
-    swings: [{ param: "ParamAngleY", amplitude: -8, hz: 1.8, cycles: 1, shape: "dip" }],
+    swings: [
+      { param: "ParamAngleY", amplitude: -8, hz: 1.8, cycles: 1, shape: "dip" },
+      { param: "ParamArmLB02", amplitude: 6, hz: 1.8, cycles: 1, shape: "dip" },
+    ],
     arms: true,
     hold: 1.0,
+    raisedArm: true,
   },
   ok: {
-    pose: { ParamArmLA01: 14, ParamArmLA02: 6, ParamAngleZ: 4, ...eyeSmile(0.2) },
+    pose: { ParamArmLA01: 6, ParamArmLA02: 8, ParamAngleZ: 4, ...eyeSmile(0.2) },
     swings: [{ param: "ParamAngleY", amplitude: -6, hz: 1.8, cycles: 1, shape: "dip" }],
     arms: true,
     hold: 0.9,
@@ -103,7 +124,6 @@ export const GESTURES: Readonly<Record<string, GestureSpec>> = {
       ParamLeftShoulderUp: 8,
       ParamRightShoulderUp: 8,
       ParamArmLA02: 9,
-      ParamArmRA02: 9,
       ParamAngleZ: 10,
       ParamBodyAngleZ: 3,
       ...brows(0.4),
@@ -113,7 +133,7 @@ export const GESTURES: Readonly<Record<string, GestureSpec>> = {
     hold: 0.9,
   },
   thumbdown: {
-    pose: { ParamArmRA01: 8, ParamAngleZ: -3, ...brows(-0.15) },
+    pose: { ParamArmLA01: 6, ParamAngleZ: -3, ...brows(-0.15) },
     swings: [],
     arms: true,
     hold: 0.9,
@@ -164,6 +184,18 @@ export const GESTURES: Readonly<Record<string, GestureSpec>> = {
     hold: 1.2,
   },
 };
+
+/** How far the raised-arm drawing is switched in (0..1) for a gesture's weight. Within a few
+ *  frames: halfway between the two drawings, each arm is see-through (a ghost arm). */
+export function raisedShare(weight: number): number {
+  const x = Math.min(1, Math.max(0, (weight - 0.3) / 0.2));
+  return x * x * (3 - 2 * x);
+}
+
+/** The opacity of each drawing of her left arm (Cubism part ids) for that share. */
+export function armDrawings(share: number): Readonly<Record<string, number>> {
+  return { PartArmLA: 1 - share, PartArmLB: share };
+}
 
 export const RISE_S = 0.3;
 export const FALL_S = 0.6;

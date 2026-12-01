@@ -5,6 +5,7 @@ import {
   type ActingState,
   actingFrame,
   actingStep,
+  raisedArm,
   withGesture,
   withMood,
 } from "../../src/avatar/live2d-acting";
@@ -50,7 +51,11 @@ describe("talking", () => {
     expect(s.speaking).toBe(true);
     expect(Math.abs(frame.ParamBodyAngleX ?? 0)).toBeGreaterThan(1);
     expect(Math.abs(frame.ParamAngleX ?? 0)).toBeGreaterThan(Math.abs(frame.ParamBodyAngleX ?? 0));
-    expect((frame.ParamArmLA01 ?? 0) + (frame.ParamArmRA01 ?? 0)).toBeGreaterThan(3);
+    // the beat bends the forearm more than it swings the arm out from the shoulder
+    const elbow = (frame.ParamArmLA02 ?? 0) + (frame.ParamArmRA02 ?? 0);
+    const shoulder = (frame.ParamArmLA01 ?? 0) + (frame.ParamArmRA01 ?? 0);
+    expect(elbow).toBeGreaterThan(2.5);
+    expect(elbow).toBeGreaterThan(shoulder);
   });
 
   it("eases into each stance: no jumps between frames", () => {
@@ -126,12 +131,12 @@ describe("gestures", () => {
   });
 
   it("a new one starts while the old one is still relaxing, without a jump", () => {
-    const pointing = run(start(run(ACTING_START, QUIET, 1), "index", 2), QUIET, 2.6);
-    const before = actingFrame(pointing).ParamArmRA01 ?? 0;
+    const pointing = run(start(run(ACTING_START, QUIET, 1), "open", 2), QUIET, 2.6);
+    const before = actingFrame(pointing).ParamArmLA02 ?? 0;
     expect(before).toBeGreaterThan(0.5); // the arm is on its way down
     const both = actingStep(start(pointing, "nod"), QUIET, DT);
-    expect(both.gestures.map((g) => g.name)).toEqual(["index", "nod"]);
-    expect(Math.abs((actingFrame(both).ParamArmRA01 ?? 0) - before)).toBeLessThan(1);
+    expect(both.gestures.map((g) => g.name)).toEqual(["open", "nod"]);
+    expect(Math.abs((actingFrame(both).ParamArmLA02 ?? 0) - before)).toBeLessThan(1);
   });
 
   it("arm gestures keep their distance even when the first was short", () => {
@@ -159,9 +164,25 @@ describe("gestures", () => {
     const talkingFree = run(ACTING_START, TALK, 1);
     const free = actingFrame(talkingFree).ParamArmLA01 ?? 0;
     const pointing = run(start(talkingFree, "index", 2), TALK, 0.8);
-    // same phrase, same hand: the beat is smaller under the gesture, and the other arm is up
+    // same phrase, same hand: the beat is smaller under the gesture, and the raised arm is up
     expect(actingFrame(pointing).ParamArmLA01 ?? 0).toBeLessThan(free);
-    expect(actingFrame(pointing).ParamArmRA01).toBeGreaterThan(15);
+    expect(actingFrame(pointing).ParamArmLB01).toBeGreaterThan(8);
+    expect(raisedArm(pointing)).toBeGreaterThan(0.99);
+  });
+
+  it("shows the raised arm only while a wave, a cheer or a raised finger lasts", () => {
+    const idle = run(ACTING_START, QUIET, 1);
+    expect(raisedArm(idle)).toBe(0);
+    const waving = start(idle, "wave");
+    const shares = Array.from({ length: 200 }, (_, i) => raisedArm(run(waving, QUIET, i / 60)));
+    expect(Math.max(...shares)).toBe(1);
+    expect(shares.at(-1)).toBe(0); // over: the hanging arm is back
+    // the two drawings cross over within a few frames (a slow cross-fade shows a ghost arm),
+    // but never in a single one
+    const crossing = shares.filter((v) => v > 0.02 && v < 0.98).length;
+    expect(crossing).toBeGreaterThanOrEqual(2);
+    expect(crossing).toBeLessThanOrEqual(12); // rise and fall together
+    expect(raisedArm(run(start(idle, "nod"), QUIET, 0.5))).toBe(0); // a nod keeps the arms down
   });
 });
 

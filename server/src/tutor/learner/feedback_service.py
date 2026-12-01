@@ -18,6 +18,7 @@ import structlog
 from tutor.errors import EvaluationError, ValidationFailed
 from tutor.learner.grading import GradeOutcome
 from tutor.learner.repository import LessonRepository
+from tutor.learner.sqlite_ai_usage import SqliteAiUsageRepository
 from tutor.learner.sqlite_feedback import (
     STATUSES,
     FeedbackRow,
@@ -26,6 +27,7 @@ from tutor.learner.sqlite_feedback import (
     SqliteFeedbackRepository,
 )
 from tutor.llm.oneshot import AskJson
+from tutor.llm.usage import DIGEST, FEEDBACK
 
 log = structlog.get_logger(__name__)
 LOW_STARS = 2  # a rating this low is analysed
@@ -161,11 +163,31 @@ class FeedbackService:
         lessons: LessonRepository,
         clock: Callable[[], datetime],
         analyst: AskJson | None,
+        usage: SqliteAiUsageRepository | None = None,
     ) -> None:
         self._repo = repo
         self._lessons = lessons
         self._clock = clock
         self.analyst = analyst
+        self._usage = usage
+
+    async def _ask(
+        self,
+        system: str,
+        prompt: str,
+        schema: dict[str, Any],
+        purpose: str,
+        rating: RatingRow | None = None,
+    ) -> dict[str, Any]:
+        """Ask the analyst, and count what it used (for a learner's low rating: on them)."""
+        assert self.analyst is not None
+        reply = await self.analyst.ask(system, prompt, schema)
+        if self._usage is not None:
+            profile = rating.profile_id if rating is not None else None
+            lesson = rating.lesson_id if rating is not None else None
+            at = self._clock().isoformat()
+            await self._usage.record(purpose, reply.usage, at, profile, lesson)
+        return reply.data
 
     def _since(self, days: int) -> str:
         return (self._clock() - timedelta(days=days)).isoformat()
@@ -200,7 +222,8 @@ class FeedbackService:
         if rating is None or rating.stars > LOW_STARS or self.analyst is None:
             return
         try:
-            answer = await self.analyst.ask(WHY_SYSTEM, await self._why_prompt(rating), WHY_SCHEMA)
+            prompt = await self._why_prompt(rating)
+            answer = await self._ask(WHY_SYSTEM, prompt, WHY_SCHEMA, FEEDBACK, rating)
         except EvaluationError as exc:
             log.warning("feedback.why_failed", lesson=lesson_id, detail=str(exc)[:120])
             return
@@ -255,7 +278,7 @@ class FeedbackService:
             f"Notes:\n{notes}\n</notes>"
         )
         try:
-            body = await self.analyst.ask(DIGEST_SYSTEM, prompt, DIGEST_SCHEMA)
+            body = await self._ask(DIGEST_SYSTEM, prompt, DIGEST_SCHEMA, DIGEST)
         except EvaluationError as exc:
             raise ValidationFailed("Claude could not summarise now") from exc
         at = self._clock().isoformat()

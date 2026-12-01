@@ -153,7 +153,19 @@ const home: Home = {
   recentLessons: [],
   totalLessons: 5,
   suggestions: [],
-  game: { level: 2, xp: 70, xpNeeded: 140, streak: 3, bestStreak: 3, totalXp: 220 },
+  game: {
+    level: 2,
+    xp: 70,
+    xpNeeded: 140,
+    realm: "A2",
+    floors: 10,
+    bar: 700,
+    barNeeded: 6600,
+    full: false,
+    streak: 3,
+    bestStreak: 3,
+    totalXp: 220,
+  },
   triangle: { speaking: 41, listening: 68, vocabulary: 33, lessons: 3 },
   competency: null,
   quest: null,
@@ -184,7 +196,7 @@ describe("home dashboard", () => {
   it("sums up the day in four tiles and shows the current station", () => {
     const vm = homeView(home, NOW, null);
     expect(vm.stats.map((s) => [s.key, s.value, s.percent])).toEqual([
-      ["level", "Cấp 2", 50],
+      ["level", "A2 · 2/10", 11],
       ["streak", "3", null],
       ["today", "16/20", 80],
       ["week", "+44", null],
@@ -273,8 +285,9 @@ describe("app frame", () => {
   it("shows streak and level chips, and the big Học button stays off during a lesson", () => {
     const ui = buildShell(el("main"));
     const xp = {
-      levelText: "Cấp 3",
-      title: "Cấp 3",
+      levelText: "A2 · Tầng 3/10",
+      chipText: "A2 3/10",
+      title: "A2 · Tầng 3/10",
       xpText: "",
       percent: 0,
       streakText: "",

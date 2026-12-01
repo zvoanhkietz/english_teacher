@@ -3,6 +3,7 @@
  * that ended, each with its settlement statement.
  */
 import type { Course, Courses, Wallet } from "../api/course-schemas";
+import { coinEl } from "../ui/coin";
 import { el, replaceChildren } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
 import { loadMoreButton } from "../ui/load-more";
@@ -86,7 +87,7 @@ function pastList(vm: WalletViewModel, on: WalletHandlers): HTMLElement {
         el("span", { class: "lesson-when", text: p.title }),
         el("span", { class: "lesson-meta muted", text: p.outcome }),
       ]),
-      el("span", { class: "lesson-score", text: p.refundText }),
+      coinEl("span", { class: "lesson-score" }, p.refundText),
     ]);
     row.addEventListener("click", () => on.onOpenCourse(p.id));
     return row;
@@ -106,8 +107,8 @@ export function renderWallet(root: HTMLElement, vm: WalletViewModel, on: WalletH
     el("section", { class: "sheet wallet-balance" }, [
       el("span", { class: "topic-icon sun" }, [lineIcon("wallet", 28)]),
       el("div", {}, [
-        el("h1", { class: "page-title", "data-testid": "wallet-balance", text: vm.balanceText }),
-        el("span", { class: "muted", text: `${vm.vndText} · 1 credit = 1 000 đ` }),
+        coinEl("h1", { class: "page-title", "data-testid": "wallet-balance" }, vm.balanceText),
+        coinEl("span", { class: "muted" }, `${vm.vndText} · 1 credit = 1 000 đ`),
       ]),
     ]),
   ];

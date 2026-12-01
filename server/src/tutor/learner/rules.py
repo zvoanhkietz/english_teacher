@@ -13,6 +13,7 @@ from tutor.learner import challenges as ch
 from tutor.learner import effort as ef
 from tutor.learner import tuition as tu
 from tutor.learner.checkpoint import (
+    BREAKTHROUGH,
     CHECKPOINT,
     FINAL,
     PLACEMENT,
@@ -142,12 +143,29 @@ def final_how(band: int) -> tuple[str, ...]:
     )
 
 
+def breakthrough_how(band: int) -> tuple[str, ...]:
+    level = CEFR_ORDER[max(0, min(len(CEFR_ORDER) - 1, band))]
+    return (
+        f"Bài vượt ải lên {level}, khoảng 12 phút: hỏi đáp, đọc theo, nghe một câu chuyện, "
+        "nói về một chủ đề, và một tình huống đóng vai.",
+        f"Mỗi kỹ năng được chấm theo bậc {level}; điểm bài thi là trung bình sáu kỹ năng.",
+        EXAM_RULES[0],
+        EXAM_RULES[1],
+        f"Để đạt: từ {tu.EXAM_PASS} điểm. Đạt thì cả sáu kỹ năng được mở bậc {level} và bạn "
+        f"bắt đầu thanh XP {level} với {ef.BREAKTHROUGH_XP} XP.",
+        f"Không đạt: mất {round(ef.BREAKTHROUGH_FAIL_SHARE * 100)}% thanh XP, thi lại sau "
+        f"{RETRY_DAYS} ngày khi thanh đầy lại.",
+    )
+
+
 def exam_how_to(kind: str, mission_type: str, band: int) -> tuple[str, ...]:
     """What an exam asks: the skill's own drill at the band it opens, under exam conditions."""
     if kind == PLACEMENT:
         return PLACEMENT_HOW
     if kind == FINAL:
         return final_how(band)
+    if kind == BREAKTHROUGH:
+        return breakthrough_how(band)
     known = mission_type if mission_type in PLAY else "free_talk"
     asked = exam_criteria(known, band)
     passing = describe_for_learner(known, band, asked)
@@ -155,6 +173,13 @@ def exam_how_to(kind: str, mission_type: str, band: int) -> tuple[str, ...]:
 
 
 def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
+    if kind == BREAKTHROUGH:
+        return (
+            XpRule("Đạt: mở bậc mới cho cả sáu kỹ năng", f"+{ef.BREAKTHROUGH_XP}"),
+            XpRule("Không đạt", f"−{round(ef.BREAKTHROUGH_FAIL_SHARE * 100)}% thanh"),
+            XpRule("Bỏ dở giữa chừng", "0"),
+            XpRule("Sau khi trượt, thi lại sau", f"{RETRY_DAYS} ngày"),
+        )
     if kind == FINAL:
         return (
             XpRule("Đạt bài thi cuối khoá", f"+{ef.KIND_XP[FINAL]}"),
@@ -175,6 +200,8 @@ def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
 
 
 NOTE = (
-    "XP là điểm nỗ lực: chỉ có khi đạt nhiệm vụ, và mất thật khi trượt hoặc bỏ dở "
-    "(có thể tụt cấp, nhưng không dưới mốc 5, 10, 15…). Năng lực được tính riêng, không theo XP."
+    "XP là điểm nỗ lực: chỉ có khi đạt nhiệm vụ, và mất thật khi trượt hoặc bỏ dở (có thể tụt "
+    "tầng, nhưng không bao giờ tụt bậc). Mỗi ngày XP tính đủ tới "
+    f"{ef.DAILY_FULL_XP}, một nửa tới {ef.DAILY_HALF_XP}, sau đó học tiếp chỉ tính năng lực. "
+    "Thanh XP đầy và sáu kỹ năng đủ mạnh thì mở bài vượt ải lên bậc kế tiếp."
 )

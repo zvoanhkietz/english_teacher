@@ -21,6 +21,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage,
 
 from tutor.errors import LlmAuthError, LlmError, TutorError
 from tutor.llm.base import LlmDelta, LlmDone, LlmEvent, UserTurn
+from tutor.llm.usage import usage_from
 
 log = structlog.get_logger(__name__)
 AUTH_MARKERS = (
@@ -188,6 +189,7 @@ class ClaudeLlmSession:
         ttft: int | None = None
         interrupted = False
         cost = 0.0
+        raw_usage: dict[str, Any] | None = None
 
         async def one() -> AsyncIterator[dict[str, Any]]:
             yield to_sdk_message(job.turn)
@@ -208,6 +210,8 @@ class ClaudeLlmSession:
                     total = float(msg.total_cost_usd)
                     cost = max(0.0, total - self._spent)
                     self._spent = max(self._spent, total)
+                if isinstance(msg, ResultMessage):
+                    raw_usage = msg.usage  # the tokens of this turn alone
                 if isinstance(msg, ResultMessage) and msg.is_error and not interrupted:
                     job.out.put_nowait(classify_failure(str(msg.result or msg.subtype)))
                     return
@@ -216,4 +220,7 @@ class ClaudeLlmSession:
             job.out.put_nowait(classify_failure(str(exc)))
             return
         log.info("llm.turn_done", ttft_ms=ttft, interrupted=interrupted, cost_usd=round(cost, 5))
-        job.out.put_nowait(LlmDone(interrupted=interrupted, ttft_ms=ttft, cost_usd=cost))
+        usage = usage_from(raw_usage, cost)
+        job.out.put_nowait(
+            LlmDone(interrupted=interrupted, ttft_ms=ttft, cost_usd=cost, usage=usage)
+        )

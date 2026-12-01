@@ -79,18 +79,21 @@ describe("listening and motion", () => {
 });
 
 describe("hands", () => {
-  it("lifts a hand on stressed words, drops it in pauses and switches hands per phrase", () => {
+  it("lifts her free hand on stressed words, drops it in pauses, turns per phrase", () => {
     let s = BEAT_START;
     for (let i = 0; i < 30; i++) s = beatStep(s, 0.12, 1 / 60); // half a second of speech
     expect(s.lift).toBeGreaterThan(0.3);
-    expect(beatParams(s).ParamArmLA01).toBeGreaterThan(4);
+    expect(beatParams(s).ParamArmLA02).toBeGreaterThan(2.5); // the forearm leads the beat
+    expect(beatParams(s).ParamArmLA02).toBeGreaterThan(beatParams(s).ParamArmLA01 ?? 0);
     expect(s.since).toBeCloseTo(0.5, 1);
     for (let i = 0; i < 60; i++) s = beatStep(s, 0, 1 / 60); // a pause
     expect(s.lift).toBeLessThan(0.15);
     s = beatStep(s, 0.12, 1 / 60); // next phrase: the other hand
     expect(s.side).toBe(1);
     expect(s.since).toBe(0);
-    expect(beatParams(s).ParamArmRA01).toBeDefined();
+    // the wand hand never beats: bending that elbow swings the wand out sideways
+    expect(beatParams(s).ParamArmRA01).toBeUndefined();
+    expect(beatParams(s).ParamArmRA02).toBeUndefined();
   });
 
   it("she is still talking through a short pause, not through a long one", () => {

@@ -132,7 +132,7 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await expect(today.locator(".today-xp").first()).toHaveText(/^\+\d+ XP$/);
   await expect(page.getByTestId("daily-bonus")).toContainText("Đủ cả ba: +30 XP");
   // effort (XP, the week's quest) and competency are two separate cards
-  await expect(page.getByTestId("effort")).toContainText("Cấp 1");
+  await expect(page.getByTestId("effort")).toContainText(/Tầng 1\/10/);
   await expect(page.getByTestId("quest")).toContainText("Tuần này");
   await expect(page.getByTestId("competency")).toContainText("Năng lực");
   await page.getByTestId("effort").screenshot({ path: "test-results/effort.png" });
@@ -155,7 +155,7 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await page.screenshot({ path: "test-results/roadmap.png", fullPage: true });
   await page.getByRole("link", { name: "Huy hiệu", exact: true }).click();
   await expect(page.getByTestId("badges").locator(".badge-tile").first()).toBeVisible();
-  await expect(page.getByTestId("xp-bar").first()).toContainText("Cấp 1");
+  await expect(page.getByTestId("xp-bar").first()).toContainText(/Tầng 1\/10/);
   await page.screenshot({ path: "test-results/badges.png", fullPage: true });
   await page.getByRole("link", { name: "Trang chủ" }).click();
   await page.screenshot({ path: "test-results/home.png" });
@@ -365,8 +365,14 @@ test.describe("on a phone-sized screen", () => {
     await expect(admin).toContainText("Mức hài lòng");
     await expect(admin).toContainText("Lỗi hệ thống");
     await expect(admin).toContainText("Lý do (AI suy luận)");
-    await noSideScroll(page);
+    await expect(page.getByTestId("admin-costs")).toContainText("Nguyễn Thị Lan Anh");
+    await noSideScroll(page); // the cost table scrolls inside its own box
+    const box = await page.locator("[data-testid=admin-costs] .table-scroll").boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
     await page.screenshot({ path: "test-results/small-admin.png", fullPage: true });
+    await page
+      .getByTestId("admin-costs")
+      .screenshot({ path: "test-results/small-admin-costs.png" });
   });
 });
 
@@ -442,5 +448,45 @@ const ADMIN_OVERVIEW = {
         why_vi: "Hai học viên than nhanh.",
       },
     ],
+  },
+  aiUsage: {
+    days: 30,
+    usdToCredit: 26,
+    countedSince: "2026-12-01T03:00:00Z",
+    learners: [
+      {
+        profileId: "p1",
+        name: "Nguyễn Thị Lan Anh",
+        account: "lan.anh.nguyen.family@example.com",
+        lessons: 12,
+        inputTokens: 180,
+        outputTokens: 1400,
+        cacheReadTokens: 130000,
+        cacheWriteTokens: 2000,
+        costUsd: 1.234,
+        costCredit: 32.1,
+        feeCredit: 40,
+        marginCredit: 7.9,
+      },
+    ],
+    system: {
+      inputTokens: 180,
+      outputTokens: 1400,
+      cacheReadTokens: 130000,
+      cacheWriteTokens: 2000,
+      costUsd: 0.02,
+      costCredit: 0.5,
+    },
+    total: {
+      lessons: 12,
+      inputTokens: 180,
+      outputTokens: 1400,
+      cacheReadTokens: 130000,
+      cacheWriteTokens: 2000,
+      costUsd: 1.254,
+      costCredit: 32.6,
+      feeCredit: 40,
+      marginCredit: 7.4,
+    },
   },
 };

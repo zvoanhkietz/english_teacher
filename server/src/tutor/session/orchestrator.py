@@ -678,7 +678,7 @@ class Orchestrator:
         spoken_en = set(outcome.spoken_en)
         vietnamese = "".join(s for s in outcome.spoken if s not in spoken_en).strip()
         self._next_practice(effect, english, outcome.interrupted)
-        self._recorder.ai_cost(outcome.cost_usd)
+        self._recorder.ai_usage(outcome.usage)
         if effect.event == "silence":
             self._recorder.event("silence")
         if english or vietnamese:

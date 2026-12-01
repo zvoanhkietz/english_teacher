@@ -213,7 +213,12 @@ def test_game_badges_and_checkin(client, auth):
     assert game["summary"] == {
         "level": 1,
         "xp": 0,
-        "xpNeeded": 150,
+        "xpNeeded": 440,
+        "realm": "A1",
+        "floors": 10,
+        "bar": 0,
+        "barNeeded": 4400,
+        "full": False,
         "streak": 0,
         "bestStreak": 0,
         "totalXp": 0,
@@ -227,11 +232,11 @@ def test_game_badges_and_checkin(client, auth):
         "commitDays": 5,
     }
     assert game["ledger"] == [] and all(b["earnedAt"] is None for b in game["badges"])
-    assert any(b["id"] == "level_2" for b in game["badges"])
+    assert any(b["id"] == "realm_A2" for b in game["badges"])
     done = client.post(f"/api/profiles/{pid}/checkin", headers=auth).json()["data"]
     assert done["changes"] == [] and done["game"]["level"] == 1
     home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
-    assert home["game"]["xpNeeded"] == 150 and home["quest"]["days"] == [0, 5]
+    assert home["game"]["xpNeeded"] == 440 and home["quest"]["days"] == [0, 5]
     assert home["triangle"] is None and len(home["activity"]) == 7 and home["weekXp"] == 0
     assert home["roadmap"] == {"level": "A1", "mastered": 0, "total": 8}
     assert client.get(f"/api/profiles/{pid}/game?limit=99", headers=auth).status_code == 422
@@ -276,7 +281,7 @@ def test_rules_before_a_challenge(client, auth):
     assert res["scored"] is True and res["howTo"][-1] == "Để đạt: Chơi đủ 6 vòng và đạt từ 65 điểm."
     assert {"text": "Đạt nhiệm vụ", "delta": "+40"} in res["xp"]
     assert {"text": "Bỏ dở giữa chừng", "delta": "−20"} in res["xp"]
-    assert "tụt cấp" in res["note"]
+    assert "tụt tầng" in res["note"] and "250" in res["note"]
     story = client.get(f"/api/profiles/{pid}/rules?type=listen_story", headers=auth).json()["data"]
     assert {"text": "Đạt nhưng có mở khung chat", "delta": "+35"} in story["xp"]
     free = client.get(f"/api/profiles/{pid}/rules?type=free", headers=auth).json()["data"]
@@ -290,7 +295,9 @@ def test_exams_are_listed_opened_and_explained(client, auth):
     kiet = make_profile(client, auth)
     pid = kiet["id"]
     home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
-    assert home["exams"] == {"placement": True, "gates": []}
+    way = home["exams"]["breakthrough"]
+    assert home["exams"]["placement"] is True and (way["toBand"], way["open"]) == ("A2", False)
+    assert not way["xpFull"] and not way["skillsReady"] and len(way["skills"]) == 6
     assert client.get(f"/api/profiles/{pid}/exams", headers=auth).json()["data"] == home["exams"]
     made = client.post(f"/api/profiles/{pid}/exams", json={}, headers=auth)
     assert made.status_code == 201
@@ -300,10 +307,10 @@ def test_exams_are_listed_opened_and_explained(client, auth):
     assert rules["data"]["exam"] is True and rules["data"]["scored"] is False
     assert [r["delta"] for r in rules["data"]["xp"]] == ["+100", "−50"]
     assert "khung chat đóng" in " ".join(rules["data"]["howTo"])
-    # no skill is at the top of its band yet, and a made-up skill is refused
-    early = client.post(f"/api/profiles/{pid}/exams", json={"skill": "listening"}, headers=auth)
+    # the bar is not full yet, and a made-up kind is refused
+    early = client.post(f"/api/profiles/{pid}/exams", json={"kind": "breakthrough"}, headers=auth)
     assert early.status_code == 422
-    bogus = client.post(f"/api/profiles/{pid}/exams", json={"skill": "luck"}, headers=auth)
+    bogus = client.post(f"/api/profiles/{pid}/exams", json={"kind": "luck"}, headers=auth)
     assert bogus.status_code == 422
     other = make_profile(client, auth, name="Lan")
     theirs = client.get(f"/api/profiles/{other['id']}/rules?mission={exam['id']}", headers=auth)

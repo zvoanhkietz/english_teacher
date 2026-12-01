@@ -53,6 +53,7 @@ def _state(row: sqlite3.Row | None) -> GameState:
     return GameState(
         level=row["level"],
         xp=row["xp"],
+        realm=row["realm"],
         streak=row["streak"],
         best_streak=row["best_streak"],
         last_active=date.fromisoformat(last) if last else None,
@@ -60,6 +61,12 @@ def _state(row: sqlite3.Row | None) -> GameState:
         week_awarded=_day(row["week_awarded"]),
         week_settled=_day(row["week_settled"]),
     )
+
+
+def band_of(cefr: str | None) -> int:
+    """The band a profile's level names (0 = A1; C2 shares C1's bar)."""
+    order = ("A1", "A2", "B1", "B2", "C1", "C2")
+    return min(4, order.index(cefr)) if cefr in order else 0
 
 
 def _day(iso: str | None) -> date | None:
@@ -81,6 +88,7 @@ PASSED_REASONS = (
     "checkpoint_passed",
     "placement_done",
     "final_passed",
+    "breakthrough_passed",
 )
 # a lesson with any XP line except these was a day of practice (a mission tried and failed is
 # one; so is a lesson rewarded under the old rules)
@@ -112,9 +120,11 @@ class SqliteGameRepository:
         def run(c: sqlite3.Connection) -> None:
             c.execute(
                 "INSERT INTO game_state (profile_id, level, xp, streak, best_streak, last_active,"
-                " total_xp, week_awarded, week_settled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " total_xp, week_awarded, week_settled, realm)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (profile_id) DO UPDATE"
                 " SET level = excluded.level, xp = excluded.xp, streak = excluded.streak,"
+                " realm = excluded.realm,"
                 " best_streak = excluded.best_streak, last_active = excluded.last_active,"
                 " total_xp = excluded.total_xp, week_awarded = excluded.week_awarded,"
                 " week_settled = excluded.week_settled",
@@ -128,6 +138,7 @@ class SqliteGameRepository:
                     state.total_xp,
                     _iso(state.week_awarded),
                     _iso(state.week_settled),
+                    state.realm,
                 ),
             )
             c.executemany(
@@ -293,20 +304,24 @@ class SqliteGameRepository:
         )
 
     async def migrate_curve(self, at: str) -> int:
-        """XP earned under the old level curve keeps its worth: the lifetime total is worked out
-        once and placed on the new curve. Returns how many profiles were moved."""
+        """XP earned before the band bars keeps its worth: it is placed on the bar of the
+        learner's band (from the profile's level), once. Returns how many profiles moved."""
 
         def run(c: sqlite3.Connection) -> int:
             rows = c.execute(
-                "SELECT profile_id, level, xp FROM game_state WHERE total_xp = 0"
-                " AND (level > 1 OR xp > 0)"
+                "SELECT g.profile_id, g.level, g.xp, g.total_xp, p.cefr FROM game_state g"
+                " JOIN profiles p ON p.id = g.profile_id WHERE g.realm IS NULL"
             ).fetchall()
             for row in rows:
-                total = sum(_old_needed(n) for n in range(1, row["level"])) + row["xp"]
-                level, xp = migrate_level(total)
+                total = row["total_xp"] or (
+                    sum(_old_needed(n) for n in range(1, row["level"])) + row["xp"]
+                )
+                realm = band_of(row["cefr"])
+                level, xp = migrate_level(total, realm)
                 c.execute(
-                    "UPDATE game_state SET level = ?, xp = ?, total_xp = ? WHERE profile_id = ?",
-                    (level, xp, total, row["profile_id"]),
+                    "UPDATE game_state SET level = ?, xp = ?, total_xp = ?, realm = ?"
+                    " WHERE profile_id = ?",
+                    (level, xp, total, realm, row["profile_id"]),
                 )
                 c.execute(
                     "INSERT INTO xp_events (profile_id, lesson_id, reason, detail, delta_requested,"

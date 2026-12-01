@@ -193,7 +193,8 @@ def settle(course: Course, ai_fees: int, missions_passed: int, passed: bool) -> 
         left = _deduct(lines, left, f"Không hoàn thành nhiệm vụ ({done})", round(left * (1 - rate)))
         factor = exam_factor(score)
         left = _deduct(lines, left, f"Kết quả thi {score} điểm", round(left * (1 - factor)))
-        return Statement(PASSED, tuple(lines), left, f"Đạt bài thi cuối khoá, {score} điểm")
+        reason = f"Đạt mục tiêu {course.goal_cefr}, bài thi {score} điểm"
+        return Statement(PASSED, tuple(lines), left, reason)
     if course.attempts >= MAX_ATTEMPTS and score is not None and score > CONSOLATION_MIN_SCORE:
         keep = min(left, round(course.tuition * CONSOLATION))
         left = _deduct(

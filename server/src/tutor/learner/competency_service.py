@@ -12,7 +12,7 @@ from datetime import date, datetime
 import structlog
 
 from tutor.learner import competency as cp
-from tutor.learner.checkpoint import CHECKPOINT, PLACEMENT
+from tutor.learner.checkpoint import BREAKTHROUGH, CHECKPOINT, FINAL, PLACEMENT
 from tutor.learner.competency import Evidence, SkillState
 from tutor.learner.evidence import (
     MISSION_SKILL,
@@ -141,16 +141,27 @@ class CompetencyService:
             await self._placed(outcome, {r.evidence.skill for r in rows})
 
     async def _open_band(self, outcome: GradeOutcome) -> None:
-        """A passed exam opens its band for its skill (once, however often it is counted)."""
+        """A passed exam opens its band: a breakthrough (or the course's final exam) for all six
+        skills, an older single-skill exam for its skill. Once, however often it is counted."""
         mission = outcome.mission
-        if mission is None or mission.kind != CHECKPOINT or not mission.result.passed:
+        if mission is None or not mission.result.passed:
+            return
+        if mission.kind in (BREAKTHROUGH, FINAL):
+            names: tuple[str, ...] = cp.SKILLS
+        elif mission.kind == CHECKPOINT:
+            names = (mission.target_skill,)
+        else:
             return
         profile_id = outcome.lesson.profile_id
-        state = (await self._repo.find_states(profile_id)).get(mission.target_skill)
-        opened = cp.open_band(state, mission.band) if state is not None else None
-        if opened is not None and opened != state:
-            await self.save_states(profile_id, {mission.target_skill: opened})
-            log.info("competency.band_opened", profile=profile_id, skill=mission.target_skill)
+        states = await self._repo.find_states(profile_id)
+        opened = {
+            s: cp.open_band(states.get(s, SkillState()), mission.band)
+            for s in names
+            if cp.open_band(states.get(s, SkillState()), mission.band) != states.get(s)
+        }
+        if opened:
+            await self.save_states(profile_id, opened)
+            log.info("competency.band_opened", profile=profile_id, skills=len(opened))
 
     async def _placed(self, outcome: GradeOutcome, measured: set[str]) -> None:
         """A finished placement test fixes the starting band of every skill it measured."""
@@ -223,7 +234,7 @@ class CompetencyService:
         attempts = await self._lessons.find_pron_attempts(outcome.lesson.id)
         mission = outcome.mission
         pitched = mission_band(outcome.mission_type, states, outcome.profile.cefr)
-        if mission is not None and mission.kind == CHECKPOINT:
+        if mission is not None and mission.kind in (CHECKPOINT, BREAKTHROUGH, FINAL):
             pitched = mission.band  # an exam is played at the band it opens
         return EvidenceInput(
             metrics=outcome.metrics,

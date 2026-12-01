@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ARM_COOLDOWN_S,
+  armDrawings,
   FALL_S,
   GESTURES,
   gestureAllowed,
@@ -11,6 +12,7 @@ import {
   HEAD_COOLDOWN_S,
   holdFor,
   RISE_S,
+  raisedShare,
   varyGesture,
 } from "../../src/avatar/live2d-gestures";
 
@@ -73,16 +75,44 @@ describe("a gesture in time", () => {
 });
 
 describe("gestures use the whole upper body", () => {
-  it("pointing lifts one arm, leans in and raises the brows", () => {
+  it("a raised finger lifts the hand to her shoulder, leans in and raises the brows", () => {
     const pose = at("index", RISE_S + 0.9, 1.5);
-    expect(pose.ParamArmRA01).toBeGreaterThan(10);
+    expect(pose.ParamArmLB01).toBeGreaterThan(8);
+    expect(pose.ParamHandLB).toBe(10); // an open hand
     expect(pose.ParamBodyAngleY).toBeGreaterThan(0);
     expect(pose.ParamBrowLY).toBeGreaterThan(0);
-    expect(pose.ParamArmLA01).toBeUndefined();
+    expect(pose.ParamArmLA01).toBeUndefined(); // the hanging arm is not shown meanwhile
   });
 
-  it("a wave swings the forearm back and forth with a tilted head", () => {
-    const forearm = trace("wave", "ParamArmLA02");
+  it("a wave, a cheer and a raised finger use the bent arm; the others keep the arms down", () => {
+    for (const name of ["wave", "handup", "thumbup", "index"])
+      expect(spec(name).raisedArm).toBe(true);
+    for (const name of ["open", "ok", "shrug", "nod", "think"])
+      expect(spec(name).raisedArm).toBeFalsy();
+    expect(at("thumbup", RISE_S + 0.5).ParamHandLB).toBe(-10); // a fist
+  });
+
+  it("never moves the hand that holds the wand", () => {
+    for (const [name, g] of Object.entries(GESTURES)) {
+      const touched = [...Object.keys(g.pose), ...g.swings.map((w) => w.param)];
+      expect(
+        touched.filter((id) => id.startsWith("ParamArmR")),
+        name,
+      ).toEqual([]);
+    }
+  });
+
+  it("switches the two drawings of the arm over quickly, early in the rise", () => {
+    expect([raisedShare(0), raisedShare(0.3), raisedShare(0.5), raisedShare(1)]).toEqual([
+      0, 0, 1, 1,
+    ]);
+    expect(raisedShare(0.4)).toBeGreaterThan(0.2);
+    expect(raisedShare(0.4)).toBeLessThan(0.8);
+    expect(armDrawings(0.25)).toEqual({ PartArmLA: 0.75, PartArmLB: 0.25 });
+  });
+
+  it("a wave turns the wrist back and forth with a tilted head", () => {
+    const forearm = trace("wave", "ParamArmLB03");
     const turns = forearm.slice(2).filter((v, i) => {
       const a = forearm[i] ?? 0;
       const b = forearm[i + 1] ?? 0;
@@ -128,6 +158,10 @@ describe("gestures use the whole upper body", () => {
       ParamArmLA02: [-20, 10],
       ParamArmRA02: [-20, 10],
       ParamArmLA03: [-30, 30],
+      ParamArmLB01: [-30, 30],
+      ParamArmLB02: [-30, 30],
+      ParamArmLB03: [-30, 10],
+      ParamHandLB: [-10, 10],
       ParamAngleX: [-15, 15],
       ParamAngleY: [-15, 15],
       ParamAngleZ: [-15, 15],

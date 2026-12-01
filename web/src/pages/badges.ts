@@ -10,7 +10,7 @@ import { errorBox } from "./profiles";
 
 export const LEDGER_NOTE =
   "XP là điểm nỗ lực: có khi đạt nhiệm vụ, mất khi trượt, bỏ dở hoặc học thiếu ngày đã cam kết. " +
-  "Mất XP có thể tụt cấp, nhưng không xuống dưới mốc 5, 10, 15…";
+  "Mất XP có thể tụt tầng, nhưng không bao giờ tụt bậc. Mỗi ngày XP tính đủ tới 250, một nửa tới 400.";
 
 export interface BadgeTile {
   readonly id: string;
@@ -39,7 +39,10 @@ export function howToEarn(
     lines.push(`Chuỗi hiện tại: ${summary.streak}/${streak} ngày liên tiếp có buổi học được tính.`);
   }
   const level = /^level_(\d+)$/.exec(id);
-  if (level?.[1]) lines.push(`Bạn đang ở cấp ${summary.level}/${level[1]}.`);
+  if (level?.[1]) lines.push(`Huy hiệu của thang cấp cũ (cấp ${level[1]}).`);
+  if (id.startsWith("realm_")) {
+    lines.push(`Bạn đang ở thanh XP ${summary.realm}, tầng ${summary.level}/${summary.floors}.`);
+  }
   if (id.startsWith("roadmap_")) lines.push("Xem tiến độ từng trạm ở trang Lộ trình.");
   return lines;
 }

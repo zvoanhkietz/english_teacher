@@ -60,9 +60,11 @@ describe("one skill", () => {
   });
 
   it("says when only the exam can take it further", () => {
-    expect(skillRow(skill("interaction", 199, { atGate: true })).note).toBe("sẵn sàng thi lên B1");
+    expect(skillRow(skill("interaction", 199, { atGate: true })).note).toBe(
+      "đỉnh bậc A2: chờ vượt ải lên B1",
+    );
     expect(skillRow(skill("grammar", 599, { atGate: true, band: "C2" })).note).toBe(
-      "sẵn sàng thi lên C2",
+      "đỉnh bậc C2: chờ vượt ải lên C2",
     );
   });
 });

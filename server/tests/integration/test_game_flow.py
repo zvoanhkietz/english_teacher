@@ -87,7 +87,7 @@ async def test_talking_without_a_mission_earns_little_and_stops_at_the_daily_cap
     assert await ledger(service, kiet.id) == [("free_practice", 6, 6), ("free_practice", 24, 24)]
     view = await service.game.view(kiet.id)
     assert (view.state.level, view.state.xp, view.state.total_xp) == (1, 30, 30)
-    assert view.state.streak == 1 and view.xp_needed == 150
+    assert view.state.streak == 1 and view.xp_needed == 440  # a floor of the A1 bar
     detail = await service.lesson_detail(first)
     assert [r.reason for r in detail.xp] == ["free_practice"]
     assert "first_lesson" in {b.badge_id for b in detail.badges}
@@ -135,8 +135,7 @@ async def test_the_third_mission_of_one_type_in_a_day_pays_half(env):
     await talk(service, clock, kiet.id, (await station(service, kiet)).id)
     assert (await ledger(service, kiet.id))[-1] == ("mission_done", 70, 70)  # a new day
     state = (await service.game.view(kiet.id)).state
-    assert (state.level, state.xp) == (2, 95)  # 245 XP: the first bar is 150
-    assert "level_2" in {b.badge_id for b in (await service.game.view(kiet.id)).badges}
+    assert (state.level, state.xp) == (1, 245)  # a floor of the A1 bar is 440
 
 
 async def test_all_three_missions_of_the_day_bring_a_bonus_once(env):
@@ -241,7 +240,8 @@ async def test_xp_from_the_old_level_curve_is_moved_to_the_new_one_once(env):
     await service.game._repo.commit(kiet.id, old, (), (), None, clock[0].isoformat())
     await service.game.startup()
     state = (await service.game.view(kiet.id)).state
-    assert state.total_xp == 290 and (state.level, state.xp) == migrate_level(290) == (2, 140)
+    assert state.total_xp == 290 and state.realm == 0
+    assert (state.level, state.xp) == migrate_level(290, 0) == (1, 290)
     assert await ledger(service, kiet.id) == [("migrated", 0, 0)]
     await service.game.startup()
     assert len(await ledger(service, kiet.id)) == 1

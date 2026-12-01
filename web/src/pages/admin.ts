@@ -8,6 +8,7 @@ import { ApiError } from "../api/client";
 import { el } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
 import { loadMoreButton } from "../ui/load-more";
+import { costSection, costView } from "./admin-costs";
 import {
   type AdminFilters,
   type AdminView,
@@ -267,6 +268,7 @@ export function renderAdmin(
   on: AdminHandlers,
   now: Date,
 ): void {
+  const costs = costView(vm.aiUsage);
   if (vm.state === "forbidden") {
     root.replaceChildren(
       el("h1", { class: "page-title", text: "Quản trị" }),
@@ -294,6 +296,7 @@ export function renderAdmin(
         groupsSection(vm, on),
         itemsSection(vm, on),
         learnersSection(vm),
+        ...(costs ? [costSection(costs)] : []),
       ]),
     );
   }

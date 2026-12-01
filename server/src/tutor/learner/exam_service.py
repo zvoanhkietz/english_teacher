@@ -1,4 +1,4 @@
-"""Exams for one learner: which can be taken today, and opening one as a mission.
+"""Exams for one learner: the placement test, and the breakthrough into the next band.
 
 The rules are in learner/checkpoint.py; an exam is played, judged and paid like any mission
 (roadmap_service, grading, game_service), under exam conditions.
@@ -7,22 +7,20 @@ The rules are in learner/checkpoint.py; an exam is played, judged and paid like 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
 import structlog
 
 from tutor.errors import ValidationFailed
-from tutor.learner import competency as cp
 from tutor.learner.checkpoint import (
-    CHECKPOINT,
+    BREAKTHROUGH,
     PLACEMENT,
     PLACEMENT_TASK,
-    SKILL_VI,
-    ExamGate,
-    exam_task,
-    gate,
+    Breakthrough,
+    breakthrough,
+    breakthrough_task,
 )
 from tutor.learner.competency_service import CompetencyService, local_day
 from tutor.learner.missions import Mission
@@ -31,12 +29,19 @@ from tutor.learner.report import CEFR_ORDER
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 
 log = structlog.get_logger(__name__)
+# (the band whose XP bar the learner fills, whether that bar is full)
+BarOf = Callable[[Profile], Awaitable[tuple[int, bool]]]
+
+
+async def _no_bar(profile: Profile) -> tuple[int, bool]:
+    order = ("A1", "A2", "B1", "B2", "C1")
+    return (order.index(profile.cefr) if profile.cefr in order else 0), False
 
 
 @dataclass(frozen=True, slots=True)
 class ExamsView:
     placement_open: bool  # a new learner can take the placement test
-    gates: tuple[ExamGate, ...]  # skills at the top of their band
+    breakthrough: Breakthrough | None  # the way into the next band (None at the top)
 
 
 class ExamService:
@@ -46,52 +51,42 @@ class ExamService:
         competency: CompetencyService,
         clock: Callable[[], datetime],
         make_id: Callable[[], str],
+        bar_of: BarOf = _no_bar,
     ) -> None:
         self._repo = repo
         self._competency = competency
         self._clock = clock
         self._make_id = make_id
+        self.bar_of = bar_of
         self._lock = asyncio.Lock()  # two requests at once never open two exams
 
-    async def may_take(self, profile: Profile, mission: Mission) -> bool:
-        """An exam opened earlier may still be taken: its skill is at the top of the band the
-        exam opens, and no failed try is being waited out."""
-        gates = (await self.view(profile.id)).gates
-        return any(
-            g.skill == mission.target_skill and g.open and g.target_band == mission.band
-            for g in gates
-        )
-
-    async def view(self, profile_id: str) -> ExamsView:
+    async def view(self, profile: Profile) -> ExamsView:
         today = self._clock().astimezone().date()
-        states = await self._competency.states(profile_id)
-        failed = await self._repo.last_failed_exams(profile_id)
-        found = (
-            gate(s, states[s], today, local_day(failed[s]) if s in failed else None)
-            for s in cp.SKILLS
-            if s in states
-        )
+        states = await self._competency.states(profile.id)
+        realm, full = await self.bar_of(profile)
+        failed = (await self._repo.last_failed_exams(profile.id, BREAKTHROUGH)).get("")
+        way = breakthrough(states, realm, full, today, local_day(failed) if failed else None)
         placed = any(st.secured_band is not None for st in states.values())
-        taken = await self._repo.count_exams(profile_id, PLACEMENT, "done")
-        return ExamsView(not placed and taken == 0, tuple(g for g in found if g is not None))
+        taken = await self._repo.count_exams(profile.id, PLACEMENT, "done")
+        return ExamsView(not placed and taken == 0, way)
 
-    async def open(self, profile: Profile, skill: str | None) -> Mission:
-        """The exam as a mission to start a lesson with. `skill` None: the placement test."""
+    async def may_take(self, profile: Profile, mission: Mission) -> bool:
+        """A breakthrough opened earlier may still be taken: still open, for the same band."""
+        way = (await self.view(profile)).breakthrough
+        return way is not None and way.open and way.to_band == mission.band
+
+    async def open(self, profile: Profile, kind: str) -> Mission:
+        """The exam as a mission to start a lesson with: "placement" or "breakthrough"."""
         async with self._lock:
-            return await self._open(profile, skill)
-
-    async def _open(self, profile: Profile, skill: str | None) -> Mission:
-        view = await self.view(profile.id)
-        if skill is None:
-            if not view.placement_open:
-                raise ValidationFailed("the placement test is for learners not placed yet")
-            return await self._placement(profile)
-        found = next((g for g in view.gates if g.skill == skill), None)
-        if found is None:
-            raise ValidationFailed(f"{skill[:20]} is not at the top of its band")
-        if not found.open:
-            raise ValidationFailed(f"the {skill[:20]} exam opens again on {found.retry_on}")
-        return await self._checkpoint(profile, found)
+            view = await self.view(profile)
+            if kind == PLACEMENT:
+                if not view.placement_open:
+                    raise ValidationFailed("the placement test is for learners not placed yet")
+                return await self._placement(profile)
+            way = view.breakthrough
+            if way is None or not way.open:
+                raise ValidationFailed("the breakthrough is not open")
+            return await self._breakthrough(profile, way)
 
     async def _placement(self, profile: Profile) -> Mission:
         waiting = await self._repo.find_open_exam(profile.id, PLACEMENT, "")
@@ -113,12 +108,12 @@ class ExamService:
         log.info("exam.opened", profile=profile.id, kind=PLACEMENT)
         return await self._repo.add_mission(mission)
 
-    async def _checkpoint(self, profile: Profile, found: ExamGate) -> Mission:
-        waiting = await self._repo.find_open_exam(profile.id, CHECKPOINT, found.skill)
-        if waiting is not None:
+    async def _breakthrough(self, profile: Profile, way: Breakthrough) -> Mission:
+        waiting = await self._repo.find_open_exam(profile.id, BREAKTHROUGH, "")
+        if waiting is not None and waiting.band == way.to_band:
             return waiting
-        task = exam_task(found.skill, found.target_band)
-        level = CEFR_ORDER[found.target_band]
+        task = breakthrough_task(way.to_band)
+        level = CEFR_ORDER[way.to_band]
         mission = Mission(
             id=self._make_id(),
             profile_id=profile.id,
@@ -127,11 +122,10 @@ class ExamService:
             title_vi=task.title_vi,
             created_at=self._clock().isoformat(),
             brief_en=task.brief_en,
-            why_vi=f"Đạt thì kỹ năng {SKILL_VI[found.skill]} được mở bậc {level}",
+            why_vi=f"Đạt thì cả sáu kỹ năng được mở bậc {level}",
             source="exam",
-            kind=CHECKPOINT,
-            band=found.target_band,
-            target_skill=found.skill,
+            kind=BREAKTHROUGH,
+            band=way.to_band,
         )
-        log.info("exam.opened", profile=profile.id, kind=CHECKPOINT, skill=found.skill)
+        log.info("exam.opened", profile=profile.id, kind=BREAKTHROUGH, band=level)
         return await self._repo.add_mission(mission)

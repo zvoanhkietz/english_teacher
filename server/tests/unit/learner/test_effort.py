@@ -1,4 +1,4 @@
-"""Effort: XP from missions, losses, the level curve, the weekly quest (pure)."""
+"""Effort: XP from missions, losses, the band bars, the daily cap, the weekly quest (pure)."""
 
 from dataclasses import replace
 from datetime import date
@@ -14,35 +14,31 @@ def passed(score=70, threshold=65, **more) -> MissionResult:
     return MissionResult(True, score, threshold, **more)
 
 
-def test_each_level_needs_more_xp_than_the_last_without_a_ceiling():
-    assert [ef.xp_needed(n) for n in (1, 5, 10, 20, 30)] == [150, 240, 420, 1290, 4010]
-    needs = [ef.xp_needed(n) for n in range(1, 60)]
-    assert needs == sorted(needs) and len(set(needs)) > 50
-    assert ef.xp_needed(0) == 150 and ef.xp_needed(-3) == 150
+def test_each_band_has_its_own_bar_of_ten_floors():
+    assert [ef.realm_xp(r) for r in range(5)] == [4_400, 6_600, 8_800, 11_000, 13_200]
+    assert ef.realm_xp(None) == 4_400 and ef.realm_xp(9) == 13_200  # C2 keeps C1's bar
+    assert [ef.xp_needed(r) for r in (0, 2, 4)] == [440, 880, 1_320]
+    assert ef.bar(3, 20, 0) == 900 and ef.floor_of(900, 0) == (3, 20)
+    assert ef.floor_of(4_400, 0) == (10, 440)  # a full bar is the top floor, full
 
 
-def test_gains_carry_into_the_next_levels():
-    assert ef.apply_xp(1, 100, 30) == (1, 130, 30)
-    assert ef.apply_xp(1, 100, 60) == (2, 10, 60)
-    assert ef.apply_xp(1, 0, 150 + 170 + 5) == (3, 5, 325)
+def test_gains_climb_the_floors_and_stop_at_a_full_bar():
+    assert ef.apply_xp(1, 100, 30, 0) == (1, 130, 30)
+    assert ef.apply_xp(1, 400, 60, 0) == (2, 20, 60)
+    assert ef.apply_xp(10, 400, 100, 0) == (10, 440, 40)  # only what fits is applied
+    assert ef.is_full(GameState(level=10, xp=440, realm=0))
+    assert not ef.is_full(GameState(level=10, xp=439, realm=0))
 
 
-def test_losses_are_real_and_can_cost_levels_down_to_the_last_milestone():
-    assert ef.apply_xp(7, 100, -40) == (7, 60, -40)
-    # 30 XP into level 7, losing 50: back into level 6
-    level, xp, applied = ef.apply_xp(7, 30, -50)
-    assert (level, applied) == (6, -50) and xp == ef.xp_needed(6) - 20
-    # a huge loss stops at level 5 with an empty bar, and reports what was really taken
-    level, xp, applied = ef.apply_xp(7, 30, -10_000)
-    assert (level, xp) == (5, 0) and applied == -(30 + ef.xp_needed(6) + ef.xp_needed(5))
-    assert ef.apply_xp(5, 0, -50) == (5, 0, 0)  # at the milestone with nothing: nothing to take
-    assert ef.apply_xp(3, 20, -500) == (1, 0, -(20 + 170 + 150))  # before the first milestone
-    assert [ef.milestone(n) for n in (1, 4, 5, 7, 10, 14, 15)] == [1, 1, 5, 5, 10, 10, 15]
+def test_losses_lower_the_floor_but_never_the_band():
+    assert ef.apply_xp(3, 20, -500, 0) == (1, 400, -500)
+    assert ef.apply_xp(1, 100, -500, 0) == (1, 0, -100)  # reports what was really taken
+    assert ef.apply_xp(1, 0, -50, 2) == (1, 0, 0)
 
 
 def test_what_was_taken_can_always_be_earned_back_exactly():
-    level, xp, applied = ef.apply_xp(8, 12, -400)
-    assert ef.apply_xp(level, xp, -applied)[:2] == (8, 12)
+    level, xp, applied = ef.apply_xp(8, 12, -400, 2)
+    assert ef.apply_xp(level, xp, -applied, 2)[:2] == (8, 12)
 
 
 def test_a_passed_mission_pays_its_stake_an_excellent_one_more():
@@ -92,12 +88,34 @@ def test_all_three_missions_of_the_day_pay_a_bonus_once():
 
 def test_changes_apply_in_order_and_the_lifetime_total_follows():
     state, applied, reached = ef.apply_changes(
-        GameState(level=1, xp=140, total_xp=140),
+        GameState(level=1, xp=420, realm=0, total_xp=420),
         (XpChange("mission_done", 70), XpChange("mission_failed", -21)),
     )
-    assert (state.level, state.xp, state.total_xp) == (2, 39, 189)
+    assert (state.level, state.xp, state.total_xp) == (2, 29, 469)
     assert [a.applied for a in applied] == [70, -21] and reached == (2,)
-    assert [(a.level_after, a.xp_after) for a in applied] == [(2, 60), (2, 39)]
+    assert [(a.level_after, a.xp_after) for a in applied] == [(2, 50), (2, 29)]
+
+
+def test_a_days_xp_counts_in_full_to_250_at_half_to_400_then_not_at_all():
+    done = XpChange("mission_done", 100, "80/65")
+    assert ef.daily_cap((done,), 0) == (done,)
+    assert ef.daily_cap((done,), 200) == (XpChange("mission_done", 75, "80/65 · đủ XP hôm nay"),)
+    assert ef.daily_cap((done,), 300)[0].delta == 50
+    assert ef.daily_cap((done,), 400) == ()
+    # two at once share the room; bonuses and losses are never capped
+    two = ef.daily_cap((done, done), 150)
+    assert [c.delta for c in two] == [100, 50]
+    kept = (XpChange("daily_set", 30), XpChange("mission_failed", -21))
+    assert ef.daily_cap(kept, 999) == kept
+
+
+def test_a_breakthrough_opens_a_new_bar_or_costs_30_percent_of_this_one():
+    state = ef.breakthrough_passed(GameState(level=10, xp=880, realm=2, total_xp=9_000))
+    assert (state.realm, state.level, state.xp, state.total_xp) == (3, 1, 0, 9_000)
+    assert ef.breakthrough_changes(MissionResult(True, 80, 70), 2) == ()
+    failed = ef.breakthrough_changes(MissionResult(False, 60, 70), 2)
+    assert failed == (XpChange("breakthrough_failed", -2_640, "60/70"),)
+    assert ef.breakthrough_changes(MissionResult(False, 0, 70, abandoned=True), 2) == ()
 
 
 def week(days=5, missions=10, minutes=20) -> WeekFacts:
@@ -155,9 +173,16 @@ def test_the_streak_counts_days_in_a_row_with_a_lesson_that_counted():
     assert late[0].streak == 3 and late[1] is False
 
 
-def test_xp_earned_under_the_old_rules_is_placed_on_the_new_curve():
+def test_a_placement_moves_the_bar_up_to_the_band_found_never_down():
+    start = GameState(level=2, xp=100, realm=0)  # 540 XP on the A1 bar
+    moved = ef.placed_in(start, 2)
+    assert (moved.realm, moved.level, moved.xp) == (2, 1, 540)  # same XP on the B1 bar
+    assert ef.placed_in(moved, 1) == moved
+    assert ef.placed_in(GameState(), 3).realm == 3  # nothing known yet: that band
+
+
+def test_xp_earned_under_the_old_rules_is_placed_on_the_bands_bar():
     assert ef.migrate_level(0) == (1, 0)
-    assert ef.migrate_level(150) == (2, 0)
-    assert ef.migrate_level(1000) == (5, 280) or ef.migrate_level(1000)[0] >= 5
-    level, xp = ef.migrate_level(1000)
-    assert sum(ef.xp_needed(n) for n in range(1, level)) + xp == 1000
+    assert ef.migrate_level(1_000, 0) == (3, 120)
+    assert ef.migrate_level(10_000, 0) == (10, 440)  # more than the bar: full
+    assert ef.migrate_level(1_000, 2) == (2, 120)

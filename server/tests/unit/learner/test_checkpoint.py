@@ -107,6 +107,10 @@ def test_emma_and_the_learner_are_told_it_is_an_exam():
     assert exam_how_to("checkpoint", "shadowing", 4)[-1].endswith("đạt từ 85 điểm.")
     assert [r.delta for r in exam_xp_rules("checkpoint")] == ["+400", "−100", "3 ngày"]
     assert [r.delta for r in exam_xp_rules("placement")] == ["+100", "−50"]
+    way = exam_how_to("breakthrough", "free_talk", 2)
+    assert way[0].startswith("Bài vượt ải lên B1") and "400 XP" in way[-2]
+    assert way[-1].startswith("Không đạt: mất 30% thanh XP")
+    assert [r.delta for r in exam_xp_rules("breakthrough")] == ["+400", "−30% thanh", "0", "3 ngày"]
     assert "không có đạt hay trượt" in " ".join(exam_how_to("placement", "free_talk", 0)).lower()
 
 

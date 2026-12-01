@@ -8,10 +8,17 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from tutor.errors import EvaluationError
+from tutor.llm.usage import Usage, usage_from
+
+
+@dataclass(frozen=True, slots=True)
+class JsonAnswer:
+    data: dict[str, Any]
+    usage: Usage  # what the question used (tokens, cost)
 
 
 class AskJson(Protocol):
-    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]: ...
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> JsonAnswer: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,13 +48,13 @@ class ClaudeJson:
             output_format={"type": "json_schema", "schema": schema},
         )
 
-    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> JsonAnswer:
         try:
             return await asyncio.wait_for(self._ask(system, prompt, schema), self.timeout_s)
         except TimeoutError as exc:
             raise EvaluationError("Claude took too long") from exc
 
-    async def _ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+    async def _ask(self, system: str, prompt: str, schema: dict[str, Any]) -> JsonAnswer:
         from claude_agent_sdk import ResultMessage, query
 
         self.cwd.mkdir(parents=True, exist_ok=True)
@@ -55,5 +62,6 @@ class ClaudeJson:
             if isinstance(msg, ResultMessage):
                 if msg.is_error or not isinstance(msg.structured_output, dict):
                     raise EvaluationError(str(msg.result or msg.subtype)[:200])
-                return dict(msg.structured_output)
+                used = usage_from(msg.usage, msg.total_cost_usd or 0.0)
+                return JsonAnswer(dict(msg.structured_output), used)
         raise EvaluationError("no answer from Claude")

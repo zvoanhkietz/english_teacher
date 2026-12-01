@@ -14,7 +14,7 @@ from typing import Any
 import structlog
 
 from tutor.errors import NotFoundError, ValidationFailed
-from tutor.learner.checkpoint import CHECKPOINT, FINAL
+from tutor.learner.checkpoint import BREAKTHROUGH, CHECKPOINT, FINAL
 from tutor.learner.criteria import is_scored
 from tutor.learner.curriculum import MISSION_TYPES, Skill, skill, starters
 from tutor.learner.effort import DAILY_SET_SIZE, KIND_XP, is_slip, mission_kind
@@ -68,10 +68,10 @@ def _exam_status(kind: str, outcome: GradeOutcome) -> MissionStatus:
     result = outcome.mission.result
     if result.passed:
         return "done"
-    if kind == FINAL and result.abandoned:
+    if kind in (FINAL, BREAKTHROUGH) and result.abandoned:
         return "suggested"  # not a try: it can be taken again
     slip = is_slip(result, outcome.lesson.duration_s, outcome.metrics.learner_turns)
-    return "failed" if kind in (CHECKPOINT, FINAL) and not slip else "suggested"
+    return "failed" if kind in (CHECKPOINT, BREAKTHROUGH, FINAL) and not slip else "suggested"
 
 
 async def _always(_profile: Profile, _mission: Mission) -> bool:
@@ -304,12 +304,16 @@ class RoadmapService:
             log.warning("roadmap.mission_not_open", mission=mission_id[:12], status=mission.status)
             return None
         kind = mission_kind(mission.type, mission.kind)
-        gate = {CHECKPOINT: self.exam_open, FINAL: self.final_open}.get(kind)
+        gate = {
+            CHECKPOINT: self.exam_open,
+            BREAKTHROUGH: self.exam_open,
+            FINAL: self.final_open,
+        }.get(kind)
         if gate is not None and not await gate(profile, mission):
             log.warning("roadmap.exam_closed", mission=mission_id[:12])
             return None
         # an exam is pitched at the band it opens, fixed when it was made
-        fixed = kind in (CHECKPOINT, FINAL) and mission.band is not None
+        fixed = kind in (CHECKPOINT, BREAKTHROUGH, FINAL) and mission.band is not None
         band = mission.band if fixed else await self.band_of(profile, mission.type)
         assert band is not None
         if not await self._repo.claim(mission_id, lesson_id):

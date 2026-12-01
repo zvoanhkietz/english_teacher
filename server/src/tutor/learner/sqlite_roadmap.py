@@ -125,14 +125,15 @@ class SqliteRoadmapRepository:
         row = await self._db.call(lambda c: c.execute(sql, args).fetchone())
         return _mission(row) if row else None
 
-    async def last_failed_exams(self, profile_id: str) -> dict[str, str]:
-        """For each skill, when its last failed exam was taken (the lesson's start, UTC ISO)."""
+    async def last_failed_exams(self, profile_id: str, kind: str = "checkpoint") -> dict[str, str]:
+        """For each skill (or "" for an exam of all skills), when its last failed exam of this
+        kind was taken (the lesson's start, UTC ISO)."""
         sql = (
             "SELECT m.target_skill AS skill, MAX(l.started_at) AS at FROM missions m"
             " JOIN lessons l ON l.id = m.lesson_id WHERE m.profile_id = ?"
-            " AND m.kind = 'checkpoint' AND m.status = 'failed' GROUP BY m.target_skill"
+            " AND m.kind = ? AND m.status = 'failed' GROUP BY m.target_skill"
         )
-        rows = await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchall())
+        rows = await self._db.call(lambda c: c.execute(sql, (profile_id, kind)).fetchall())
         return {r["skill"]: r["at"] for r in rows}
 
     async def count_exams(self, profile_id: str, kind: str, status: str, since: str = "") -> int:

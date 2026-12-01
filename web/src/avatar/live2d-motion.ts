@@ -60,8 +60,10 @@ export function talking(state: BeatState, rms: number): boolean {
 }
 
 export function beatParams(state: BeatState): ParamDeltas {
-  const arm = state.side === 0 ? "L" : "R";
-  return { [`ParamArm${arm}A01`]: 17 * state.lift, [`ParamArm${arm}A02`]: 6 * state.lift };
+  // A beat comes from the forearm, in front of her, not the whole arm swung out from the shoulder.
+  // Always her free (left) hand: her right hand holds Mao's wand, which any bend of that elbow
+  // swings out sideways like a spear. Her body still turns to a new side each phrase.
+  return { ParamArmLA01: 8 * state.lift, ParamArmLA02: 9 * state.lift };
 }
 
 /**
@@ -90,6 +92,12 @@ export function talkSway(t: number, rms: number): { x: number; y: number } {
  * While the learner speaks the teacher holds still and listens: every parameter is held except
  * blinking, breathing and the mouth (closed). The head turns to face the learner.
  */
+/**
+ * Effects of the sample models that do not belong in a lesson, held off every frame (Mao's idle
+ * motion lights floating magic spheres around her).
+ */
+export const EFFECTS_OFF: Readonly<Record<string, number>> = { ParamSphereOn: 0 };
+
 export const LISTEN_FREE_PARAMS = new Set(["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath"]);
 export const LISTEN_FACE_FORWARD: ParamDeltas = {
   ParamAngleX: 0,

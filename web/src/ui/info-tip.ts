@@ -55,9 +55,10 @@ export function infoTip(label: string, lines: readonly string[]): HTMLElement {
   return wrap;
 }
 
-/** What "Bậc" and "Cấp" mean: the two words are never used for the same thing. */
+/** What "Bậc", "Tầng" and "Vượt ải" mean: the words are never used for the same thing. */
 export const TERMS: readonly string[] = [
   "Bậc = bạn nói được tới đâu (A1 → C1). Mỗi kỹ năng có một bậc, và có một bậc chung.",
-  "Cấp = bạn đã luyện bao nhiêu (XP từ nhiệm vụ đạt).",
+  "Tầng = bạn đã luyện bao nhiêu trong bậc: mỗi bậc có một thanh XP chia 10 tầng.",
+  "Vượt ải = bài thi lên bậc kế tiếp, mở khi thanh XP đầy và cả sáu kỹ năng đủ ngưỡng.",
   "Trạm = một kỹ năng trên Lộ trình.",
 ];

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from tutor.api.accounts import is_admin
+from tutor.api.admin_costs import ai_costs
 from tutor.api.deps import account_of, require_local
 from tutor.api.router import Id, Service
 from tutor.errors import NotFoundError
@@ -155,6 +156,7 @@ async def overview(service: Service, days: Days = 30) -> dict[str, Any]:
     data = _overview_out(view)
     data["learners"] = await _learners(service, view, days)
     data["digest"] = await _feedback(service).latest_digest()
+    data["aiUsage"] = await ai_costs(service, days)
     return envelope(data)
 
 

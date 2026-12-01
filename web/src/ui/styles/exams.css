@@ -1,4 +1,4 @@
-/* ---------- exams: placement, the test that opens a band, the commitment (simulated) ---------- */
+/* ---------- exams: placement, the breakthrough into the next band ---------- */
 .placement-card {
   border: 2px solid var(--violet);
 }
@@ -14,53 +14,48 @@
   padding-left: 20px;
 }
 
-.exam-gates {
+/* the breakthrough into the next band: what is still missing, then the exam */
+.breakthrough {
   display: grid;
   gap: 10px;
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--violet-soft);
 }
 
-.exam-gates-title {
-  display: flex;
-  align-items: center;
+.breakthrough.is-open {
+  border: 2px solid var(--coral);
+}
+
+.way-checks,
+.way-missing {
+  display: grid;
   gap: 6px;
-}
-
-.exam-gate-list {
-  display: grid;
-  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.exam-gate {
+.way-check {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 8px;
+  font-weight: 700;
 }
 
-.exam-skill {
-  min-width: 84px;
-  font-weight: 800;
+.way-check.is-done {
+  color: var(--teal);
 }
 
-.exam-note {
-  flex-basis: 100%;
+.way-missing {
+  padding-left: 24px;
   font-size: 13px;
+}
+
+.breakthrough button[disabled] {
+  cursor: not-allowed;
 }
 
 .primary.small {
   padding: 6px 14px;
   font-size: 14px;
-}
-
-.exam-gate.waiting button {
-  cursor: not-allowed;
 }
 
 /* ---------- the call screen during an exam ---------- */

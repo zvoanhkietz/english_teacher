@@ -4,6 +4,7 @@
  * Server rules: learner/tuition.py (mirrored numbers are marked).
  */
 import type { Course } from "../api/course-schemas";
+import { coinEl } from "./coin";
 import { el } from "./dom";
 import { shortDate } from "./exams";
 import { courseTitle, credit, vnd } from "./statement";
@@ -119,7 +120,7 @@ function bar(label: string, text: string, value: number, tone: string): HTMLElem
   const fill = el("span", { class: "mini-fill" });
   fill.style.width = `${value}%`;
   return el("div", { class: "course-row" }, [
-    el("span", { class: "course-row-text", text }),
+    coinEl("span", { class: "course-row-text" }, text),
     el(
       "span",
       {
@@ -136,18 +137,18 @@ function bar(label: string, text: string, value: number, tone: string): HTMLElem
 }
 
 function button(text: string, cls: string, testid: string, run: () => void): HTMLButtonElement {
-  const b = el("button", { class: cls, type: "button", "data-testid": testid, text });
+  const b = coinEl("button", { class: cls, type: "button", "data-testid": testid }, text);
   b.addEventListener("click", run);
   return b;
 }
 
 function noCourseBody(vm: NoCourseView, on: CourseActions): Node[] {
   return [
-    el("p", { class: "course-balance", "data-testid": "course-balance", text: vm.balanceText }),
+    coinEl("p", { class: "course-balance", "data-testid": "course-balance" }, vm.balanceText),
     el(
       "ul",
       { class: "course-how" },
-      vm.lines.map((line) => el("li", { text: line })),
+      vm.lines.map((line) => coinEl("li", {}, line)),
     ),
     button("Đăng ký khoá học", "primary", "course-register", on.onRegister),
   ];
@@ -158,14 +159,14 @@ function runningBody(vm: RunningCourseView, on: CourseActions): Node[] {
     ? button("Thi cuối khoá", "primary", "course-exam", on.onExam)
     : el("p", { class: "muted course-exam-wait", text: vm.examText });
   const actions: Node[] = [];
-  if (vm.extendedText) actions.push(el("p", { class: "muted", text: vm.extendedText }));
+  if (vm.extendedText) actions.push(coinEl("p", { class: "muted" }, vm.extendedText));
   if (vm.extendText)
     actions.push(button(vm.extendText, "ghost small", "course-extend", on.onExtend));
   actions.push(button("Bỏ khoá học", "ghost small danger", "course-abandon", on.onAbandon));
   return [
     el("p", { class: "course-days", text: vm.daysText }),
     bar("Quỹ khoá học", vm.fundText, vm.fundPercent, "sun"),
-    el("p", { class: "muted course-ai", text: vm.aiText }),
+    coinEl("p", { class: "muted course-ai" }, vm.aiText),
     bar("Nhiệm vụ", vm.missionsText, vm.missionsPercent, "teal"),
     el("div", { class: "course-exam" }, [
       el("p", { class: "course-attempts", text: vm.attemptsText }),
@@ -202,7 +203,7 @@ export function confirmSheet(
     },
     [
       el("h2", { class: "sheet-title", text: ask.title }),
-      ...ask.lines.map((line) => el("p", { text: line })),
+      ...ask.lines.map((line) => coinEl("p", {}, line)),
       el("div", { class: "form-actions sheet-actions" }, [yes, no]),
     ],
   );

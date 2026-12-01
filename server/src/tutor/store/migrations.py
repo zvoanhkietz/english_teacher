@@ -442,6 +442,30 @@ _V16_FEE_LINES: tuple[str, ...] = (
     " (SELECT course_id FROM course_events WHERE kind = 'retake_fee')",
 )
 
+# P17: XP fills the bar of the learner's band. `realm` is that band (0 = A1); NULL until the
+# app places the XP earned before (at startup, from the profile's level).
+_V17_REALMS: tuple[str, ...] = ("ALTER TABLE game_state ADD COLUMN realm INTEGER",)
+
+# P18: every call to Claude, with its tokens and cost: what each learner costs, for the admin.
+# `lessons.ai_cost_usd` still holds a lesson's total (and is all there is for older lessons).
+_V18_AI_USAGE: tuple[str, ...] = (
+    """
+    CREATE TABLE ai_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+        lesson_id TEXT REFERENCES lessons(id) ON DELETE SET NULL,
+        purpose TEXT NOT NULL CHECK (purpose IN ('lesson', 'grading', 'feedback', 'digest')),
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX ai_usage_by_time ON ai_usage (created_at)",
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -459,4 +483,6 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V14_FEEDBACK,
     _V15_EXTENSION_DAYS,
     _V16_FEE_LINES,
+    _V17_REALMS,
+    _V18_AI_USAGE,
 )

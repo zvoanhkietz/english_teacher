@@ -6,6 +6,7 @@ import { ApiError, LEDGER_PAGE, NOTEBOOK_PAGE } from "./api/client";
 import type { WalletEvent } from "./api/course-schemas";
 import type {
   Checkin,
+  ExamKind,
   Game,
   GameSummary,
   Home,
@@ -65,7 +66,7 @@ export interface CoachApi extends CourseApi {
   practice(profileId: string, skillId: string, type?: string): Promise<Mission>;
   rules(profileId: string, type: string, missionId?: string): Promise<Rules>;
   /** Open an exam as a mission; no skill: the placement test. */
-  openExam(profileId: string, skill: string | null): Promise<Mission>;
+  openExam(profileId: string, kind: ExamKind): Promise<Mission>;
   skipMission(profileId: string, missionId: string): Promise<void>;
   restoreMission(profileId: string, missionId: string): Promise<void>;
   notebook(profileId: string, limit?: number): Promise<Notebook>;
@@ -414,8 +415,8 @@ export class Coach {
           onRetry: () => void this.showHome(profileId),
           onRoadmap: () => this.go({ name: "roadmap" }),
           onSetGoal: () => this.go({ name: "settings" }),
-          onPlacement: () => void this.startExam(profileId, null),
-          onExam: (skill) => void this.startExam(profileId, skill),
+          onPlacement: () => void this.startExam(profileId, "placement"),
+          onBreakthrough: () => void this.startExam(profileId, "breakthrough"),
         });
         if (home && home.course === null && home.balance !== null) {
           void showSettledOnce(
@@ -637,10 +638,10 @@ export class Coach {
     }
   }
 
-  /** Open an exam (no skill: the placement test) and show its rules; "Bắt đầu" starts it. */
-  private async startExam(profileId: string, skill: string | null): Promise<void> {
+  /** Open an exam (placement or breakthrough) and show its rules; "Bắt đầu" starts it. */
+  private async startExam(profileId: string, kind: ExamKind): Promise<void> {
     try {
-      await this.confirmChallenge(await this.deps.api.openExam(profileId, skill));
+      await this.confirmChallenge(await this.deps.api.openExam(profileId, kind));
     } catch (error) {
       // 422: it is not open (just taken, or waiting after a failed try): show what is true now
       const refused = error instanceof ApiError && error.status === 422;

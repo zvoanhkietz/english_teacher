@@ -177,7 +177,19 @@ describe("notebook", () => {
 });
 
 describe("badges", () => {
-  const summary = { level: 3, xp: 10, xpNeeded: 190, streak: 2, bestStreak: 4, totalXp: 400 };
+  const summary = {
+    level: 3,
+    xp: 10,
+    xpNeeded: 190,
+    realm: "A2",
+    floors: 10,
+    bar: 700,
+    barNeeded: 6600,
+    full: false,
+    streak: 2,
+    bestStreak: 4,
+    totalXp: 400,
+  };
   const game: Game = {
     summary,
     badges: [
@@ -206,7 +218,12 @@ describe("badges", () => {
       "Học 7 ngày liền",
       "Chuỗi hiện tại: 2/7 ngày liên tiếp có buổi học được tính.",
     ]);
-    expect(howToEarn("level_5", "Lên cấp 5", summary, false)[1]).toBe("Bạn đang ở cấp 3/5.");
+    expect(howToEarn("level_5", "Lên cấp 5", summary, false)[1]).toBe(
+      "Huy hiệu của thang cấp cũ (cấp 5).",
+    );
+    expect(howToEarn("realm_B1", "Vượt ải B1", summary, false)[1]).toBe(
+      "Bạn đang ở thanh XP A2, tầng 3/10.",
+    );
     expect(howToEarn("roadmap_B1", "x", summary, false)[1]).toContain("Lộ trình");
     expect(howToEarn("first_lesson", "x", summary, true)[1]).toBe("Bạn đã có huy hiệu này.");
     const root = document.createElement("div");

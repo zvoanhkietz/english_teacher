@@ -87,6 +87,42 @@ export const digestSchema = z.object({
 });
 export type Digest = z.infer<typeof digestSchema>;
 
+const usd = z.number().catch(0).default(0);
+
+/** What Claude used: tokens, and its cost in USD (API prices) and in credit. */
+export const usageSchema = z.object({
+  inputTokens: count,
+  outputTokens: count,
+  cacheReadTokens: count,
+  cacheWriteTokens: count,
+  costUsd: usd,
+  costCredit: usd,
+});
+export type UsageOut = z.infer<typeof usageSchema>;
+
+export const learnerCostSchema = usageSchema.extend({
+  profileId: z.string().nullable().catch(null).default(null),
+  name: text,
+  account: z.string().nullable().catch(null).default(null),
+  lessons: count,
+  /** The AI fee the learner paid (credit). */
+  feeCredit: z.number().catch(0).default(0),
+  /** The fee minus Claude's cost (credit): below zero, the learner costs more than they pay. */
+  marginCredit: z.number().catch(0).default(0),
+});
+export type LearnerCost = z.infer<typeof learnerCostSchema>;
+
+export const aiUsageSchema = z.object({
+  days: z.number().int().catch(30),
+  usdToCredit: z.number().catch(26),
+  /** The first call whose tokens were counted (older lessons have their cost only). */
+  countedSince: z.string().nullable().catch(null).default(null),
+  learners: z.array(learnerCostSchema).catch([]).default([]),
+  system: usageSchema,
+  total: learnerCostSchema.omit({ profileId: true, name: true, account: true }),
+});
+export type AiUsage = z.infer<typeof aiUsageSchema>;
+
 export const overviewSchema = z.object({
   days: z.number().int().catch(30),
   ratings: z.object({
@@ -99,5 +135,6 @@ export const overviewSchema = z.object({
   items: z.array(itemSchema).catch([]).default([]),
   learners: z.array(learnerCardSchema).catch([]).default([]),
   digest: digestSchema.nullable().catch(null).default(null),
+  aiUsage: aiUsageSchema.nullable().catch(null).default(null),
 });
 export type Overview = z.infer<typeof overviewSchema>;

@@ -13,6 +13,7 @@ import structlog
 from tutor.errors import LlmError, TutorError
 from tutor.llm.base import LlmDelta, LlmDone, LlmSession, UserTurn
 from tutor.llm.tutor_script import Control, Speech, TutorScriptParser
+from tutor.llm.usage import Usage
 from tutor.protocol import (
     AvatarGesture,
     AvatarMood,
@@ -42,7 +43,7 @@ class TurnOutcome:
     first_tts_ms: int | None = None  # synthesis time of the first segment (TTS speed check)
     controls: list[str] = field(default_factory=list)  # e.g. 'mood:happy', 'fix:grammar'
     raw: list[str] = field(default_factory=list)  # the model's text with tags, for the journal
-    cost_usd: float = 0.0  # what Claude charged for this turn
+    usage: Usage = field(default_factory=Usage)  # what Claude used for this turn (tokens and cost)
     spoken_en: list[str] = field(default_factory=list)  # English speech only (STT context)
 
 
@@ -85,7 +86,7 @@ class TeacherTurn:
                     self.outcome.raw.append(item.text)
                     self._route(self._parser.feed(item.text))
                 elif isinstance(item, LlmDone):
-                    self.outcome.cost_usd = item.cost_usd
+                    self.outcome.usage = item.usage
                     break
             self._route(self._parser.flush())
             self._queue(self._chunker.flush())

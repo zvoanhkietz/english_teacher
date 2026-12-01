@@ -23,9 +23,9 @@ import {
   todayView,
 } from "../ui/effort";
 import {
-  type GateView,
-  gateList,
-  gateViews,
+  type BreakthroughView,
+  breakthroughCard,
+  breakthroughView,
   type PlacementCardView,
   placementCard,
   placementCardView,
@@ -117,8 +117,8 @@ export interface HomeViewModel {
   readonly effort: EffortView | null;
   /** The placement test, for a learner who is not placed yet. */
   readonly placement: PlacementCardView | null;
-  /** Skills at the top of their band: the exam that opens the next one. */
-  readonly gates: readonly GateView[];
+  /** The way into the next band: a full XP bar, six skills far enough, then the exam. */
+  readonly breakthrough: BreakthroughView | null;
   /** The course card: none yet (how it works), or the running course. */
   readonly course: CourseCardView | null;
   /** The newest graded lesson: its score and what to practise next. */
@@ -162,9 +162,9 @@ function stats(home: Home): StatTile[] {
       key: "level",
       icon: "star",
       tone: "sun",
-      value: game ? `Cấp ${game.level}` : "Cấp 1",
-      label: "cấp · nỗ lực",
-      percent: game ? Math.round((game.xp / Math.max(1, game.xpNeeded)) * 100) : 0,
+      value: game ? `${game.realm} · ${game.level}/${game.floors}` : "A1 · 1/10",
+      label: "tầng · nỗ lực",
+      percent: game ? Math.round((game.bar / Math.max(1, game.barNeeded)) * 100) : 0,
     },
     {
       key: "streak",
@@ -214,7 +214,7 @@ function emptyView(error: string | null): HomeViewModel {
     today: null,
     effort: null,
     placement: null,
-    gates: [],
+    breakthrough: null,
     course: null,
     last: null,
   };
@@ -255,7 +255,7 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
     today: first || home.suggestions.length === 0 ? null : todayView(home.suggestions),
     effort: home.game && !first ? effortView(home.game, home.quest) : null,
     placement: placementCardView(home.exams),
-    gates: gateViews(home.exams),
+    breakthrough: first ? null : breakthroughView(home.exams, home.game),
     course: home.balance === null ? null : courseCardView(home.course, home.balance),
     last: graded
       ? { id: graded.id, score: Math.round(graded.overall ?? 0), focus: graded.focusVi }
@@ -274,8 +274,8 @@ export interface HomeHandlers {
   readonly onSetGoal?: () => void;
   /** Take the placement test. */
   readonly onPlacement?: () => void;
-  /** Take the exam that opens the next band of this skill. */
-  readonly onExam?: (skill: string) => void;
+  /** Take the breakthrough exam into the next band. */
+  readonly onBreakthrough?: () => void;
   /** The course card's buttons. */
   readonly course?: CourseActions;
 }
@@ -436,13 +436,8 @@ function goalSection(goal: GoalCard | null, onSet?: () => void): HTMLElement {
   return card(goal.title, "flag", goal.tone, body, { "data-testid": "goal" });
 }
 
-function competencyCard(
-  c: CompetencyShown,
-  gates: readonly GateView[],
-  onExam: (skill: string) => void,
-): HTMLElement {
-  const exams = gateList(gates, onExam);
-  const body = exams ? [...competencyBody(c), exams] : competencyBody(c);
+function competencyCard(c: CompetencyShown, threshold: number | null): HTMLElement {
+  const body = competencyBody(c, threshold);
   return card("Năng lực", "target", "violet", body, { "data-testid": "competency" }, TERMS);
 }
 
@@ -485,11 +480,12 @@ function lastCard(last: NonNullable<HomeViewModel["last"]>, onOpen: (id: string)
  * a row to one height and lets the last one fill the row (styles/report.css .dash-grid).
  */
 export function dashCards(vm: HomeViewModel, on: HomeHandlers): HTMLElement[] {
-  const cards: HTMLElement[] = [
-    competencyCard(vm.competency, vm.gates, (skill) => on.onExam?.(skill)),
-  ];
+  const cards: HTMLElement[] = [competencyCard(vm.competency, vm.breakthrough?.threshold ?? null)];
   if (vm.last) cards.push(lastCard(vm.last, on.onOpenLesson));
   if (vm.effort) cards.push(effortCard(vm.effort));
+  if (vm.breakthrough) {
+    cards.push(breakthroughCard(vm.breakthrough, () => on.onBreakthrough?.()));
+  }
   if (vm.station) cards.push(stationCard(vm.station, on.onRoadmap));
   if (!vm.first) cards.push(goalSection(vm.target, on.onSetGoal));
   if (vm.course) cards.push(courseCard(vm.course, on));

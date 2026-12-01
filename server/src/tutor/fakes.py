@@ -13,6 +13,8 @@ from tutor.audio.pron_engine import spoken_words
 from tutor.audio.pronunciation import PhoneScore, PronResult, WordScore
 from tutor.audio.stt import SttResult, Word
 from tutor.llm.base import LlmDelta, LlmDone, LlmEvent, UserTurn
+from tutor.llm.oneshot import JsonAnswer
+from tutor.llm.usage import Usage
 from tutor.tts.base import TtsChunk, WordTiming
 
 FAKE_RATE = 24000
@@ -123,7 +125,12 @@ class FakeLlm:
         for i in range(0, len(reply), 7):
             await asyncio.sleep(self.delta_delay_s)
             yield LlmDelta(reply[i : i + 7])
-        yield LlmDone(interrupted=False, ttft_ms=1, cost_usd=0.002)
+        yield LlmDone(
+            interrupted=False,
+            ttft_ms=1,
+            cost_usd=0.002,
+            usage=Usage(10, 20, 3000, 0, 0.002),
+        )
 
     async def interrupt(self, turn: UserTurn) -> None:
         self.interrupts += 1
@@ -193,10 +200,10 @@ class FakeAsk:
     fail: bool = False
     calls: list[str] = field(default_factory=list)
 
-    async def ask(self, system: str, prompt: str, schema: dict[str, object]) -> dict[str, object]:
+    async def ask(self, system: str, prompt: str, schema: dict[str, object]) -> JsonAnswer:
         from tutor.errors import EvaluationError
 
         self.calls.append(prompt)
         if self.fail:
             raise EvaluationError("fake analyst is down")
-        return dict(self.answer)
+        return JsonAnswer(dict(self.answer), Usage(50, 200, 4000, 0, 0.01))

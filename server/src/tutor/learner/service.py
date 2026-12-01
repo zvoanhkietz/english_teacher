@@ -61,12 +61,14 @@ from tutor.learner.report import CEFR_ORDER, AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.roadmap import RoadmapView
 from tutor.learner.roadmap_service import RoadmapService
+from tutor.learner.sqlite_ai_usage import SqliteAiUsageRepository
 from tutor.learner.sqlite_competency import EvidenceRow, SqliteCompetencyRepository
 from tutor.learner.sqlite_feedback import SqliteFeedbackRepository
 from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 from tutor.learner.sqlite_wallet import SqliteWalletRepository
 from tutor.llm.oneshot import AskJson
+from tutor.llm.usage import LESSON, Usage
 
 log = structlog.get_logger(__name__)
 # Emma's own level guess (<level> tag) only sets the level of a profile that has none yet;
@@ -143,6 +145,7 @@ class LearnerService:
         wallet_repo: SqliteWalletRepository | None = None,
         feedback_repo: SqliteFeedbackRepository | None = None,
         analyst: AskJson | None = None,
+        usage_repo: SqliteAiUsageRepository | None = None,
     ) -> None:
         self.profiles = profiles
         self.lessons = lessons
@@ -176,7 +179,7 @@ class LearnerService:
         self.exams: ExamService | None = None
         if roadmap_repo is not None and self.competency is not None:
             self.exams = ExamService(
-                roadmap_repo, self.competency, lambda: self.clock(), self.make_id
+                roadmap_repo, self.competency, lambda: self.clock(), self.make_id, self._bar_of
             )
             if self.roadmap is not None:
                 self.roadmap.exam_open = self.exams.may_take
@@ -200,8 +203,11 @@ class LearnerService:
                 self.roadmap.final_open = self.courses.may_take
         self.feedback: FeedbackService | None = None
         if feedback_repo is not None:
-            self.feedback = FeedbackService(feedback_repo, lessons, lambda: self.clock(), analyst)
+            self.feedback = FeedbackService(
+                feedback_repo, lessons, lambda: self.clock(), analyst, usage_repo
+            )
             self.grader.after.append(self.feedback.after_grade)
+        self.ai_usage = usage_repo  # what Claude costs, per learner (the admin page)
         self._tasks: set[asyncio.Task[Any]] = set()
         self._closers: set[asyncio.Task[Any]] = set()
 
@@ -389,7 +395,7 @@ class LearnerService:
             else None,
             await self.competency.view(profile_id) if self.competency else None,
             played.quest if played else None,
-            await self.exams.view(profile_id) if self.exams else None,
+            await self.exams.view(profile) if self.exams else None,
             await self.courses.view(profile) if self.courses else None,
             await self.courses.balance(profile_id) if self.courses else None,
         )
@@ -477,6 +483,17 @@ class LearnerService:
             raise NotFoundError("competency")
         return self.competency
 
+    async def _bar_of(self, profile: Profile) -> tuple[int, bool]:
+        """The band whose XP bar the learner fills, and whether it is full."""
+        from tutor.learner.effort import is_full
+        from tutor.learner.sqlite_game import band_of
+
+        if self.game is None:
+            return band_of(profile.cefr), False
+        state = (await self.game.view(profile.id, ledger=0)).state
+        realm = state.realm if state.realm is not None else band_of(profile.cefr)
+        return realm, is_full(replace(state, realm=realm))
+
     async def _overall_band(self, profile: Profile) -> int:
         """The band of the overall level today (the profile's own level until one is measured)."""
         if self.competency is not None:
@@ -545,7 +562,7 @@ class _Active:
     # a practice sentence just measured; kept once Emma answers it (the turn may still change)
     pron_pending: PronAttempt | None = None
     last_said: str = ""  # the learner's latest turn (a story part is scored on it)
-    ai_cost_usd: float = 0.0  # what Claude charged for Emma's turns so far
+    ai_usage: Usage = field(default_factory=Usage)  # what Claude used for Emma's turns so far
 
     def next_seq(self) -> int:
         self.seq += 1
@@ -642,9 +659,9 @@ class ServiceRecorder:
         active.learner_seconds -= turn.seconds or 0.0
         active.queue.put_nowait(lambda: self._service.lessons.delete_turn(turn.lesson_id, turn.seq))
 
-    def ai_cost(self, usd: float) -> None:
-        if self._active is not None and usd > 0:
-            self._active.ai_cost_usd += usd
+    def ai_usage(self, usage: Usage) -> None:
+        if self._active is not None and not usage.empty:
+            self._active.ai_usage = self._active.ai_usage + usage
 
     def teacher_turn(
         self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
@@ -828,7 +845,7 @@ class ServiceRecorder:
         )
         try:
             await svc.lessons.finish(end)
-            await svc.lessons.add_ai_cost(lesson.id, active.ai_cost_usd)
+            await svc.lessons.add_ai_usage(lesson.id, LESSON, active.ai_usage)
             await self._first_level(lesson.profile_id, active.level)
         except TutorError:
             log.exception("learner.finish_failed", lesson=lesson.id)

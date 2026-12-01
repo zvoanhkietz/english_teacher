@@ -1,14 +1,16 @@
-"""Effort (pure): XP and the effort level. What the learner did, never what they can do
-(that is learner/competency.py, and the two books never mix).
+"""Effort (pure): XP fills the bar of the learner's band (their "realm"), in ten floors. What
+the learner did, never what they can do (that is learner/competency.py).
 
-- XP comes from missions that were passed. Talking without a mission earns a little, with a
-  daily cap, so sitting through lessons does not level anyone up.
-- a mission pays the same XP at every band while its demands grow (learner/criteria.py): the
-  better you are, the harder the same XP is to earn.
-- each effort level needs 12% more XP than the one before, without a ceiling.
+- XP comes from missions that were passed. Talking without a mission earns a little.
+- each band has its own bar: A1 4 400, A2 6 600, B1 8 800, B2 11 000, C1 13 200 XP, about a
+  month to three months of steady practice. A full bar, with every skill far enough into the
+  band, opens the breakthrough exam (learner/checkpoint.py) into the next band.
+- a mission pays the same XP at every band while its demands grow (learner/criteria.py).
+- no grinding: a day's XP counts in full up to 250, at half up to 400, then not at all. Lessons
+  still count for the skills; only the bar stops.
 - XP is really lost: a failed mission costs 30% of what it would have paid, an abandoned one
-  50%, a week short of the commitment 40 for each missing day plus 100. Losses can cost levels,
-  down to the last milestone (every fifth level), never further.
+  50%, a week short of the commitment 40 for each missing day plus 100, a failed breakthrough
+  30% of the bar. Losses lower the floor, never the band.
 """
 
 from __future__ import annotations
@@ -18,10 +20,14 @@ from datetime import date, timedelta
 
 from tutor.learner.criteria import MissionResult
 
-# level n needs 150 * 1.12^(n-1) XP, rounded to tens: 150, 170, 190, 210, 240 ... 420 at 10
-XP_LEVEL_BASE = 150
-XP_LEVEL_GROWTH = 1.12
-MILESTONE_EVERY = 5  # levels 5, 10, 15 ... are kept whatever is lost
+# the bar of each band (A1, A2, B1, B2, C1); C2 keeps C1's
+REALM_XP = (4_400, 6_600, 8_800, 11_000, 13_200)
+FLOORS = 10  # a bar is climbed floor by floor ("B1 · Tầng 6/10")
+DAILY_FULL_XP = 250  # a day's XP counts in full up to here ...
+DAILY_HALF_XP = 400  # ... at half up to here, then not at all
+CAPPED_REASONS = ("mission_done", "mission_excellent", "free_practice")
+BREAKTHROUGH_XP = 400  # a passed breakthrough starts the new bar with this
+BREAKTHROUGH_FAIL_SHARE = 0.3  # of the bar, lost with a failed breakthrough
 
 # what a passed mission pays, by how big it is
 KIND_XP = {
@@ -31,6 +37,7 @@ KIND_XP = {
     "maintenance": 40,  # a short review of a skill that is sinking
     "placement": 100,
     "checkpoint": 400,
+    "breakthrough": 400,  # the exam into the next band
     "final": 400,  # the course's final exam
 }
 TYPE_KIND = {
@@ -88,8 +95,9 @@ class AppliedXp:
 
 @dataclass(frozen=True, slots=True)
 class GameState:
-    level: int = 1
-    xp: int = 0
+    level: int = 1  # the floor of the bar, 1..10
+    xp: int = 0  # XP into that floor
+    realm: int | None = None  # the band whose bar is filled (0 = A1); None: not known yet
     streak: int = 0
     best_streak: int = 0
     last_active: date | None = None  # last day with a lesson that counted
@@ -98,49 +106,102 @@ class GameState:
     week_settled: date | None = None  # Monday of the last week that was closed (paid or charged)
 
 
-def xp_needed(level: int) -> int:
-    raw = XP_LEVEL_BASE * XP_LEVEL_GROWTH ** (max(1, level) - 1)
-    return int(round(raw / 10) * 10)
+def realm_xp(realm: int | None) -> int:
+    """The whole bar of a band."""
+    return REALM_XP[max(0, min(len(REALM_XP) - 1, realm or 0))]
 
 
-def milestone(level: int) -> int:
-    """The level that cannot be lost any more once `level` was reached."""
-    return max(1, (level // MILESTONE_EVERY) * MILESTONE_EVERY)
+def xp_needed(realm: int | None) -> int:
+    """One floor of the band's bar."""
+    return realm_xp(realm) // FLOORS
 
 
-def apply_xp(level: int, xp: int, delta: int) -> tuple[int, int, int]:
-    """Returns (level, xp, applied). Gains carry over into new levels. Losses can cost levels,
-    but stop at the last milestone with an empty bar."""
-    if delta >= 0:
-        xp += delta
-        while xp >= xp_needed(level):
-            xp -= xp_needed(level)
-            level += 1
-        return level, xp, delta
-    floor = milestone(level)
-    left = -delta
-    while left > xp and level > floor:
-        left -= xp + 1  # empty this bar and step down into the top of the one below
-        level -= 1
-        xp = xp_needed(level) - 1
-    taken = min(left, xp)
-    return level, xp - taken, delta + (left - taken)
+def bar(level: int, xp: int, realm: int | None) -> int:
+    """XP filled into the band's bar so far."""
+    return (max(1, level) - 1) * xp_needed(realm) + xp
+
+
+def floor_of(filled: int, realm: int | None) -> tuple[int, int]:
+    """(floor, XP into it) for a filled bar; a full bar is the top floor, full."""
+    need = xp_needed(realm)
+    level = min(FLOORS, filled // need + 1)
+    return level, filled - (level - 1) * need
+
+
+def apply_xp(level: int, xp: int, delta: int, realm: int | None = 0) -> tuple[int, int, int]:
+    """Returns (floor, XP into it, applied). The bar fills up to full and no further; a loss
+    empties it down to the first floor, never into the band below."""
+    filled = bar(level, xp, realm)
+    after = max(0, min(realm_xp(realm), filled + delta))
+    new_level, new_xp = floor_of(after, realm)
+    return new_level, new_xp, after - filled
+
+
+def is_full(state: GameState) -> bool:
+    return bar(state.level, state.xp, state.realm) >= realm_xp(state.realm)
 
 
 def apply_changes(
     state: GameState, changes: tuple[XpChange, ...]
 ) -> tuple[GameState, tuple[AppliedXp, ...], tuple[int, ...]]:
-    """Apply in order. Returns the new state, what each change did, and levels reached."""
+    """Apply in order. Returns the new state, what each change did, and floors reached."""
     level, xp, total = state.level, state.xp, state.total_xp
     done: list[AppliedXp] = []
     reached: list[int] = []
     for change in changes:
         before = level
-        level, xp, applied = apply_xp(level, xp, change.delta)
+        level, xp, applied = apply_xp(level, xp, change.delta, state.realm)
         total += applied
         reached.extend(range(before + 1, level + 1))
         done.append(AppliedXp(change, applied, level, xp))
     return replace(state, level=level, xp=xp, total_xp=total), tuple(done), tuple(reached)
+
+
+def daily_cap(changes: tuple[XpChange, ...], earned_today: int) -> tuple[XpChange, ...]:
+    """A day's mission and practice XP: in full up to 250, at half up to 400, then nothing.
+    Losses and the day's and week's bonuses are never capped."""
+    out: list[XpChange] = []
+    earned = max(0, earned_today)
+    for c in changes:
+        if c.reason not in CAPPED_REASONS or c.delta <= 0:
+            out.append(c)
+            continue
+        full = max(0, min(c.delta, DAILY_FULL_XP - earned))
+        rest = c.delta - full
+        half_room = max(0, DAILY_HALF_XP - max(earned, DAILY_FULL_XP))
+        half = min(half_room, rest // 2)
+        earned += full + half
+        if full + half > 0:
+            note = "" if full + half == c.delta else " · đủ XP hôm nay"
+            out.append(replace(c, delta=full + half, detail=c.detail + note))
+    return tuple(out)
+
+
+def placed_in(state: GameState, realm: int) -> GameState:
+    """A placement test found the learner higher than their bar: the bar moves up to that band,
+    keeping the XP already in it. Never down."""
+    if state.realm is not None and realm <= state.realm:
+        return state
+    level, xp = floor_of(min(bar(state.level, state.xp, state.realm), realm_xp(realm)), realm)
+    return replace(state, realm=realm, level=level, xp=xp)
+
+
+def breakthrough_passed(state: GameState) -> GameState:
+    """Into the next band: a new, empty bar."""
+    realm = min(len(REALM_XP), (state.realm or 0) + 1)
+    return replace(state, realm=realm, level=1, xp=0)
+
+
+def breakthrough_changes(result: MissionResult, realm: int | None) -> tuple[XpChange, ...]:
+    """A breakthrough failed costs 30% of the bar; one passed is paid on the new bar (see
+    `breakthrough_passed`), so it moves nothing here. An abandoned one (stopped half way, or too
+    little measured to judge) was not a try: nothing won, nothing lost, still open."""
+    detail = f"{result.score}/{result.threshold}" if result.threshold else ""
+    if result.passed or result.abandoned:
+        return ()
+    return (
+        XpChange("breakthrough_failed", -round(realm_xp(realm) * BREAKTHROUGH_FAIL_SHARE), detail),
+    )
 
 
 def mission_kind(mission_type: str | None, kind: str | None = None) -> str:
@@ -284,8 +345,6 @@ def after_lesson_day(state: GameState, today: date) -> tuple[GameState, bool]:
     )
 
 
-def migrate_level(total_xp: int) -> tuple[int, int]:
-    """The level and bar a lifetime total of XP gives on this curve (for XP earned under the
-    old rules)."""
-    level, xp, _ = apply_xp(1, 0, max(0, total_xp))
-    return level, xp
+def migrate_level(total_xp: int, realm: int | None = 0) -> tuple[int, int]:
+    """The floor and XP that XP earned before the band bars gives on the band's bar."""
+    return floor_of(max(0, min(realm_xp(realm), total_xp)), realm)

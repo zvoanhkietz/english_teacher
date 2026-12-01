@@ -10,7 +10,7 @@ from tutor.learner.curriculum import Skill, StarterTopic
 
 MissionStatus = Literal["suggested", "active", "done", "failed", "skipped"]
 MissionSource = Literal["roadmap", "review", "interest", "starter", "practice", "exam"]
-EXAM_KINDS = ("checkpoint", "placement", "final")  # learner/checkpoint.py
+EXAM_KINDS = ("checkpoint", "placement", "final", "breakthrough")  # learner/checkpoint.py
 SUGGESTIONS = 3
 MAX_SUGGESTED = 12  # unused suggestions kept per profile
 SOURCE_ORDER: tuple[str, ...] = ("roadmap", "review", "interest")

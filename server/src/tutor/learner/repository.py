@@ -17,6 +17,7 @@ from tutor.learner.models import (
     RecurringMistake,
     Turn,
 )
+from tutor.llm.usage import Usage
 
 
 class ProfileRepository(Protocol):
@@ -52,7 +53,9 @@ class LessonRepository(Protocol):
 
     async def finish(self, end: LessonEnd) -> None: ...
 
-    async def add_ai_cost(self, lesson_id: str, usd: float) -> None: ...
+    async def add_ai_usage(self, lesson_id: str, purpose: str, usage: Usage) -> None:
+        """What Claude used for this lesson ("lesson": Emma's turns, "grading")."""
+        ...
 
     async def ai_cost_since(self, since: str) -> tuple[int, float]:
         """(lessons with a learner turn, their Claude cost in USD) since a time."""

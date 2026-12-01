@@ -21,6 +21,8 @@ from tutor.learner.models import (
     Turn,
     normalize,
 )
+from tutor.learner.sqlite_ai_usage import record_usage
+from tutor.llm.usage import Usage
 from tutor.store.db import Database
 
 MAX_FACTS_PER_PROFILE = 30
@@ -204,11 +206,20 @@ class SqliteLessonRepository:
 
         await self._db.call(run)
 
-    async def add_ai_cost(self, lesson_id: str, usd: float) -> None:
-        if usd <= 0:
+    async def add_ai_usage(self, lesson_id: str, purpose: str, usage: Usage) -> None:
+        """What Claude used for this lesson (Emma's turns, or its grading), counted on the day
+        of the lesson."""
+        if usage.empty:
             return
-        sql = "UPDATE lessons SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?"
-        await self._db.call(lambda c: c.execute(sql, (usd, lesson_id)))
+
+        def run(c: sqlite3.Connection) -> None:
+            row = c.execute(
+                "SELECT profile_id, started_at FROM lessons WHERE id = ?", (lesson_id,)
+            ).fetchone()
+            if row is not None:
+                record_usage(c, purpose, usage, row[1], row[0], lesson_id)
+
+        await self._db.call(run)
 
     async def ai_cost_since(self, since: str) -> tuple[int, float]:
         sql = (

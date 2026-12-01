@@ -238,15 +238,16 @@ async def rules(
 
 @router.get("/profiles/{profile_id}/exams")
 async def exams(profile_id: Id, service: Service) -> dict[str, Any]:
-    await service.get_profile(profile_id)
-    return ok(ExamsOut.of(await service.require_exams().view(profile_id)))
+    profile = await service.get_profile(profile_id)
+    return ok(ExamsOut.of(await service.require_exams().view(profile)))
 
 
 @router.post("/profiles/{profile_id}/exams", status_code=201)
 async def open_exam(profile_id: Id, body: ExamIn, service: Service) -> dict[str, Any]:
-    """Open an exam as a mission to start a lesson with. No `skill`: the placement test."""
+    """Open an exam as a mission to start a lesson with: the placement test or the
+    breakthrough into the next band."""
     profile = await service.get_profile(profile_id)
-    return ok(MissionOut.of(await service.require_exams().open(profile, body.skill)))
+    return ok(MissionOut.of(await service.require_exams().open(profile, body.kind)))
 
 
 @router.post("/profiles/{profile_id}/missions/{mission_id}/restore")

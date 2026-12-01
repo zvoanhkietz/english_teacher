@@ -1,22 +1,22 @@
 /**
- * Exams on the home page: the placement test for a learner who is not placed yet, and the test
- * that opens the next band of a skill that reached the top of its band. Also what to say when
- * a skill is sinking. Pure view functions + small renderers (server: learner/checkpoint.py).
+ * Exams on the home page: the placement test for a learner who is not placed yet, and the
+ * breakthrough into the next band (a full XP bar and six skills far enough into the band).
+ * Also what to say when a skill is sinking. Pure view functions + small renderers (server: learner/checkpoint.py).
  */
-import type { Checkin, Exams } from "../api/schemas";
+import type { Checkin, Exams, GameSummary } from "../api/schemas";
 import { skillLabel } from "./competency";
 import { el } from "./dom";
 import { lineIcon } from "./icons";
 
 /** Mirrors server/src/tutor/learner/effort.py and checkpoint.py (shown before the exam opens). */
 export const PLACEMENT_XP = 100;
-export const CHECKPOINT_XP = 400;
-export const CHECKPOINT_FAILED_XP = 100;
+export const BREAKTHROUGH_XP = 400;
+export const BREAKTHROUGH_FAIL_PERCENT = 30;
 export const RETRY_DAYS = 3;
 
 /** A mission of one of these kinds is played under exam conditions. */
 export function isExamKind(kind: string): boolean {
-  return kind === "checkpoint" || kind === "placement" || kind === "final";
+  return ["checkpoint", "placement", "final", "breakthrough"].includes(kind);
 }
 
 /** "2026-12-04" -> "04/12" (the text is returned as it is when it is not a date). */
@@ -69,62 +69,109 @@ export function placementCard(vm: PlacementCardView, onStart: () => void): HTMLE
   ]);
 }
 
-export interface GateView {
+export interface ReadyLine {
   readonly skill: string;
-  readonly label: string;
+  readonly text: string;
+  readonly ready: boolean;
+}
+
+export interface BreakthroughView {
+  readonly title: string;
   readonly open: boolean;
-  /** "Thi lên B1" or "Thi lại từ 04/12". */
+  /** "Thanh XP A2: đầy" or "Thanh XP A2: 3200/6600 XP". */
+  readonly xpText: string;
+  readonly xpFull: boolean;
+  /** "Kỹ năng đủ ngưỡng: 4/6". */
+  readonly skillsText: string;
+  readonly skillsReady: boolean;
+  /** The skills that are not there yet, with what they have and need. */
+  readonly missing: readonly ReadyLine[];
   readonly button: string;
-  /** What is won and lost, or why it waits. */
   readonly note: string;
+  /** Where the radar draws the threshold ring (points), or null. */
+  readonly threshold: number | null;
 }
 
-/** One line per skill at the top of its band: its exam, open or waiting after a failed try. */
-export function gateViews(exams: Exams | null): readonly GateView[] {
-  return (exams?.gates ?? []).map((g) => {
-    const waiting = !g.open;
-    return {
-      skill: g.skill,
-      label: skillLabel(g.skill),
-      open: g.open,
-      button: waiting
-        ? `Thi lại từ ${g.retryOn ? shortDate(g.retryOn) : "vài ngày nữa"}`
-        : `Thi lên ${g.toBand}`,
-      note: waiting
-        ? `Lần thi trước chưa đạt: chờ ${RETRY_DAYS} ngày rồi thi lại.`
-        : `Đạt: +${CHECKPOINT_XP} XP và mở bậc ${g.toBand}. Trượt: −${CHECKPOINT_FAILED_XP} XP, chờ ${RETRY_DAYS} ngày.`,
-    };
-  });
+/** The way into the next band; null at the top (or with nothing from the server). */
+export function breakthroughView(
+  exams: Exams | null,
+  game: GameSummary | null,
+): BreakthroughView | null {
+  const way = exams?.breakthrough;
+  if (!way) return null;
+  const ready = way.skills.filter((s) => s.ready).length;
+  const realm = game?.realm ?? "";
+  const bar = game ? `${game.bar}/${game.barNeeded} XP` : "chưa có";
+  const waiting = way.retryOn !== null && !way.open;
+  return {
+    title: `Vượt ải lên ${way.toBand}`,
+    open: way.open,
+    xpText: way.xpFull ? `Thanh XP ${realm}: đầy` : `Thanh XP ${realm}: ${bar}`,
+    xpFull: way.xpFull,
+    skillsText: `Kỹ năng đủ ngưỡng: ${ready}/${way.skills.length}`,
+    skillsReady: way.skillsReady,
+    missing: way.skills
+      .filter((s) => !s.ready)
+      .map((s) => ({
+        skill: s.skill,
+        text: `${skillLabel(s.skill)} ${s.measured ? s.points : "đang đo"}/${s.needed}`,
+        ready: false,
+      })),
+    button: way.open
+      ? "Vào thi vượt ải"
+      : waiting
+        ? `Thi lại từ ${shortDate(way.retryOn ?? "")}`
+        : "Chưa mở",
+    note:
+      `Đạt: cả sáu kỹ năng mở bậc ${way.toBand}, +${BREAKTHROUGH_XP} XP vào thanh mới. ` +
+      `Trượt: mất ${BREAKTHROUGH_FAIL_PERCENT}% thanh XP, thi lại sau ${RETRY_DAYS} ngày.`,
+    threshold: way.skills[0]?.needed ?? null,
+  };
 }
 
-/** The exams under the competency card; null when no skill is at the top of its band. */
-export function gateList(
-  gates: readonly GateView[],
-  onExam: (skill: string) => void,
-): HTMLElement | null {
-  if (gates.length === 0) return null;
-  const rows = gates.map((g) => {
-    const button = el("button", {
-      class: g.open ? "primary small exam-open" : "ghost small",
-      type: "button",
-      "data-testid": "exam-start",
-      text: g.button,
-    });
-    button.disabled = !g.open;
-    if (g.open) button.addEventListener("click", () => onExam(g.skill));
-    return el("li", { class: g.open ? "exam-gate" : "exam-gate waiting", "data-exam": g.skill }, [
-      el("span", { class: "exam-skill", text: g.label }),
-      button,
-      el("span", { class: "muted exam-note", text: g.note }),
-    ]);
-  });
-  return el("div", { class: "exam-gates", "data-testid": "exam-gates" }, [
-    el("strong", { class: "exam-gates-title" }, [
-      lineIcon("flag", 16),
-      el("span", { text: "Bài kiểm tra lên bậc" }),
-    ]),
-    el("ul", { class: "exam-gate-list" }, rows),
+function checkLine(done: boolean, text: string): HTMLElement {
+  return el("li", { class: done ? "way-check is-done" : "way-check" }, [
+    lineIcon(done ? "check" : "target", 16),
+    el("span", { text }),
   ]);
+}
+
+/** The breakthrough card: what is still missing, and the button into the exam. */
+export function breakthroughCard(vm: BreakthroughView, onStart: () => void): HTMLElement {
+  const start = el("button", {
+    class: vm.open ? "primary exam-open" : "ghost",
+    type: "button",
+    "data-testid": "breakthrough-start",
+    text: vm.button,
+  });
+  start.disabled = !vm.open;
+  if (vm.open) start.addEventListener("click", onStart);
+  const checks = [checkLine(vm.xpFull, vm.xpText), checkLine(vm.skillsReady, vm.skillsText)];
+  const body: Node[] = [el("ul", { class: "way-checks" }, checks)];
+  if (vm.missing.length > 0) {
+    body.push(
+      el(
+        "ul",
+        { class: "way-missing muted" },
+        vm.missing.map((m) => el("li", { "data-skill": m.skill, text: m.text })),
+      ),
+    );
+  }
+  body.push(el("p", { class: "muted card-text", text: vm.note }), start);
+  return el(
+    "section",
+    {
+      class: vm.open ? "sheet breakthrough is-open" : "sheet breakthrough",
+      "data-testid": "breakthrough",
+    },
+    [
+      el("header", { class: "card-head" }, [
+        el("span", { class: "icon-badge coral" }, [lineIcon("flag", 18)]),
+        el("h2", { class: "section-title", text: vm.title }),
+      ]),
+      ...body,
+    ],
+  );
 }
 
 /** What to say on opening the app when skills are sinking for lack of practice. */

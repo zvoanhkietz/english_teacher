@@ -1,5 +1,6 @@
 /** The admin page's view-models (pure): what to show from `/api/admin/overview`. */
 import type {
+  AiUsage,
   Digest,
   FeedbackItem,
   Group,
@@ -92,6 +93,8 @@ export interface AdminView {
   readonly moreItems: boolean;
   readonly learners: readonly LearnerRow[];
   readonly digest: Digest | null;
+  /** What Claude costs per learner; null from a server that does not count it. */
+  readonly aiUsage: AiUsage | null;
 }
 
 export function starBars(stars: Readonly<Record<string, number>>): readonly StarBar[] {
@@ -157,6 +160,7 @@ const EMPTY_VIEW = {
   moreItems: false,
   learners: [],
   digest: null,
+  aiUsage: null,
 } as const;
 
 export function adminView(
@@ -190,6 +194,7 @@ export function adminView(
     moreItems: items.length > filters.shown,
     learners: data.learners.map(learnerRow),
     digest: data.digest,
+    aiUsage: data.aiUsage,
   };
 }
 

@@ -8,7 +8,9 @@ import { lineIcon } from "./icons";
 
 export interface XpBarView {
   readonly levelText: string;
-  /** The long name, where there is room (the effort level: "Cấp 3"). */
+  /** The short name for the top bar on a phone ("B1 6/10"). */
+  readonly chipText: string;
+  /** The long name, where there is room ("B1 · Tầng 6/10"). */
   readonly title: string;
   readonly xpText: string;
   readonly percent: number;
@@ -16,13 +18,16 @@ export interface XpBarView {
   readonly streakDays: string;
 }
 
+/** The XP bar of the learner's band, climbed floor by floor ("B1 · Tầng 6/10"). */
 export function xpBarView(g: GameSummary): XpBarView {
-  const needed = Math.max(1, g.xpNeeded);
+  const needed = Math.max(1, g.barNeeded);
+  const floor = `${g.realm} · Tầng ${g.level}/${g.floors}`;
   return {
-    levelText: `Cấp ${g.level}`,
-    title: `Cấp ${g.level}`,
-    xpText: `${g.xp}/${needed} XP`,
-    percent: Math.max(0, Math.min(100, Math.round((g.xp / needed) * 100))),
+    levelText: floor,
+    chipText: `${g.realm} ${g.level}/${g.floors}`,
+    title: floor,
+    xpText: g.full ? `Thanh đầy (${g.bar} XP) · chờ vượt ải` : `${g.bar}/${needed} XP`,
+    percent: Math.max(0, Math.min(100, Math.round((g.bar / needed) * 100))),
     streakText: g.streak > 0 ? `Chuỗi ${g.streak} ngày` : "",
     streakDays: String(g.streak),
   };
@@ -68,7 +73,9 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   weekly_quest: () => "Hoàn thành nhiệm vụ tuần",
   weekly_missed: () => "Tuần trước chưa xong nhiệm vụ tuần",
   missed_days: (d) => `Tuần trước thiếu ${d || "vài"} ngày học đã cam kết`,
-  migrated: (d) => (d ? `Chuyển sang thang cấp mới (cấp ${d})` : "Chuyển sang thang cấp mới"),
+  migrated: () => "Chuyển sang thanh XP theo bậc",
+  breakthrough_passed: () => "Vượt ải: mở bậc mới",
+  breakthrough_failed: () => "Chưa qua bài vượt ải",
   checkpoint_passed: () => "Qua bài kiểm tra lên bậc",
   checkpoint_failed: () => "Chưa qua bài kiểm tra lên bậc",
   placement_done: () => "Hoàn thành bài xếp lớp",
@@ -89,6 +96,8 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
 };
 /** A reason this app does not know (a newer server): still a sentence, never a code. */
 const OTHER_REASON = "Thay đổi XP khác";
+/** Added by the server to a line the day's XP cap cut (learner/effort.py daily_cap). */
+export const DAILY_CAP_MARK = "đủ XP hôm nay";
 
 export interface LedgerLine {
   readonly text: string;
@@ -107,13 +116,25 @@ export function signed(n: number): string {
 export function ledgerLine(entry: LedgerEntry): LedgerLine {
   const explain = REASONS[entry.reason];
   const kind = entry.applied > 0 ? "gain" : entry.applied < 0 ? "loss" : "none";
-  const capped = entry.delta < 0 && entry.applied !== entry.delta;
   return {
     text: explain ? explain(entry.detail) : OTHER_REASON,
     deltaText: signed(entry.applied),
     kind,
-    note: capped ? `(luật trừ ${signed(entry.delta)}, XP đã chạm mốc giữ)` : "",
+    note: ledgerNote(entry),
   };
+}
+
+/** Why a line moved less than its rule says: the bar was empty or full, or the day's XP. */
+function ledgerNote(entry: LedgerEntry): string {
+  if (entry.delta < 0 && entry.applied !== entry.delta) {
+    return `(luật trừ ${signed(entry.delta)}, thanh XP đã về đầu bậc)`;
+  }
+  if (entry.delta > 0 && entry.applied !== entry.delta) {
+    return `(luật cộng ${signed(entry.delta)}, thanh XP đã đầy)`;
+  }
+  if (entry.detail.includes(DAILY_CAP_MARK))
+    return "(đã đủ XP hôm nay: phần thêm giảm hoặc không tính)";
+  return "";
 }
 
 export function ledgerTotal(entries: readonly LedgerEntry[]): number {
