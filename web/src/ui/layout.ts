@@ -20,6 +20,8 @@ export interface Layout
   readonly hintFab: HTMLButtonElement;
   /** Back to the home screen, shown while no lesson is running. */
   readonly exitButton: HTMLButtonElement;
+  /** "Bài kiểm tra": shown during an exam (chat closed, no hints). */
+  readonly examBadge: HTMLElement;
   readonly chatToggle: HTMLButtonElement;
   readonly root: HTMLElement;
   readonly backdrop: HTMLElement;
@@ -146,6 +148,17 @@ export function buildLayout(): Layout {
     "data-testid": "call-exit",
   });
   exitButton.append(lineIcon("arrowLeft", 18), el("span", { text: "Trang chủ" }));
+  const examBadge = el(
+    "div",
+    {
+      class: "pill exam-badge",
+      role: "status",
+      "data-testid": "exam-badge",
+      title: "Bài kiểm tra: khung chat đóng, không có gợi ý",
+    },
+    [lineIcon("flag", 16), el("span", { text: "Bài kiểm tra" })],
+  );
+  examBadge.hidden = true;
   const call = el("section", { class: "call", "aria-label": "Cuộc gọi với giáo viên" }, [
     backdrop,
     el("div", { class: "light", "aria-hidden": "true" }),
@@ -161,6 +174,7 @@ export function buildLayout(): Layout {
         status,
         level,
       ]),
+      examBadge,
       progress.progress,
       el("div", { class: "pill tools" }, [avatarSelect, backgroundSelect]),
     ]),
@@ -243,5 +257,6 @@ export function buildLayout(): Layout {
     ...progress,
     hintFab,
     exitButton,
+    examBadge,
   };
 }

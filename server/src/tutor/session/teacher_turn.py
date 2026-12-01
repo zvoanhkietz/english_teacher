@@ -42,6 +42,7 @@ class TurnOutcome:
     first_tts_ms: int | None = None  # synthesis time of the first segment (TTS speed check)
     controls: list[str] = field(default_factory=list)  # e.g. 'mood:happy', 'fix:grammar'
     raw: list[str] = field(default_factory=list)  # the model's text with tags, for the journal
+    cost_usd: float = 0.0  # what Claude charged for this turn
     spoken_en: list[str] = field(default_factory=list)  # English speech only (STT context)
 
 
@@ -84,6 +85,7 @@ class TeacherTurn:
                     self.outcome.raw.append(item.text)
                     self._route(self._parser.feed(item.text))
                 elif isinstance(item, LlmDone):
+                    self.outcome.cost_usd = item.cost_usd
                     break
             self._route(self._parser.flush())
             self._queue(self._chunker.flush())

@@ -13,6 +13,7 @@ const profile = {
   keepAudio: false,
   goalCefr: null,
   goalMonths: 4,
+  commitDays: 4,
 };
 const lesson = {
   id: "l1",
@@ -95,7 +96,7 @@ describe("ApiClient", () => {
     expect(await api.listProfiles()).toEqual([profile]);
     expect(fetchToken).toHaveBeenCalledTimes(2);
     const again = client(reply(403, forbidden), reply(403, forbidden));
-    await expect(again.api.listProfiles()).rejects.toMatchObject({ code: "forbidden" });
+    await expect(again.api.listProfiles()).rejects.toMatchObject({ code: "session_expired" });
   });
 
   it("rejects responses that are not the envelope or not the expected shape", async () => {

@@ -24,6 +24,7 @@ class LlmDelta:
 class LlmDone:
     interrupted: bool
     ttft_ms: int | None
+    cost_usd: float = 0.0  # what this turn cost, as Claude reports it
 
 
 LlmEvent = LlmDelta | LlmDone

@@ -127,18 +127,31 @@ describe("missions", () => {
         whyVi: "",
         source: "roadmap",
         status: "done",
+        kind: "long",
+        xp: 100,
+        band: 1,
+        dueOn: null,
+        slot: null,
+        targetSkill: "",
       },
       xp: [],
       badges: [],
+      evidence: [],
     };
     const vm = lessonDetailView(base, new Date(), null);
-    expect(vm.mission).toEqual({ title: "Ở ngân hàng", result: "Đạt", done: true });
+    // a lesson graded before missions were judged: the verdict comes from the mission's status
+    expect(vm.mission).toMatchObject({
+      title: "Đóng vai: Ở ngân hàng",
+      verdict: "passed",
+      verdictText: "ĐẠT",
+      done: true,
+    });
     const failed = lessonDetailView(
       { ...base, mission: { ...base.mission, status: "failed" } },
       new Date(),
       null,
     );
-    expect(failed.mission?.result).toContain("Chưa đạt");
+    expect(failed.mission).toMatchObject({ verdictText: "CHƯA ĐẠT", done: false });
     const root = document.createElement("div");
     const on = {
       onBack: vi.fn(),
@@ -149,7 +162,8 @@ describe("missions", () => {
     };
     renderLessonDetail(root, vm, on);
     const block = root.querySelector("[data-testid=mission-result]");
-    expect(block?.textContent).toContain("Nhiệm vụ: Ở ngân hàng");
+    expect(block?.textContent).toContain("Đóng vai: Ở ngân hàng");
+    expect(block?.querySelector("[data-testid=mission-verdict]")?.textContent).toBe("ĐẠT");
     (root.querySelector("[data-testid=mission-result] button") as HTMLButtonElement).click();
     expect(on.onHome).toHaveBeenCalled();
   });

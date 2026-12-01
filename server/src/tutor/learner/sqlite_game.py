@@ -7,7 +7,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
-from tutor.learner.game import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS, AppliedXp, GameState
+from tutor.learner.effort import (
+    QUALIFIED_MIN_SECONDS,
+    QUALIFIED_MIN_TURNS,
+    AppliedXp,
+    GameState,
+    migrate_level,
+)
 from tutor.store.db import Database
 
 
@@ -21,6 +27,16 @@ class LedgerRow:
     level_after: int
     xp_after: int
     created_at: str
+    mission_id: str | None = None
+    evidence: str | None = None  # JSON: what was asked and what was measured
+
+
+@dataclass(frozen=True, slots=True)
+class WeekRow:
+    started_at: str
+    learner_seconds: float
+    passed: int  # missions passed in this lesson
+    counted: bool  # it earned XP: a day of practice
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,8 +56,35 @@ def _state(row: sqlite3.Row | None) -> GameState:
         streak=row["streak"],
         best_streak=row["best_streak"],
         last_active=date.fromisoformat(last) if last else None,
-        missed_penalized=row["missed_penalized"],
+        total_xp=row["total_xp"],
+        week_awarded=_day(row["week_awarded"]),
+        week_settled=_day(row["week_settled"]),
     )
+
+
+def _day(iso: str | None) -> date | None:
+    return date.fromisoformat(iso) if iso else None
+
+
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None
+
+
+# the bar of each level before the effort curve: 100 + 40 a level, at most 500
+def _old_needed(level: int) -> int:
+    return min(500, 100 + 40 * (max(1, level) - 1))
+
+
+PASSED_REASONS = (
+    "mission_done",
+    "mission_excellent",
+    "checkpoint_passed",
+    "placement_done",
+    "final_passed",
+)
+# a lesson with any XP line except these was a day of practice (a mission tried and failed is
+# one; so is a lesson rewarded under the old rules)
+NOT_PRACTICE_REASONS = ("mission_abandoned", "abandoned", "migrated")
 
 
 class SqliteGameRepository:
@@ -60,28 +103,37 @@ class SqliteGameRepository:
         badges: tuple[str, ...],
         lesson_id: str | None,
         at: str,
+        mission_id: str | None = None,
+        evidence: str | None = None,
     ) -> None:
+        """`mission_id` and `evidence` (JSON) say where these XP lines come from, so the
+        ledger can be checked line by line."""
+
         def run(c: sqlite3.Connection) -> None:
             c.execute(
                 "INSERT INTO game_state (profile_id, level, xp, streak, best_streak, last_active,"
-                " missed_penalized) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (profile_id) DO UPDATE"
+                " total_xp, week_awarded, week_settled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (profile_id) DO UPDATE"
                 " SET level = excluded.level, xp = excluded.xp, streak = excluded.streak,"
                 " best_streak = excluded.best_streak, last_active = excluded.last_active,"
-                " missed_penalized = excluded.missed_penalized",
+                " total_xp = excluded.total_xp, week_awarded = excluded.week_awarded,"
+                " week_settled = excluded.week_settled",
                 (
                     profile_id,
                     state.level,
                     state.xp,
                     state.streak,
                     state.best_streak,
-                    state.last_active.isoformat() if state.last_active else None,
-                    state.missed_penalized,
+                    _iso(state.last_active),
+                    state.total_xp,
+                    _iso(state.week_awarded),
+                    _iso(state.week_settled),
                 ),
             )
             c.executemany(
                 "INSERT INTO xp_events (profile_id, lesson_id, reason, detail, delta_requested,"
-                " delta_applied, level_after, xp_after, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " delta_applied, level_after, xp_after, created_at, mission_id, evidence)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         profile_id,
@@ -93,6 +145,8 @@ class SqliteGameRepository:
                         a.level_after,
                         a.xp_after,
                         at,
+                        mission_id,
+                        evidence,
                     )
                     for a in applied
                 ],
@@ -110,15 +164,20 @@ class SqliteGameRepository:
         return bool(await self._db.call(lambda c: c.execute(sql, (lesson_id,)).fetchone()))
 
     async def find_ledger(
-        self, profile_id: str, limit: int, lesson_id: str | None = None
+        self, profile_id: str, limit: int, lesson_id: str | None = None, offset: int = 0
     ) -> tuple[LedgerRow, ...]:
+        """Newest first for a profile (`offset` skips that many: "Xem thêm"); in order for one
+        lesson."""
         cols = (
             "lesson_id, reason, detail, delta_requested, delta_applied, level_after, xp_after,"
-            " created_at"
+            " created_at, mission_id, evidence"
         )
         if lesson_id is None:
-            sql = f"SELECT {cols} FROM xp_events WHERE profile_id = ? ORDER BY id DESC LIMIT ?"
-            args: tuple[object, ...] = (profile_id, limit)
+            sql = (
+                f"SELECT {cols} FROM xp_events WHERE profile_id = ?"
+                " ORDER BY id DESC LIMIT ? OFFSET ?"
+            )
+            args: tuple[object, ...] = (profile_id, limit, offset)
         else:
             sql = f"SELECT {cols} FROM xp_events WHERE lesson_id = ? ORDER BY id LIMIT ?"
             args = (lesson_id, limit)
@@ -151,6 +210,18 @@ class SqliteGameRepository:
         row = await self._db.call(lambda c: c.execute(sql, (profile_id, since)).fetchone())
         return int(row["xp"])
 
+    async def reasons_xp(
+        self, profile_id: str, reasons: tuple[str, ...], start: str, end: str
+    ) -> int:
+        """What these reasons moved, by the ledger's own lines written in [start, end)."""
+        marks = ", ".join("?" for _ in reasons)
+        sql = (
+            "SELECT COALESCE(SUM(delta_applied), 0) FROM xp_events WHERE profile_id = ?"
+            f" AND reason IN ({marks}) AND created_at >= ? AND created_at < ?"
+        )
+        args = (profile_id, *reasons, start, end)
+        return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
     async def lesson_totals(self, profile_id: str) -> tuple[int, float]:
         """(qualified lessons, seconds the learner spoke in all lessons)."""
         sql = (
@@ -161,3 +232,88 @@ class SqliteGameRepository:
         args = (QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS, profile_id)
         row = await self._db.call(lambda c: c.execute(sql, args).fetchone())
         return int(row["qualified"]), float(row["seconds"])
+
+    async def missions_passed(
+        self, profile_id: str, start: str, end: str, mission_type: str | None = None
+    ) -> int:
+        """Missions passed in lessons that started in [start, end), of one type or of any."""
+        marks = ", ".join("?" for _ in PASSED_REASONS)
+        sql = (
+            "SELECT COUNT(*) FROM xp_events e JOIN lessons l ON l.id = e.lesson_id"
+            " LEFT JOIN missions m ON m.id = l.mission_id"
+            f" WHERE e.profile_id = ? AND e.reason IN ({marks})"
+            " AND l.started_at >= ? AND l.started_at < ? AND (? IS NULL OR m.type = ?)"
+        )
+        args = (profile_id, *PASSED_REASONS, start, end, mission_type, mission_type)
+        return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
+    async def reason_xp(self, profile_id: str, reason: str, start: str, end: str) -> int:
+        """XP one reason has moved in lessons that started in [start, end)."""
+        sql = (
+            "SELECT COALESCE(SUM(e.delta_applied), 0) FROM xp_events e"
+            " JOIN lessons l ON l.id = e.lesson_id WHERE e.profile_id = ? AND e.reason = ?"
+            " AND l.started_at >= ? AND l.started_at < ?"
+        )
+        args = (profile_id, reason, start, end)
+        return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
+    async def has_event(self, profile_id: str, reason: str, detail: str) -> bool:
+        sql = "SELECT 1 FROM xp_events WHERE profile_id = ? AND reason = ? AND detail = ? LIMIT 1"
+        args = (profile_id, reason, detail)
+        return bool(await self._db.call(lambda c: c.execute(sql, args).fetchone()))
+
+    async def ungraded(self, profile_id: str, start: str, end: str, tries: int) -> int:
+        """Lessons in [start, end) whose grade (and so their XP) is still to come."""
+        sql = (
+            "SELECT COUNT(*) FROM lessons WHERE profile_id = ? AND started_at >= ?"
+            " AND started_at < ? AND (status IN ('active', 'recorded')"
+            " OR (status = 'failed' AND eval_attempts < ?))"
+        )
+        args = (profile_id, start, end, tries)
+        return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
+    async def week_lessons(self, profile_id: str, start: str, end: str) -> tuple[WeekRow, ...]:
+        """Each lesson that started in [start, end): when, how long the learner spoke, how many
+        missions it passed, and whether it counted as practice at all."""
+        passed = ", ".join("?" for _ in PASSED_REASONS)
+        skipped = ", ".join("?" for _ in NOT_PRACTICE_REASONS)
+        events = "SELECT COUNT(*) FROM xp_events e WHERE e.lesson_id = l.id AND e.reason"
+        sql = (
+            f"SELECT l.started_at, l.learner_seconds, ({events} IN ({passed})) AS passed,"
+            f" ({events} NOT IN ({skipped})) AS counted"
+            " FROM lessons l WHERE l.profile_id = ? AND l.started_at >= ? AND l.started_at < ?"
+        )
+        args = (*PASSED_REASONS, *NOT_PRACTICE_REASONS, profile_id, start, end)
+        rows = await self._db.call(lambda c: c.execute(sql, args).fetchall())
+        return tuple(
+            WeekRow(
+                r["started_at"], float(r["learner_seconds"]), int(r["passed"]), bool(r["counted"])
+            )
+            for r in rows
+        )
+
+    async def migrate_curve(self, at: str) -> int:
+        """XP earned under the old level curve keeps its worth: the lifetime total is worked out
+        once and placed on the new curve. Returns how many profiles were moved."""
+
+        def run(c: sqlite3.Connection) -> int:
+            rows = c.execute(
+                "SELECT profile_id, level, xp FROM game_state WHERE total_xp = 0"
+                " AND (level > 1 OR xp > 0)"
+            ).fetchall()
+            for row in rows:
+                total = sum(_old_needed(n) for n in range(1, row["level"])) + row["xp"]
+                level, xp = migrate_level(total)
+                c.execute(
+                    "UPDATE game_state SET level = ?, xp = ?, total_xp = ? WHERE profile_id = ?",
+                    (level, xp, total, row["profile_id"]),
+                )
+                c.execute(
+                    "INSERT INTO xp_events (profile_id, lesson_id, reason, detail, delta_requested,"
+                    " delta_applied, level_after, xp_after, created_at)"
+                    " VALUES (?, NULL, 'migrated', ?, 0, 0, ?, ?, ?)",
+                    (row["profile_id"], f"{row['level']}→{level}", level, xp, at),
+                )
+            return len(rows)
+
+        return await self._db.call(run)

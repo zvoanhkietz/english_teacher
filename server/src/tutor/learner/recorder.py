@@ -24,6 +24,10 @@ class LessonStartInfo:
     mission_text: str | None = None
     mission_type: str | None = None
     keep_audio: bool = True  # lessons without a profile keep the old behaviour
+    band: int | None = None  # the band the mission is pitched at (its numbers follow from it)
+    exam: bool = False  # exam conditions: chat closed, no hints
+    goal_turns: int = 0  # learner turns the mission asks for (0: it does not count turns)
+    goal_rounds: int = 0  # rounds the mission asks for
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +36,10 @@ class LearnerTurnStats:
     seconds: float = 0.0
     mean_p: float | None = None
     latency_ms: int | None = None
+    speech_s: float | None = None
+    pauses: int | None = None
+    runs: int | None = None
+    saw_text: bool | None = None
 
 
 class LessonRecorder(Protocol):
@@ -55,6 +63,15 @@ class LessonRecorder(Protocol):
         self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
     ) -> None:
         """`text`: her English; `text_vi`: what she added in Vietnamese (kept as its own turn)."""
+        ...
+
+    def ai_cost(self, usd: float) -> None:
+        """What one of Emma's turns cost (USD, as Claude reports it)."""
+        ...
+
+    def pronounced(self, percent: int, text: str = "", weak: tuple[str, ...] = ()) -> None:
+        """How clearly the learner's latest turn, a practice sentence, was said (0..100),
+        with the sentence and the sounds that were off."""
         ...
 
     def mistake(self, kind: str, said: str, better: str, why_vi: str) -> None: ...
@@ -94,6 +111,12 @@ class NullRecorder:
     def teacher_turn(
         self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
     ) -> None:
+        return None
+
+    def ai_cost(self, usd: float) -> None:
+        return None
+
+    def pronounced(self, percent: int, text: str = "", weak: tuple[str, ...] = ()) -> None:
         return None
 
     def mistake(self, kind: str, said: str, better: str, why_vi: str) -> None:

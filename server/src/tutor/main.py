@@ -16,22 +16,39 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from tutor.api.accounts import AccessVerifier, Account, owns, resolve
+from tutor.api.course_routes import router as course_router
 from tutor.api.deps import same_token
 from tutor.api.router import router as api_router
 from tutor.api.schemas import failed
+from tutor.api.speak import router as speak_router
+from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
-from tutor.errors import ProtocolError, TutorError, ValidationFailed
+from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
+from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
-from tutor.learner.game import CHALLENGE_MIN_ROUNDS, QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
+from tutor.learner.grading import MIN_CHALLENGE_ROUNDS as CHALLENGE_MIN_ROUNDS
 from tutor.learner.service import LearnerService
+from tutor.learner.sqlite_competency import SqliteCompetencyRepository
 from tutor.learner.sqlite_game import SqliteGameRepository
 from tutor.learner.sqlite_repository import SqliteLessonRepository, SqliteProfileRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+from tutor.learner.sqlite_wallet import SqliteWalletRepository
 from tutor.llm.prompts import Feature
 from tutor.llm.vision_policy import VisionBudget
 from tutor.logging_setup import configure_logging
-from tutor.protocol import Hello, LessonGoal, Ready, StateMsg, decode_binary, parse_client_json
+from tutor.protocol import (
+    ErrorMsg,
+    Hello,
+    LessonGoal,
+    LessonStart,
+    Ready,
+    StateMsg,
+    decode_binary,
+    parse_client_json,
+)
 from tutor.session.journal import FileJournal
+from tutor.session.live import LESSON_BUSY_VI, SERVER_BUSY_VI, LiveLessons
 from tutor.session.orchestrator import Engines, Orchestrator
 from tutor.session.screening import prune_debug_audio
 from tutor.session.state import TurnRules
@@ -39,7 +56,6 @@ from tutor.store.db import Database
 
 log = structlog.get_logger(__name__)
 CLOSE_FORBIDDEN = 4403
-CLOSE_BUSY = 4409
 CLIENT_VERSION = "1"
 # HTTP status for each error code the REST API can return (anything else is a 500)
 HTTP_STATUS = {
@@ -79,6 +95,8 @@ def prompt_features(settings: Settings) -> frozenset[Feature]:
         features.add(Feature.AVATAR)
     if settings.camera_mode != "off":
         features.add(Feature.CAMERA)
+    if settings.pronunciation:
+        features.add(Feature.DRILL)
     return frozenset(features)
 
 
@@ -95,8 +113,10 @@ def build_real_engines(settings: Settings) -> Engines:
     turn = SmartTurnDetector(settings.smart_turn_repo, settings.smart_turn_file)
     en = KokoroEngine(settings.voice_en, settings.voice_en_pitch_semitones)
     vi = VieneuEngine(settings.voice_vi)
-    for engine in (stt, turn, en, vi):  # loaders run in parallel on their own threads
-        engine.wait_loaded()
+    pron = _pron_scorer(settings)
+    for engine in (stt, turn, en, vi, pron):  # loaders run in parallel on their own threads
+        if engine is not None:
+            engine.wait_loaded()
     token = settings.claude_oauth_token.get_secret_value() if settings.claude_oauth_token else None
     cfg = ClaudeConfig(
         build_system_prompt(prompt_features(settings)),
@@ -106,18 +126,30 @@ def build_real_engines(settings: Settings) -> Engines:
         token,
         disable_thinking=settings.disable_thinking,
     )
-    return Engines(
-        stt, turn, TtsRouter(en, vi, settings.tts_sample_rate), lambda: ClaudeLlmSession(cfg)
-    )
+    tts = TtsRouter(en, vi, settings.tts_sample_rate)
+    return Engines(stt, turn, tts, lambda: ClaudeLlmSession(cfg), pron)
+
+
+def _pron_scorer(settings: Settings) -> Wav2VecPronScorer | None:
+    if not settings.pronunciation:
+        return None
+    return Wav2VecPronScorer(settings.pron_repo)
 
 
 def build_fake_engines(settings: Settings) -> Engines:
-    from tutor.fakes import FAKE_RATE, FakeLlm, FakeStt, FakeTts, FakeTurnDetector
+    from tutor.fakes import (
+        FAKE_RATE,
+        FakeLlm,
+        FakePronScorer,
+        FakeStt,
+        FakeTts,
+        FakeTurnDetector,
+    )
     from tutor.tts.router import TtsRouter
 
-    return Engines(
-        FakeStt(), FakeTurnDetector(), TtsRouter(FakeTts(), FakeTts(), FAKE_RATE), FakeLlm
-    )
+    tts = TtsRouter(FakeTts(), FakeTts(), FAKE_RATE)
+    pron = FakePronScorer() if settings.pronunciation else None
+    return Engines(FakeStt(), FakeTurnDetector(), tts, FakeLlm, pron)
 
 
 def build_evaluator(settings: Settings) -> Evaluator:
@@ -153,6 +185,8 @@ def create_app(
             grade_min=(settings.eval_min_turns, settings.eval_min_seconds),
             roadmap_repo=SqliteRoadmapRepository(db),
             game_repo=SqliteGameRepository(db),
+            competency_repo=SqliteCompetencyRepository(db),
+            wallet_repo=SqliteWalletRepository(db),
         )
         await learner.startup()
         pruned = prune_debug_audio(settings.debug_audio_dir)
@@ -171,7 +205,12 @@ def create_app(
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.token = secrets.token_urlsafe(24)
-    app.state.active = False
+    app.state.live = LiveLessons(settings.max_live_lessons)
+    app.state.verifier = (
+        AccessVerifier(settings.cf_team_domain, settings.cf_aud)
+        if settings.cf_team_domain and settings.cf_aud
+        else None
+    )
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -201,6 +240,8 @@ def create_app(
         return JSONResponse(failed(ValidationFailed()), status_code=422)
 
     app.include_router(api_router)  # before the static mount, which would swallow /api
+    app.include_router(speak_router)
+    app.include_router(course_router)
 
     if web_dist is not None and web_dist.exists():
         app.mount("/", StaticFiles(directory=web_dist, html=True), name="web")
@@ -222,10 +263,11 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
     if not isinstance(hello, Hello) or not same_token(hello.token, app.state.token):
         await _safe_close(socket, CLOSE_FORBIDDEN)
         return
-    if app.state.active:
-        await _safe_close(socket, CLOSE_BUSY)
+    try:
+        account = await resolve(socket.headers, settings, app.state.verifier)
+    except TutorError:
+        await _safe_close(socket, CLOSE_FORBIDDEN)
         return
-    app.state.active = True
     journal = FileJournal(settings.journal_dir) if settings.journal_dir else None
     orch = Orchestrator(
         app.state.engines,
@@ -253,14 +295,37 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
             )
         )
         orch.send(StateMsg(state="idle"))
-        await _reader(socket, orch)
+        app.state.live.join(account.key, orch)
+        await _reader(socket, orch, LessonGate(app, account))
     finally:
-        app.state.active = False
+        app.state.live.leave(orch)
         writer.cancel()
         await orch.close()
 
 
-async def _reader(socket: WebSocket, orch: Orchestrator) -> None:
+class LessonGate:
+    """Decides whether a lesson may start on this connection: the profile must belong to the
+    account, the account must not be in a lesson elsewhere, and the Mac must have room."""
+
+    def __init__(self, app: FastAPI, account: Account) -> None:
+        self._app = app
+        self._account = account
+
+    async def refusal(self, orch: Orchestrator, start: LessonStart) -> ErrorMsg | None:
+        settings: Settings = self._app.state.settings
+        if start.profile_id is not None:
+            profile = await self._app.state.learner.profiles.find_by_id(start.profile_id)
+            if profile is None or not owns(self._account, profile, settings.owner_email):
+                return ErrorMsg(code="forbidden", message_vi=Forbidden.message_vi, recoverable=True)
+        why = self._app.state.live.refusal(self._account.key, orch)
+        if why is None:
+            return None
+        text = LESSON_BUSY_VI if why == "lesson_busy" else SERVER_BUSY_VI
+        log.info("ws.lesson_refused", reason=why)
+        return ErrorMsg(code=why, message_vi=text, recoverable=True)
+
+
+async def _reader(socket: WebSocket, orch: Orchestrator, gate: LessonGate) -> None:
     while True:
         try:
             message = await socket.receive()
@@ -272,7 +337,13 @@ async def _reader(socket: WebSocket, orch: Orchestrator) -> None:
             if message.get("bytes") is not None:
                 orch.on_binary(*decode_binary(message["bytes"]))
             elif message.get("text") is not None:
-                orch.on_json(parse_client_json(message["text"]))
+                msg = parse_client_json(message["text"])
+                if isinstance(msg, LessonStart) and not orch.in_lesson:
+                    refused = await gate.refusal(orch, msg)
+                    if refused is not None:
+                        orch.send(refused)
+                        continue
+                orch.on_json(msg)
         except TutorError as exc:
             log.warning("ws.bad_message", code=exc.code, detail=str(exc)[:120])
             orch.send_error(exc)

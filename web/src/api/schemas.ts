@@ -1,5 +1,6 @@
 /** Shapes returned by the REST API (mirror of server/src/tutor/api/schemas.py). */
 import { z } from "zod";
+import { courseSchema } from "./course-schemas";
 
 export const profileSchema = z.object({
   id: z.string(),
@@ -13,6 +14,8 @@ export const profileSchema = z.object({
   keepAudio: z.boolean().default(false),
   goalCefr: z.string().nullable().default(null),
   goalMonths: z.number().default(4),
+  /** Days a week the learner committed to; a week short of it costs XP. */
+  commitDays: z.number().default(5),
 });
 export type Profile = z.infer<typeof profileSchema>;
 
@@ -44,7 +47,17 @@ export const missionSchema = z.object({
   titleVi: z.string(),
   whyVi: z.string(),
   source: z.string(),
+  /** suggested | active | done | failed | skipped */
   status: z.string(),
+  /** drill | standard | long | maintenance | placement | checkpoint */
+  kind: z.string().default(""),
+  /** What it pays when passed. */
+  xp: z.number().default(0),
+  band: z.number().nullable().default(null),
+  /** Set for the three missions of a day (ISO date). */
+  dueOn: z.string().nullable().default(null),
+  slot: z.number().nullable().default(null),
+  targetSkill: z.string().default(""),
 });
 export type Mission = z.infer<typeof missionSchema>;
 
@@ -54,6 +67,7 @@ export const gameSummarySchema = z.object({
   xpNeeded: z.number(),
   streak: z.number(),
   bestStreak: z.number(),
+  totalXp: z.number().default(0),
 });
 export type GameSummary = z.infer<typeof gameSummarySchema>;
 
@@ -78,18 +92,81 @@ export const badgeSchema = z.object({
 });
 export type Badge = z.infer<typeof badgeSchema>;
 
+const pair = z.tuple([z.number(), z.number()]);
+
+/** This week's quest: each pair is [done, needed]. */
+export const questSchema = z.object({
+  days: pair,
+  missions: pair,
+  minutes: pair,
+  done: z.boolean(),
+  reward: z.number().default(200),
+  commitDays: z.number().default(5),
+});
+export type Quest = z.infer<typeof questSchema>;
+
 export const gameSchema = z.object({
   summary: gameSummarySchema,
   badges: z.array(badgeSchema),
   ledger: z.array(ledgerSchema),
+  quest: questSchema.nullable().catch(null).default(null),
 });
 export type Game = z.infer<typeof gameSchema>;
+
+export const abilitySchema = z.object({
+  skill: z.string(),
+  points: z.number(),
+  band: z.string(),
+  measured: z.boolean(),
+  declining: z.boolean().default(false),
+  atGate: z.boolean().default(false),
+  lost: z.number().default(0),
+  lastEvidenceOn: z.string().nullable().default(null),
+});
+export type Ability = z.infer<typeof abilitySchema>;
 
 export const checkinSchema = z.object({
   changes: z.array(ledgerSchema),
   game: gameSummarySchema,
+  /** Skills that are sinking for lack of practice. */
+  declining: z.array(abilitySchema).catch([]).default([]),
 });
 export type Checkin = z.infer<typeof checkinSchema>;
+
+export const competencySchema = z.object({
+  skills: z.array(abilitySchema),
+  overall: z.number().nullable(),
+  band: z.string().nullable(),
+});
+export type Competency = z.infer<typeof competencySchema>;
+
+/** Exams the learner can take: the placement test, and one per skill at the top of its band. */
+export const examsSchema = z.object({
+  placement: z.boolean().default(false),
+  gates: z
+    .array(
+      z.object({
+        skill: z.string(),
+        /** The band the exam opens ("B1"). */
+        toBand: z.string(),
+        open: z.boolean(),
+        /** Set while waiting after a failed try (ISO date). */
+        retryOn: z.string().nullable().default(null),
+      }),
+    )
+    .default([]),
+});
+export type Exams = z.infer<typeof examsSchema>;
+
+export const evidenceSchema = z.object({
+  skill: z.string(),
+  source: z.string(),
+  detail: z.string().default(""),
+  weight: z.number(),
+  value: z.number(),
+  before: z.number(),
+  after: z.number(),
+});
 
 export const homeSchema = z.object({
   profile: profileSchema,
@@ -106,6 +183,13 @@ export const homeSchema = z.object({
     })
     .nullable()
     .default(null),
+  competency: competencySchema.nullable().catch(null).default(null),
+  quest: questSchema.nullable().catch(null).default(null),
+  exams: examsSchema.nullable().catch(null).default(null),
+  /** Credit in the wallet (1 credit = 1 000 đ); null from an older server. */
+  balance: z.number().nullable().catch(null).default(null),
+  /** The course that runs now. */
+  course: courseSchema.nullable().catch(null).default(null),
   activity: z.array(z.object({ day: z.string(), minutes: z.number() })).default([]),
   weekXp: z.number().default(0),
   roadmap: z
@@ -188,6 +272,8 @@ export type AiReport = z.infer<typeof aiReportSchema>;
 export const rulesSchema = z.object({
   type: z.string(),
   scored: z.boolean(),
+  /** Exam conditions apply: chat closed, no hints. */
+  exam: z.boolean().default(false),
   howTo: z.array(z.string()),
   xp: z.array(z.object({ text: z.string(), delta: z.string() })),
   note: z.string(),
@@ -205,6 +291,25 @@ export const roundSchema = z.object({
   solved: z.boolean().catch(true),
   percent: z.number().nullable().catch(null),
 });
+
+/** The lesson's mission as it was judged (server: learner/criteria.py). */
+export const missionResultSchema = z.object({
+  type: z.string().catch(""),
+  kind: z.string().catch(""),
+  band: z.number().nullable().catch(null),
+  stake: z.number().catch(0),
+  passed: z.boolean(),
+  score: z.number().catch(0),
+  threshold: z.number().catch(0),
+  excellent: z.boolean().catch(false),
+  abandoned: z.boolean().catch(false),
+  reduced: z.boolean().catch(false),
+  why_vi: z.string().catch(""),
+  /** Score and threshold are points on one scale; null from reports stored before the flag. */
+  scored: z.boolean().nullable().catch(null).default(null),
+  target_skill: z.string().catch("").default(""),
+});
+export type MissionResult = z.infer<typeof missionResultSchema>;
 
 export const reportSchema = z.object({
   // a challenge played in a lesson too short to grade has a challenge but no scores
@@ -231,6 +336,7 @@ export const reportSchema = z.object({
     .nullable()
     .catch(null)
     .default(null),
+  mission: missionResultSchema.nullable().catch(null).default(null),
 });
 export type Report = z.infer<typeof reportSchema>;
 
@@ -253,6 +359,9 @@ export const lessonDetailSchema = z.object({
   mission: missionSchema.nullable().catch(null).default(null),
   xp: z.array(ledgerSchema).catch([]).default([]),
   badges: z.array(badgeSchema).catch([]).default([]),
+  evidence: z.array(evidenceSchema).catch([]).default([]),
+  /** The skills today, for those this lesson did not measure. */
+  competency: competencySchema.nullable().optional().catch(null),
 });
 export type LessonDetail = z.infer<typeof lessonDetailSchema>;
 
@@ -277,6 +386,9 @@ export const notebookSchema = z.object({
     }),
   ),
   words: z.array(z.object({ en: z.string(), vi: z.string(), count: z.number() })),
+  /** How many there are in all (the lists hold the first `limit`). */
+  mistakesTotal: z.number().optional(),
+  wordsTotal: z.number().optional(),
 });
 export type Notebook = z.infer<typeof notebookSchema>;
 
@@ -292,4 +404,5 @@ export interface ProfileInput {
   readonly keepAudio?: boolean;
   readonly goalCefr?: string | null;
   readonly goalMonths?: number;
+  readonly commitDays?: number;
 }

@@ -16,9 +16,18 @@ import structlog
 
 from tutor.errors import EvaluationError, NotFoundError, TutorError, ValidationFailed
 from tutor.learner import challenges as ch
+from tutor.learner.checkpoint import PLACEMENT, PLACEMENT_TURNS
+from tutor.learner.competency_service import (
+    CompetencyService,
+    CompetencyView,
+    mission_band,
+)
+from tutor.learner.course_service import CourseService, CourseView
+from tutor.learner.criteria import Criteria, criteria_for
 from tutor.learner.dashboard import ACTIVITY_DAYS, DayActivity, Triangle, activity, triangle
+from tutor.learner.effort import DEFAULT_COMMIT_DAYS, GameState, QuestView, clamp_commit_days
 from tutor.learner.evaluator import EvalInput, Evaluator
-from tutor.learner.game import GameState
+from tutor.learner.exam_service import ExamService, ExamsView
 from tutor.learner.game_service import GameService
 from tutor.learner.goal import DEFAULT_GOAL_MONTHS, GoalView, goal_view
 from tutor.learner.grading import (
@@ -29,8 +38,16 @@ from tutor.learner.grading import (
     Grader,
 )
 from tutor.learner.memory import MAX_FACTS, MAX_RECAPS, MAX_RECURRING, build_profile_text
-from tutor.learner.missions import Mission
-from tutor.learner.models import Lesson, LessonEnd, Mistake, Profile, ProfileKind, Turn
+from tutor.learner.missions import DailyHints, Mission
+from tutor.learner.models import (
+    Lesson,
+    LessonEnd,
+    Mistake,
+    Profile,
+    ProfileKind,
+    PronAttempt,
+    Turn,
+)
 from tutor.learner.notebook import (
     MAX_MISTAKES,
     MAX_WORD_LESSONS,
@@ -39,12 +56,14 @@ from tutor.learner.notebook import (
     review_brief,
 )
 from tutor.learner.recorder import LearnerTurnStats, LessonStartInfo, Notify, RoundNotify
-from tutor.learner.report import AiReport
+from tutor.learner.report import CEFR_ORDER, AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.roadmap import RoadmapView
 from tutor.learner.roadmap_service import RoadmapService
+from tutor.learner.sqlite_competency import EvidenceRow, SqliteCompetencyRepository
 from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+from tutor.learner.sqlite_wallet import SqliteWalletRepository
 
 log = structlog.get_logger(__name__)
 # Emma's own level guess (<level> tag) only sets the level of a profile that has none yet;
@@ -53,6 +72,7 @@ LEVEL_MIN_CONFIDENCE = 0.5
 TREND_LESSONS = 20
 MAX_NOTE_CHARS = 160
 MAX_TURN_CHARS = 4000
+MAX_WEAK_SOUNDS = 12  # kept per practice sentence
 WRITE_DRAIN_TIMEOUT_S = 10.0  # closing a lesson never waits longer than this for its writes
 SHUTDOWN_GRACE_S = 5.0
 
@@ -82,6 +102,8 @@ class LessonDetail:
     mission: Mission | None = None
     xp: tuple[LedgerRow, ...] = ()
     badges: tuple[EarnedBadge, ...] = ()
+    evidence: tuple[EvidenceRow, ...] = ()  # what this lesson showed about each skill
+    competency: CompetencyView | None = None  # the skills today, for those it did not measure
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +118,11 @@ class HomeView:
     week_xp: int = 0
     level_view: RoadmapView | None = None
     goal: GoalView | None = None
+    competency: CompetencyView | None = None
+    quest: QuestView | None = None
+    exams: ExamsView | None = None
+    course: CourseView | None = None
+    balance: int | None = None  # credit in the wallet
 
 
 class LearnerService:
@@ -109,6 +136,8 @@ class LearnerService:
         grade_min: tuple[int, float] = (MIN_LEARNER_TURNS, MIN_DURATION_S),
         roadmap_repo: SqliteRoadmapRepository | None = None,
         game_repo: SqliteGameRepository | None = None,
+        competency_repo: SqliteCompetencyRepository | None = None,
+        wallet_repo: SqliteWalletRepository | None = None,
     ) -> None:
         self.profiles = profiles
         self.lessons = lessons
@@ -121,6 +150,13 @@ class LearnerService:
             lambda: self.clock().isoformat(),
             *grade_min,
         )
+        # competency first: the level it sets is what the roadmap and the game then see
+        self.competency: CompetencyService | None = None
+        if competency_repo is not None:
+            self.competency = CompetencyService(
+                competency_repo, profiles, lessons, lambda: self.clock()
+            )
+            self.grader.after.append(self.competency.after_grade)
         self.roadmap: RoadmapService | None = None
         if roadmap_repo is not None:
             self.roadmap = RoadmapService(
@@ -128,10 +164,35 @@ class LearnerService:
             )
             self.grader.context = self.roadmap.grade_context
             self.grader.after.append(self.roadmap.after_grade)
+            if self.competency is not None:
+                self.roadmap.band_of = self._band_of
+            self.roadmap.daily_hints = self._daily_hints
+            self.roadmap.today = lambda: self.clock().astimezone().date().isoformat()
+        self.exams: ExamService | None = None
+        if roadmap_repo is not None and self.competency is not None:
+            self.exams = ExamService(
+                roadmap_repo, self.competency, lambda: self.clock(), self.make_id
+            )
+            if self.roadmap is not None:
+                self.roadmap.exam_open = self.exams.may_take
         self.game: GameService | None = None
         if game_repo is not None:  # after the roadmap: badges look at its new progress
             self.game = GameService(game_repo, profiles, roadmap_repo, lambda: self.clock())
             self.grader.after.append(self.game.after_grade)
+        self.courses: CourseService | None = None
+        if wallet_repo is not None and game_repo is not None and roadmap_repo is not None:
+            self.courses = CourseService(
+                wallet_repo,
+                game_repo,
+                roadmap_repo,
+                profiles,
+                lambda: self.clock(),
+                self.make_id,
+                self._overall_band,
+            )
+            self.grader.after.append(self.courses.after_grade)  # after the XP: needs the judge
+            if self.roadmap is not None:
+                self.roadmap.final_open = self.courses.may_take
         self._tasks: set[asyncio.Task[Any]] = set()
         self._closers: set[asyncio.Task[Any]] = set()
 
@@ -143,8 +204,15 @@ class LearnerService:
         self.spawn(self._catch_up(), "grade-pending")
 
     async def _catch_up(self) -> None:
-        """At start: grade what was left ungraded, then give XP to graded lessons without it."""
+        """At start: grade what was left ungraded, then count graded lessons that were never
+        counted (their evidence about the skills first, then their XP)."""
+        if self.game is not None:
+            await self.game.startup()
         await self.grade_pending()
+        if self.competency is not None:
+            from tutor.learner.backfill import backfill_competency
+
+            await backfill_competency(self.competency, self.profiles, self.lessons)
         if self.game is not None:
             from tutor.learner.backfill import backfill_xp
 
@@ -231,8 +299,11 @@ class LearnerService:
         keep_audio: bool = False,
         goal_cefr: str | None = None,
         goal_months: int = DEFAULT_GOAL_MONTHS,
+        commit_days: int = DEFAULT_COMMIT_DAYS,
+        owner_email: str | None = None,
     ) -> Profile:
         profile = Profile(
+            owner_email=owner_email,
             id=self.make_id(),
             name=name.strip(),
             kind=kind,
@@ -244,12 +315,21 @@ class LearnerService:
             goal_cefr=goal_cefr,
             goal_months=goal_months,
             goal_set_at=self.clock().isoformat() if goal_cefr else None,
+            commit_days=clamp_commit_days(commit_days),
         )
         log.info("learner.profile_created", profile=profile.id, kind=kind)
-        return await self.profiles.create(profile)
+        created = await self.profiles.create(profile)
+        if self.courses is not None:
+            await self.courses.balance(created.id)  # the free credit
+        return created
 
     async def update_profile(self, profile_id: str, **changes: Any) -> Profile:
         current = await self.get_profile(profile_id)
+        goal_fields = {"goal_cefr", "goal_months", "commit_days"}
+        if self.courses is not None and goal_fields & set(changes):
+            course = await self.courses.view(current)
+            if course is not None:
+                raise ValidationFailed("the goal is set by the running course")
         cleaned: dict[str, Any] = {
             k: v.strip() if isinstance(v, str) else v for k, v in changes.items()
         }
@@ -272,7 +352,8 @@ class LearnerService:
         profile = await self.get_profile(profile_id)
         lessons, total = await self.lessons.find_by_profile(profile_id, 1, recent)
         ideas = await self.roadmap.suggestions(profile) if self.roadmap else ()
-        game = (await self.game.view(profile_id, ledger=0)).state if self.game else None
+        played = await self.game.view(profile_id, ledger=0) if self.game else None
+        game = played.state if played else None
         now = self.clock()
         today = now.astimezone().date()
         since = (now - timedelta(days=ACTIVITY_DAYS)).isoformat()
@@ -297,6 +378,11 @@ class LearnerService:
             )
             if road
             else None,
+            await self.competency.view(profile_id) if self.competency else None,
+            played.quest if played else None,
+            await self.exams.view(profile_id) if self.exams else None,
+            await self.courses.view(profile) if self.courses else None,
+            await self.courses.balance(profile_id) if self.courses else None,
         )
 
     async def lessons_page(
@@ -322,6 +408,8 @@ class LearnerService:
             await self.roadmap.mission_of(lesson) if self.roadmap else None,
             xp,
             badges,
+            await self.competency.lesson_evidence(lesson_id) if self.competency else (),
+            await self.competency.view(lesson.profile_id) if self.competency else None,
         )
 
     async def review_words(self, profile_id: str, n: int = 8) -> str:
@@ -354,6 +442,49 @@ class LearnerService:
         if self.game is None:
             raise NotFoundError("game")
         return self.game
+
+    async def _daily_hints(self, profile: Profile) -> DailyHints:
+        """What today's missions are built around: a skill that is sinking, else the weakest
+        one that has a number; and something from the notebook to review."""
+        focus, sinking = None, False
+        if self.competency is not None:
+            view = await self.competency.view(profile.id)
+            known = [s for s in view.skills if s.measured]
+            falling = [s for s in known if s.declining]
+            pick = min(falling or known, key=lambda s: s.points, default=None)
+            focus, sinking = (pick.skill if pick else None), bool(falling)
+        book = await self.notebook(profile.id)
+        what = "mistakes" if book.mistakes else "words" if book.words else None
+        review = (what, review_brief(book, what)) if what else None
+        return DailyHints(focus, sinking, review)
+
+    async def _band_of(self, profile: Profile, mission_type: str) -> int:
+        """The band a mission of this type is pitched at for this learner."""
+        states = await self.require_competency().states(profile.id)
+        return mission_band(mission_type, states, profile.cefr)
+
+    def require_competency(self) -> CompetencyService:
+        if self.competency is None:
+            raise NotFoundError("competency")
+        return self.competency
+
+    async def _overall_band(self, profile: Profile) -> int:
+        """The band of the overall level today (the profile's own level until one is measured)."""
+        if self.competency is not None:
+            view = await self.competency.view(profile.id)
+            if view.band in CEFR_ORDER:
+                return CEFR_ORDER.index(str(view.band))
+        return CEFR_ORDER.index(profile.cefr) if profile.cefr in CEFR_ORDER else 0
+
+    def require_courses(self) -> CourseService:
+        if self.courses is None:
+            raise NotFoundError("courses")
+        return self.courses
+
+    def require_exams(self) -> ExamService:
+        if self.exams is None:
+            raise NotFoundError("exams")
+        return self.exams
 
     def require_roadmap(self) -> RoadmapService:
         if self.roadmap is None:
@@ -397,10 +528,15 @@ class _Active:
     level: tuple[str, float] | None = None
     last_learner: Turn | None = None  # may still be retracted if they keep talking
     mission_type: str | None = None
+    criteria: Criteria | None = None  # what the mission asks at its band (None: no mission)
     model: str = ""  # shadowing: the sentence Emma asked them to repeat
-    attempt: tuple[str, float | None] | None = None  # shadowing: what they said, its clarity
+    # shadowing: what they said, Whisper's confidence, and the phoneme scorer's clarity
+    attempt: tuple[str, float | None, int | None] | None = None
     last_latency: int | None = None
+    # a practice sentence just measured; kept once Emma answers it (the turn may still change)
+    pron_pending: PronAttempt | None = None
     last_said: str = ""  # the learner's latest turn (a story part is scored on it)
+    ai_cost_usd: float = 0.0  # what Claude charged for Emma's turns so far
 
     def next_seq(self) -> int:
         self.seq += 1
@@ -428,25 +564,34 @@ class ServiceRecorder:
         profile = await svc.get_profile(profile_id)
         text = await svc.memory_for(profile)
         started = svc.clock()
-        lesson = Lesson(
-            id=svc.make_id(),
-            profile_id=profile.id,
-            started_at=started.isoformat(),
-            mission_id=mission_id,
-        )
+        lesson = Lesson(id=svc.make_id(), profile_id=profile.id, started_at=started.isoformat())
         await svc.lessons.create(lesson)
-        mission, kind = None, None
+        mission, kind, band, begun = None, None, None, None
         if mission_id and svc.roadmap is not None:
-            started_mission = await svc.roadmap.start(profile.id, mission_id, lesson.id)
-            if started_mission is not None:
-                mission, kind = started_mission
-                if kind == "vocab_guess":
+            begun = await svc.roadmap.start(profile, mission_id, lesson.id)
+            if begun is not None:  # only a mission really started belongs to the lesson
+                await svc.lessons.set_mission(lesson.id, mission_id)
+                lesson = replace(lesson, mission_id=mission_id)
+                mission, kind, band = begun.text, begun.type, begun.band
+                if kind == "vocab_guess" and not begun.exam:
                     mission += await svc.review_words(profile.id)
-        active = _Active(lesson, started, mission_type=kind)
+        asked = criteria_for(kind, band) if band is not None else None
+        active = _Active(lesson, started, mission_type=kind, criteria=asked)
         self._active = active
         svc.spawn(_write_loop(active.queue), f"record-{lesson.id[:8]}")
         log.info("learner.lesson_started", lesson=lesson.id, profile=profile.id)
-        return LessonStartInfo(lesson.id, text, mission, kind, profile.keep_audio)
+        placement = begun is not None and begun.kind == PLACEMENT
+        return LessonStartInfo(
+            lesson.id,
+            text,
+            mission,
+            kind,
+            profile.keep_audio,
+            band,
+            exam=begun is not None and begun.exam,
+            goal_turns=PLACEMENT_TURNS if placement else (asked.turns if asked else 0),
+            goal_rounds=asked.rounds if asked and not placement else 0,
+        )
 
     def learner_turn(self, text: str, stats: LearnerTurnStats) -> None:
         active = self._active
@@ -457,7 +602,7 @@ class ServiceRecorder:
         active.last_latency = stats.latency_ms
         active.last_said = text.strip()
         if active.mission_type == "shadowing" and active.model:
-            active.attempt = (text.strip(), stats.mean_p)
+            active.attempt = (text.strip(), stats.mean_p, None)
         turn = Turn(
             active.lesson.id,
             active.next_seq(),
@@ -468,6 +613,10 @@ class ServiceRecorder:
             len(text.split()),
             stats.mean_p,
             stats.latency_ms,
+            speech_s=stats.speech_s,
+            pauses=stats.pauses,
+            runs=stats.runs,
+            saw_text=stats.saw_text,
         )
         active.last_learner = turn
         active.queue.put_nowait(lambda: self._service.lessons.append_turn(turn))
@@ -479,9 +628,14 @@ class ServiceRecorder:
             return
         active.last_learner = None
         active.attempt = None  # the whole turn comes again
+        active.pron_pending = None
         active.learner_turns -= 1
         active.learner_seconds -= turn.seconds or 0.0
         active.queue.put_nowait(lambda: self._service.lessons.delete_turn(turn.lesson_id, turn.seq))
+
+    def ai_cost(self, usd: float) -> None:
+        if self._active is not None and usd > 0:
+            self._active.ai_cost_usd += usd
 
     def teacher_turn(
         self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
@@ -491,8 +645,11 @@ class ServiceRecorder:
             return
         active.last_learner = None  # she answered it: that turn stands
         self._score_attempt(active)
-        if active.mission_type == "shadowing":
-            active.model = ch.model_sentence(text)
+        self._keep_pron(active)
+        if active.mission_type == "shadowing" and not interrupted:
+            # "One more time!" names no sentence: the one she asked for before still stands;
+            # nor does a turn that was cut off in the middle of its sentence
+            active.model = ch.model_sentence(text) or active.model
         if closing:
             active.recap = (text or text_vi).strip()
         for said, lang in ((text, "en"), (text_vi, "vi")):
@@ -511,6 +668,25 @@ class ServiceRecorder:
         )
         active.queue.put_nowait(lambda: self._service.lessons.append_turn(turn))
 
+    def pronounced(self, percent: int, text: str = "", weak: tuple[str, ...] = ()) -> None:
+        active = self._active
+        if active is None:
+            return
+        if active.attempt is not None:
+            said, mean_p, _ = active.attempt
+            active.attempt = (said, mean_p, percent)
+        if text.strip():
+            active.pron_pending = PronAttempt(text.strip()[:200], percent, weak[:MAX_WEAK_SOUNDS])
+
+    def _keep_pron(self, active: _Active) -> None:
+        attempt, active.pron_pending = active.pron_pending, None
+        if attempt is None:
+            return
+        lesson_id, at = active.lesson.id, self._service.clock().isoformat()
+        active.queue.put_nowait(
+            lambda: self._service.lessons.append_pron_attempt(lesson_id, attempt, at)
+        )
+
     def round(self, attrs: dict[str, str]) -> None:
         active = self._active
         if active is None:
@@ -523,25 +699,30 @@ class ServiceRecorder:
         kind = attrs.get("kind", "")
         item = " ".join(attrs.get("item", "").split())[:120]
         yes = attrs.get("correct", attrs.get("solved", "yes")).lower() in ("yes", "true", "1")
+        needs = active.criteria
         if kind == "vocab":
             hints = min(ch.VOCAB_MAX_HINTS, max(0, _int(attrs.get("hints"))))
             meaning = " ".join(attrs.get("meaning_vi", "").split())[:160]
+            allowed = needs.max_hints if needs and needs.max_hints else ch.VOCAB_MAX_HINTS
             return ch.Round(
                 "vocab",
                 item,
-                ch.vocab_points(hints, yes),
+                ch.vocab_points(hints, yes, allowed),
                 meaning_vi=meaning,
                 hints=hints,
                 solved=yes,
             )
         if kind == "quick":
-            return ch.Round("quick", item, ch.quick_points(yes, active.last_latency), solved=yes)
+            fast = needs.fast_ms if needs and needs.fast_ms else ch.QUICK_FAST_MS
+            points = ch.quick_points(yes, active.last_latency, fast)
+            return ch.Round("quick", item, points, solved=yes)
         if kind == "question":
             return ch.Round("question", item, ch.QUESTION_POINTS if yes else 0, solved=yes)
         if kind == "story":
             on_topic = attrs.get("on_topic", "yes").lower() != "no"
             said = active.last_said
-            points = ch.story_points(len(said.split()), on_topic)
+            full = needs.part_words if needs and needs.part_words else ch.STORY_FULL_WORDS
+            points = ch.story_points(len(said.split()), on_topic, full)
             return ch.Round("story", item or said[:80], points, said=said[:200], solved=on_topic)
         if kind == "clarify":
             asked = attrs.get("asked", "yes" if yes else "no")
@@ -554,9 +735,11 @@ class ServiceRecorder:
         """Shadowing: the learner's repeat stands once Emma answers it; score it now."""
         if active.attempt is None or not active.model:
             return
-        said, mean_p = active.attempt
+        said, mean_p, pron_percent = active.attempt
         active.attempt = None
-        percent = ch.shadow_percent(active.model, said, mean_p)
+        if not ch.attempted(active.model, said, pron_percent):
+            return  # they asked or said something else: that is not a failed repeat
+        percent = ch.shadow_percent(active.model, said, mean_p, pron_percent)
         scored = ch.Round(
             "shadow", active.model[:200], round(percent / 10), said=said[:200], percent=percent
         )
@@ -617,6 +800,7 @@ class ServiceRecorder:
         svc = self._service
         lesson = active.lesson
         self._score_attempt(active)  # the last repeat, if Emma never answered it
+        self._keep_pron(active)
         active.queue.put_nowait(None)  # stops the write loop after everything queued so far
         try:
             await asyncio.wait_for(active.queue.join(), WRITE_DRAIN_TIMEOUT_S)
@@ -635,6 +819,7 @@ class ServiceRecorder:
         )
         try:
             await svc.lessons.finish(end)
+            await svc.lessons.add_ai_cost(lesson.id, active.ai_cost_usd)
             await self._first_level(lesson.profile_id, active.level)
         except TutorError:
             log.exception("learner.finish_failed", lesson=lesson.id)

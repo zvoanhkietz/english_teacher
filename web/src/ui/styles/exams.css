@@ -1,0 +1,102 @@
+/* ---------- exams: placement, the test that opens a band, the commitment (simulated) ---------- */
+.placement-card {
+  border: 2px solid var(--violet);
+}
+
+.placement-card .card-head .today-xp {
+  margin-left: auto;
+}
+
+.placement-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding-left: 20px;
+}
+
+.exam-gates {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--violet-soft);
+}
+
+.exam-gates-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.exam-gate-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exam-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.exam-skill {
+  min-width: 84px;
+  font-weight: 800;
+}
+
+.exam-note {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.primary.small {
+  padding: 6px 14px;
+  font-size: 14px;
+}
+
+.exam-gate.waiting button {
+  cursor: not-allowed;
+}
+
+/* ---------- the call screen during an exam ---------- */
+.exam-badge {
+  gap: 6px;
+  background: var(--violet);
+  color: #fff;
+  font-weight: 800;
+}
+
+.exam-badge[hidden] {
+  display: none;
+}
+
+.app[data-exam="true"] .chat-toggle {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app[data-exam="true"] .hint-fab,
+.app[data-exam="true"] .hint {
+  display: none;
+}
+
+/* the sheet before an exam */
+.challenge-sheet.is-exam {
+  border-top: 6px solid var(--violet);
+}
+
+.exam-conditions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--violet-soft);
+  font-weight: 700;
+}

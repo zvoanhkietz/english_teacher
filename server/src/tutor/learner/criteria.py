@@ -1,0 +1,224 @@
+"""What a mission asks of the learner, by the band of the skill it trains (pure).
+
+The same kind of mission gets harder as the learner gets better: longer sentences to repeat,
+longer and faster stories, fewer hints, a higher score to pass. The XP it pays does not grow
+with it (learner/effort.py), so effort is harder to earn the better you are.
+
+`judge` decides whether a finished mission was passed. It is the one place that decides it:
+the roadmap, the XP and the report all read its result.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tutor.learner.challenges import SCORED
+
+HIGHEST_BAND = 3  # B2: beyond it the B2 demands stay (C1 and C2 learners are rare here)
+EXCELLENT_MARGIN = 20  # this far above the pass mark is an excellent result
+FULL_LISTENING_FROM_BAND = 1  # from A2 a listening mission pays in full only with chat closed
+
+
+@dataclass(frozen=True, slots=True)
+class Criteria:
+    """One row of the table: a kind of mission at one band."""
+
+    rounds: int  # rounds to play (scored challenges)
+    pass_score: int  # challenge score 0..100 needed to pass
+    sentence_words: int = 0  # shadowing: longest model sentence
+    story_words: int = 0  # listen_story: length of the story
+    slow: bool = False  # listen_story: Emma speaks slowly
+    need_right: int = 0  # listen_story: right answers needed (out of `rounds`)
+    fast_ms: int = 0  # quick_fire: an answer this fast scores in full
+    max_hints: int = 0  # vocab_guess: hints before the word is given away
+    part_words: int = 0  # story_build: words for a part to score in full
+    turns: int = 0  # conversation: learner turns needed
+    talk_share: float = 0.0  # conversation: share of the talking that must be the learner's
+    max_vi_turns: int = 0  # conversation: Vietnamese turns allowed
+
+
+def _rows(*rows: Criteria) -> tuple[Criteria, ...]:
+    return rows
+
+
+# one row per band: A1, A2, B1, B2
+TABLE: dict[str, tuple[Criteria, ...]] = {
+    "shadowing": _rows(
+        Criteria(6, 60, sentence_words=5),
+        Criteria(6, 65, sentence_words=8),
+        Criteria(8, 70, sentence_words=12),
+        Criteria(8, 75, sentence_words=16),
+    ),
+    "listen_story": _rows(
+        Criteria(3, 66, story_words=40, slow=True, need_right=2),
+        Criteria(4, 75, story_words=70, slow=True, need_right=3),
+        Criteria(5, 80, story_words=110, need_right=4),
+        Criteria(5, 80, story_words=160, need_right=4),
+    ),
+    "quick_fire": _rows(
+        Criteria(6, 60, fast_ms=4000),
+        Criteria(8, 65, fast_ms=3000),
+        Criteria(10, 70, fast_ms=3000),
+        Criteria(10, 75, fast_ms=2500),
+    ),
+    "vocab_guess": _rows(
+        Criteria(6, 60, max_hints=5),
+        Criteria(6, 65, max_hints=4),
+        Criteria(8, 70, max_hints=3),
+        Criteria(8, 75, max_hints=3),
+    ),
+    "story_build": _rows(
+        Criteria(4, 60, part_words=8),
+        Criteria(4, 65, part_words=12),
+        Criteria(5, 70, part_words=18),
+        Criteria(5, 75, part_words=25),
+    ),
+    "clarify": _rows(Criteria(4, 60), Criteria(5, 65), Criteria(6, 70), Criteria(6, 75)),
+    "free_talk": _rows(
+        Criteria(0, 0, turns=6, talk_share=0.35, max_vi_turns=2),
+        Criteria(0, 0, turns=8, talk_share=0.40, max_vi_turns=1),
+        Criteria(0, 0, turns=10, talk_share=0.45),
+        Criteria(0, 0, turns=12, talk_share=0.50),
+    ),
+}
+TABLE["role_play"] = TABLE["free_talk"]
+
+
+def criteria_for(mission_type: str | None, band: int) -> Criteria:
+    rows = TABLE.get(mission_type or "", TABLE["free_talk"])
+    return rows[max(0, min(HIGHEST_BAND, band))]
+
+
+def is_scored(mission_type: str | None) -> bool:
+    return mission_type in SCORED
+
+
+@dataclass(frozen=True, slots=True)
+class MissionFacts:
+    """What happened in the lesson, as far as passing the mission goes."""
+
+    challenge_score: int | None = None
+    challenge_rounds: int = 0
+    learner_turns: int = 0
+    talk_share: float | None = None
+    vi_turns: int = 0
+    overall: int | None = None  # the lesson's score
+    goal_reached: bool | None = None  # the grader's verdict on the mission's goal
+    saw_text_share: float | None = None
+    duration_s: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class MissionResult:
+    passed: bool
+    score: int  # what was achieved
+    threshold: int  # what was needed
+    excellent: bool = False
+    abandoned: bool = False  # stopped before it could be judged
+    reduced: bool = False  # a listening mission done with the transcript open: half the XP
+    why_vi: str = ""  # one line for the learner
+
+
+ABANDONED_ROUNDS_SHARE = 0.5  # fewer than half the rounds played: it was not really tried
+ABANDONED_TURNS_SHARE = 0.5
+
+
+def judge(
+    mission_type: str | None, band: int, facts: MissionFacts, asked: Criteria | None = None
+) -> MissionResult:
+    """Was the mission passed? `asked` replaces the table's row (an exam brings its own)."""
+    c = asked or criteria_for(mission_type, band)
+    if is_scored(mission_type):
+        return _judge_scored(mission_type or "", band, c, facts)
+    return _judge_talk(c, facts)
+
+
+def _judge_scored(kind: str, band: int, c: Criteria, f: MissionFacts) -> MissionResult:
+    score = f.challenge_score or 0
+    if f.challenge_rounds < c.rounds * ABANDONED_ROUNDS_SHARE:
+        why = f"Mới chơi {f.challenge_rounds}/{c.rounds} vòng"
+        return MissionResult(False, score, c.pass_score, abandoned=True, why_vi=why)
+    enough = f.challenge_rounds >= c.rounds
+    passed = enough and score >= c.pass_score
+    if not enough:
+        why = f"Chơi {f.challenge_rounds}/{c.rounds} vòng: chưa đủ số vòng"
+    elif passed:
+        why = f"Đạt {score} điểm (cần {c.pass_score})"
+    else:
+        why = f"Được {score} điểm, cần {c.pass_score}"
+    read = (
+        kind == "listen_story"
+        and band >= FULL_LISTENING_FROM_BAND
+        and (f.saw_text_share is None or f.saw_text_share > 0)
+    )
+    return MissionResult(
+        passed,
+        score,
+        c.pass_score,
+        excellent=passed and score >= c.pass_score + EXCELLENT_MARGIN,
+        reduced=passed and read,
+        why_vi=why + (", nhưng có mở khung chat" if passed and read else ""),
+    )
+
+
+def _judge_talk(c: Criteria, f: MissionFacts) -> MissionResult:
+    if f.learner_turns < c.turns * ABANDONED_TURNS_SHARE:
+        why = f"Mới nói {f.learner_turns}/{c.turns} lượt"
+        return MissionResult(False, f.overall or 0, 0, abandoned=True, why_vi=why)
+    share = f.talk_share or 0.0
+    missing = []
+    if f.learner_turns < c.turns:
+        missing.append(f"nói {f.learner_turns}/{c.turns} lượt")
+    if share < c.talk_share:
+        missing.append(
+            f"bạn nói {round(share * 100)}% thời gian (cần {round(c.talk_share * 100)}%)"
+        )
+    if f.vi_turns > c.max_vi_turns:
+        missing.append(f"{f.vi_turns} lượt tiếng Việt (tối đa {c.max_vi_turns})")
+    if f.goal_reached is False:
+        missing.append("chưa đạt mục tiêu của nhiệm vụ")
+    passed = not missing
+    score = f.overall or 0
+    threshold = round(c.talk_share * 100)
+    why = "Đạt mọi yêu cầu" if passed else "Chưa đạt: " + "; ".join(missing)
+    return MissionResult(passed, score, threshold, why_vi=why)
+
+
+def describe_for_teacher(mission_type: str | None, band: int) -> str:
+    """The numbers of this mission at this band, for Emma (English)."""
+    c = criteria_for(mission_type, band)
+    if mission_type == "shadowing":
+        return f"{c.rounds} sentences, each at most {c.sentence_words} words."
+    if mission_type == "listen_story":
+        pace = "slowly" if c.slow else "at normal speed"
+        return (
+            f"The story is about {c.story_words} words, told {pace}; then exactly "
+            f"{c.rounds} comprehension questions."
+        )
+    if mission_type == "quick_fire":
+        return f"{c.rounds} questions."
+    if mission_type == "vocab_guess":
+        return f"{c.rounds} words; at most {c.max_hints} hints a word, then tell it."
+    if mission_type == "story_build":
+        return f"{c.rounds} parts; a good part is {c.part_words} words or more."
+    if mission_type == "clarify":
+        return f"{c.rounds} rounds."
+    return f"Keep it going for at least {c.turns} learner turns and let them do the talking."
+
+
+def describe_for_learner(mission_type: str | None, band: int, asked: Criteria | None = None) -> str:
+    """What it takes to pass, for the learner (Vietnamese)."""
+    c = asked or criteria_for(mission_type, band)
+    if is_scored(mission_type):
+        base = f"Chơi đủ {c.rounds} vòng và đạt từ {c.pass_score} điểm."
+        if mission_type == "listen_story":
+            base = f"Trả lời đúng ít nhất {c.need_right}/{c.rounds} câu hỏi."
+            if band >= FULL_LISTENING_FROM_BAND:
+                base += " Đóng khung chat suốt bài để được đủ XP."
+        return base
+    vi = (
+        "không nói tiếng Việt"
+        if c.max_vi_turns == 0
+        else f"tối đa {c.max_vi_turns} lượt tiếng Việt"
+    )
+    return f"Nói ít nhất {c.turns} lượt, bạn nói từ {round(c.talk_share * 100)}% thời gian, {vi}."

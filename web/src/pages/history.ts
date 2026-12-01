@@ -1,7 +1,8 @@
-/** All finished lessons of a learner, newest first, a page at a time. */
+/** All finished lessons of a learner, newest first; "Xem thêm" adds the next, older page. */
 import type { Lesson, PageMeta, TrendPoint } from "../api/schemas";
 import { type ChartPoint, lineChart } from "../ui/chart";
 import { el, replaceChildren } from "../ui/dom";
+import { loadMoreButton } from "../ui/load-more";
 import { dateText, type LessonRow, lessonRow } from "./format";
 import { lessonList } from "./home";
 import { errorBox } from "./profiles";
@@ -12,8 +13,9 @@ export interface HistoryView {
   readonly state: "loading" | "error" | "ready";
   readonly rows: readonly LessonRow[];
   readonly emptyText: string | null;
-  readonly pageText: string;
-  readonly prevPage: number | null;
+  /** "20/57 buổi" when not all are shown. */
+  readonly countText: string;
+  /** The page "Xem thêm" loads; null when everything is shown. */
   readonly nextPage: number | null;
   readonly error: string | null;
   /** Overall score of the latest graded lessons, oldest first (needs two to draw a line). */
@@ -43,23 +45,21 @@ export function historyView(
       state: error ? "error" : "loading",
       rows: [],
       emptyText: null,
-      pageText: "",
-      prevPage: null,
+      countText: "",
       nextPage: null,
       error,
       trend: [],
       trendText: "",
     };
   }
-  const { total, page, limit } = data.meta;
-  const pages = Math.max(1, Math.ceil(total / limit));
+  const { total, page } = data.meta;
+  const shown = data.items.length;
   return {
     state: "ready",
     rows: data.items.map((x) => lessonRow(x, now)),
     emptyText: total === 0 ? "Chưa có buổi học nào." : null,
-    pageText: pages > 1 ? `Trang ${page}/${pages}` : "",
-    prevPage: page > 1 ? page - 1 : null,
-    nextPage: page < pages ? page + 1 : null,
+    countText: shown < total ? `${shown}/${total} buổi` : "",
+    nextPage: shown < total ? page + 1 : null,
     error,
     trend: points,
     trendText: trendSummary(points),
@@ -86,18 +86,12 @@ export function renderHistory(root: HTMLElement, vm: HistoryView, on: HistoryHan
   }
   if (vm.emptyText) children.push(el("p", { class: "muted", text: vm.emptyText }));
   if (vm.rows.length > 0) children.push(lessonList(vm.rows, on.onOpenLesson));
-  if (vm.pageText) {
-    const prev = el("button", { class: "ghost", type: "button", text: "← Mới hơn" });
-    const next = el("button", { class: "ghost", type: "button", text: "Cũ hơn →" });
-    prev.disabled = vm.prevPage === null;
-    next.disabled = vm.nextPage === null;
-    prev.addEventListener("click", () => vm.prevPage !== null && on.onPage(vm.prevPage));
-    next.addEventListener("click", () => vm.nextPage !== null && on.onPage(vm.nextPage));
+  const next = vm.nextPage;
+  if (next !== null) {
     children.push(
       el("div", { class: "pager" }, [
-        prev,
-        el("span", { class: "muted", text: vm.pageText }),
-        next,
+        el("span", { class: "muted", text: vm.countText }),
+        loadMoreButton(() => on.onPage(next), "Xem buổi cũ hơn"),
       ]),
     );
   }

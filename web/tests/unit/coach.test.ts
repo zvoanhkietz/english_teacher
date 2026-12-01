@@ -25,6 +25,7 @@ const kiet: Profile = {
   keepAudio: false,
   goalCefr: null,
   goalMonths: 4,
+  commitDays: 5,
 };
 const lesson: Lesson = {
   id: "l1",
@@ -53,8 +54,22 @@ const idea: Mission = {
   whyVi: "Luyện hỏi giá",
   source: "starter",
   status: "suggested",
+  kind: "long",
+  xp: 100,
+  band: null,
+  dueOn: "2026-12-01",
+  slot: 1,
+  targetSkill: "",
 };
-const game = { level: 3, xp: 40, xpNeeded: 180, streak: 2, bestStreak: 4 };
+const game = { level: 3, xp: 40, xpNeeded: 180, streak: 2, bestStreak: 4, totalXp: 360 };
+const quest = {
+  days: [2, 5] as [number, number],
+  missions: [3, 10] as [number, number],
+  minutes: [9, 20] as [number, number],
+  done: false,
+  reward: 200,
+  commitDays: 5,
+};
 const home: Home = {
   profile: kiet,
   recentLessons: [lesson],
@@ -62,6 +77,11 @@ const home: Home = {
   suggestions: [idea],
   game,
   triangle: null,
+  competency: null,
+  quest,
+  exams: null,
+  balance: null,
+  course: null,
   activity: [],
   weekXp: 0,
   roadmap: null,
@@ -76,6 +96,7 @@ const detail: LessonDetail = {
   mission: null,
   xp: [],
   badges: [],
+  evidence: [],
 };
 const roadmap: Roadmap = {
   current: "A1",
@@ -137,8 +158,9 @@ function setup(opts: SetupOptions = {}) {
       words: [{ en: "pillow", vi: "cái gối", count: 1 }],
     })),
     review: vi.fn(async () => ({ ...idea, id: "m7", type: "vocab_guess", titleVi: "Ôn từ mới" })),
-    game: vi.fn(async () => ({ summary: game, badges: [], ledger: [] })),
-    checkin: vi.fn(async () => ({ changes: [], game })),
+    game: vi.fn(async () => ({ summary: game, badges: [], ledger: [], quest })),
+    checkin: vi.fn(async () => ({ changes: [], game, declining: [] })),
+    openExam: vi.fn(async () => ({ ...idea, id: "x1", kind: "placement", source: "exam" })),
     updateProfile: vi.fn(async (_id: string, patch: Partial<ProfileInput>) => ({
       ...kiet,
       ...patch,
@@ -148,6 +170,7 @@ function setup(opts: SetupOptions = {}) {
     rules: vi.fn(async (_id: string, type: string) => ({
       type,
       scored: false,
+      exam: false,
       howTo: ["Trò chuyện tự nhiên."],
       xp: [
         { text: "Hoàn thành buổi", delta: "+20" },
@@ -285,7 +308,7 @@ describe("Coach", () => {
     t.coach.start();
     await flush();
     expect(t.api.lessons).toHaveBeenCalledWith("p1", 1, 20);
-    (t.page.querySelectorAll(".pager button")[1] as HTMLButtonElement).click();
+    (t.page.querySelector("[data-testid=load-more]") as HTMLButtonElement).click();
     await flush();
     expect(t.api.lessons).toHaveBeenLastCalledWith("p1", 2, 20);
     t.click('[data-lesson="l1"]');
@@ -355,7 +378,8 @@ describe("Coach", () => {
     t.coach.start();
     waiting[0]?.({ items: [lesson], meta: { total: 60, page: 1, limit: 20 } });
     await flush();
-    const next = () => (t.page.querySelectorAll(".pager button")[1] as HTMLButtonElement).click();
+    const next = () =>
+      (t.page.querySelector("[data-testid=load-more]") as HTMLButtonElement).click();
     next(); // page 2 requested...
     const second = waiting[1];
     await flush();
@@ -365,7 +389,7 @@ describe("Coach", () => {
     await flush();
     second?.({ items: [], meta: { total: 60, page: 2, limit: 20 } }); // the old answer arrives late
     await flush();
-    expect(t.page.textContent).toContain("Trang 1/3");
+    expect(t.page.textContent).toContain("1/60 buổi");
   });
 
   it("switches profile from the rail and sees all lessons from home", async () => {
@@ -378,7 +402,7 @@ describe("Coach", () => {
     await flush();
     t.click('[data-lesson="l1"]');
     await flush();
-    t.shell.profileButton.click();
+    t.go("#/profiles"); // "Đổi hồ sơ" in the account menu
     expect(t.hash()).toBe("#/profiles");
     await flush();
     expect(t.page.querySelector('[data-profile="p1"]')).not.toBeNull();
@@ -451,6 +475,7 @@ describe("Coach", () => {
     // the rules come first; nothing starts until "Bắt đầu"
     const sheet = t.shell.root.querySelector("[data-testid=challenge-sheet]");
     expect(sheet?.textContent).toContain("Hoàn thành buổi");
+    expect(sheet?.textContent).toContain("+100 XP khi đạt"); // what this mission pays
     expect(t.api.rules).toHaveBeenCalledWith("p1", "role_play");
     expect(t.lessonPort.start).not.toHaveBeenCalled();
     (t.shell.root.querySelector("[data-testid=challenge-start]") as HTMLButtonElement).click();
@@ -502,19 +527,20 @@ describe("Coach", () => {
     expect(t.lessonPort.start).not.toHaveBeenCalled();
   });
 
-  it("opening the app charges missed days once and says so", async () => {
+  it("opening the app closes a short week once and says so", async () => {
     const timers: (() => void)[] = [];
     const lost = {
       lessonId: null,
-      reason: "missed_day",
-      detail: "",
-      delta: -15,
+      reason: "missed_days",
+      detail: "2",
+      delta: -80,
       applied: -15,
       levelAfter: 3,
       xpAfter: 25,
       at: "",
     };
-    const checkin = vi.fn(async () => ({ changes: [lost, { ...lost, applied: -10 }], game }));
+    const quest = { ...lost, reason: "weekly_missed", detail: "", delta: -100, applied: -10 };
+    const checkin = vi.fn(async () => ({ changes: [lost, quest], game, declining: [] }));
     const t = setup({
       saved: "p1",
       hash: "#/home",
@@ -524,7 +550,9 @@ describe("Coach", () => {
     t.coach.start();
     await flush();
     expect(t.shell.toast.hidden).toBe(false);
-    expect(t.shell.toast.textContent).toContain("Bạn đã nghỉ 2 ngày: −25 XP");
+    expect(t.shell.toast.textContent).toContain(
+      "Tuần trước bạn học thiếu 2 ngày so với cam kết: −25 XP",
+    );
     expect(t.shell.railXp.querySelector('[aria-label="Cấp 3"]')).not.toBeNull();
     for (const run of timers) run();
     expect(t.shell.toast.hidden).toBe(true);
@@ -653,7 +681,7 @@ describe("Coach", () => {
     (t.page.querySelector("[data-topic=m1] .topic-skip") as HTMLButtonElement).click();
     await flush();
     const undo = t.shell.toast.querySelector(".toast-action") as HTMLButtonElement;
-    expect(t.shell.toast.textContent).toContain("Đã bỏ qua chủ đề.");
+    expect(t.shell.toast.textContent).toContain("Đã bỏ qua nhiệm vụ.");
     undo.click();
     await flush();
     expect(t.api.restoreMission).toHaveBeenCalledWith("p1", "m1");
@@ -683,5 +711,119 @@ describe("Coach", () => {
     room.value = "cafe";
     room.dispatchEvent(new Event("change"));
     expect(set).toHaveBeenCalledWith("background", "cafe");
+  });
+
+  it("opens the placement test: its own rules first, then a lesson under exam conditions", async () => {
+    const placement = {
+      ...idea,
+      id: "x0",
+      type: "free_talk",
+      titleVi: "Bài xếp lớp",
+      whyVi: "Để biết bạn đang ở bậc nào",
+      kind: "placement",
+      source: "exam",
+      xp: 100,
+    };
+    const rules = vi.fn(async (_id: string, type: string) => ({
+      type,
+      scored: false,
+      exam: true,
+      howTo: ["Bốn phần.", "Để hoàn thành: nói ít nhất 8 lượt."],
+      xp: [{ text: "Hoàn thành bài xếp lớp (một lần)", delta: "+100" }],
+      note: "",
+    }));
+    const t = setup({
+      saved: "p1",
+      hash: "#/home",
+      api: {
+        home: vi.fn(async () => ({ ...home, exams: { placement: true, gates: [] } })),
+        openExam: vi.fn(async () => placement),
+        rules,
+      },
+    });
+    t.coach.start();
+    await flush();
+    t.click("[data-testid=placement-start]");
+    await flush();
+    expect(t.api.openExam).toHaveBeenCalledWith("p1", null);
+    expect(rules).toHaveBeenCalledWith("p1", "free_talk", "x0"); // the rules of this very mission
+    const sheet = t.shell.root.querySelector("[data-testid=challenge-sheet]") as HTMLElement;
+    expect(sheet.dataset.exam).toBe("true");
+    expect(sheet.textContent).toContain("+100 XP khi hoàn thành");
+    expect(t.lessonPort.start).not.toHaveBeenCalled();
+    (t.shell.root.querySelector("[data-testid=challenge-start]") as HTMLButtonElement).click();
+    expect(t.lessonPort.start).toHaveBeenCalledWith({
+      id: "x0",
+      type: "free_talk",
+      titleVi: "Bài xếp lớp",
+      goalVi: "Bài kiểm tra: khung chat đóng, không có gợi ý",
+      exam: true,
+    });
+    expect(t.hash()).toBe("#/lesson");
+  });
+
+  it("opens a skill's exam, and says so kindly when it is not open any more", async () => {
+    const ability = { skill: "grammar", points: 199, band: "A2", measured: true, atGate: true };
+    const withGate = {
+      ...home,
+      competency: {
+        skills: [{ ...ability, declining: false, lost: 0, lastEvidenceOn: null }],
+        overall: 199,
+        band: "A2",
+      },
+      exams: {
+        placement: false,
+        gates: [{ skill: "grammar", toBand: "B1", open: true, retryOn: null }],
+      },
+    };
+    const homeCalls = vi.fn(async () => withGate);
+    const openExam = vi
+      .fn<CoachApi["openExam"]>()
+      .mockResolvedValueOnce({ ...idea, id: "x2", type: "quick_fire", kind: "checkpoint", xp: 400 })
+      .mockRejectedValueOnce(new ApiError("validation_failed", "Không hợp lệ", 422))
+      .mockRejectedValueOnce(new ApiError("storage", "Máy chủ đang bận.", 500));
+    const t = setup({ saved: "p1", hash: "#/home", api: { home: homeCalls, openExam } });
+    t.coach.start();
+    await flush();
+    t.click("[data-exam=grammar] button");
+    await flush();
+    expect(openExam).toHaveBeenCalledWith("p1", "grammar");
+    expect(t.api.rules).toHaveBeenCalledWith("p1", "quick_fire", "x2");
+    expect(t.shell.root.querySelector("[data-testid=challenge-sheet]")?.textContent).toContain(
+      "+400 XP khi đạt",
+    );
+    (t.shell.root.querySelector(".challenge-sheet .ghost") as HTMLButtonElement).click();
+    const loads = homeCalls.mock.calls.length;
+    t.click("[data-exam=grammar] button"); // taken in another tab meanwhile: 422
+    await flush();
+    expect(t.shell.toast.hidden).toBe(false);
+    expect(t.shell.toast.textContent).toContain("Bài kiểm tra này chưa mở");
+    expect(homeCalls.mock.calls.length).toBe(loads + 1); // the page shows what is true now
+    expect(t.shell.root.querySelector("[data-testid=challenge-sheet]")).toBeNull();
+    t.click("[data-exam=grammar] button"); // another failure keeps the server's own words
+    await flush();
+    expect(t.shell.toast.textContent).toBe("Máy chủ đang bận.");
+    expect(t.lessonPort.start).not.toHaveBeenCalled();
+  });
+
+  it("on opening the app, says which skills are sinking", async () => {
+    const sinking = {
+      skill: "listening",
+      points: 238,
+      band: "B1",
+      measured: true,
+      declining: true,
+      atGate: false,
+      lost: 12,
+      lastEvidenceOn: "2026-10-20",
+    };
+    const checkin = vi.fn(async () => ({ changes: [], game, declining: [sinking] }));
+    const t = setup({ saved: "p1", hash: "#/home", api: { checkin } });
+    t.coach.start();
+    await flush();
+    expect(t.shell.toast.hidden).toBe(false);
+    expect(t.shell.toast.textContent).toBe(
+      "Kỹ năng Nghe (−12 điểm) đang giảm vì lâu chưa luyện. Làm nhiệm vụ ôn trong “Hôm nay” để giữ lại nhé.",
+    );
   });
 });

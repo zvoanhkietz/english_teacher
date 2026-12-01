@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-LEVEL_TITLES = {5: "Người nói tự tin", 10: "Người kể chuyện", 20: "Bậc thầy hội thoại"}
+LEVEL_TITLES = {5: "Người nói tự tin", 10: "Người kể chuyện", 20: "Cao thủ hội thoại"}
 LISTENING_BADGE_SCORE = 90
 
 
@@ -28,9 +28,9 @@ _FIXED = (
     Badge("no_hint", "Tự lực", "Một buổi đạt chuẩn không bấm gợi ý", "💪"),
     Badge("no_vietnamese", "Toàn tiếng Anh", "Một buổi đạt chuẩn không nói tiếng Việt", "🇬🇧"),
     Badge("listening_90", "Đôi tai vàng", "Điểm Nghe từ 90 trở lên", "🎧"),
-    Badge("cefr_up", "Lên trình độ", "Trình độ CEFR của bạn tăng một bậc", "📈"),
+    Badge("cefr_up", "Lên bậc", "Bậc chung (CEFR) của bạn tăng thêm một bậc", "📈"),
     *(
-        Badge(f"roadmap_{lv}", f"Xong lộ trình {lv}", f"Đạt 6/8 kỹ năng cấp {lv}", "🗺️")
+        Badge(f"roadmap_{lv}", f"Xong lộ trình {lv}", f"Xong 6/8 kỹ năng của trạm {lv}", "🗺️")
         for lv in ("A1", "A2", "B1", "B2")
     ),
 )

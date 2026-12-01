@@ -356,7 +356,7 @@ select:focus-visible {
   }
 }
 
-.done {
+.controls .done {
   justify-self: start;
   font: inherit;
   font-size: 14px;

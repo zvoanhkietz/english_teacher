@@ -7,6 +7,8 @@ export interface LessonMission {
   readonly type: string;
   readonly titleVi: string;
   readonly goalVi: string;
+  /** An exam: the chat stays closed and there are no hints from the first moment. */
+  readonly exam?: boolean;
 }
 
 export interface MissionCardElements {
@@ -47,7 +49,8 @@ export function missionCardView(
   return {
     hidden: false,
     type: mission.type,
-    title: `${kind}: ${mission.titleVi}`,
+    // an exam's title already says what it is ("Kiểm tra lên B1: Phát âm")
+    title: mission.exam ? mission.titleVi : `${kind}: ${mission.titleVi}`,
     goal: mission.goalVi,
   };
 }

@@ -7,7 +7,7 @@ from typing import Literal
 
 from tutor.learner.curriculum_data import SKILL_ROWS, STARTER_ROWS
 
-LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2")
+LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1")
 MISSION_TYPES: tuple[str, ...] = (
     "free_talk",
     "role_play",
@@ -57,10 +57,10 @@ def skills_for(level: str) -> tuple[Skill, ...]:
 
 
 def level_of(cefr: str | None) -> str:
-    """The roadmap level for a CEFR level (C1/C2 learners work on B2; unknown starts at A1)."""
+    """The roadmap level for a CEFR level (C2 learners work on C1; unknown starts at A1)."""
     if cefr in LEVELS:
         return str(cefr)
-    return "B2" if cefr in ("C1", "C2") else "A1"
+    return "C1" if cefr == "C2" else "A1"
 
 
 def next_level(level: str) -> str | None:

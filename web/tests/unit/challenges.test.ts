@@ -10,20 +10,48 @@ import { roundCardView, showRoundCard } from "../../src/ui/round-card";
 const rules = {
   type: "vocab_guess",
   scored: true,
-  howTo: ["Emma đọc định nghĩa.", "Đúng ngay: 10 điểm."],
-  xp: [
-    { text: "Điểm thử thách", delta: "+điểm÷4" },
-    { text: "Bỏ dở buổi", delta: "−10" },
+  exam: false,
+  howTo: [
+    "Emma đọc định nghĩa.",
+    "Đúng ngay: 10 điểm.",
+    "Để đạt: Chơi đủ 6 vòng và đạt từ 65 điểm.",
   ],
-  note: "XP không xuống dưới 0.",
+  xp: [
+    { text: "Đạt nhiệm vụ", delta: "+40" },
+    { text: "Bỏ dở giữa chừng", delta: "−20" },
+    { text: "Cùng một loại nhiệm vụ lần thứ 3 trong ngày", delta: "còn 50%" },
+  ],
+  note: "XP là điểm nỗ lực.",
 };
 
 describe("rules before a challenge", () => {
   it("splits XP rules into gains and losses", () => {
     const vm = challengeSheetView({ type: "vocab_guess", title: "Đồ dùng", why: "" }, rules);
     expect(vm.kind).toBe("Đoán từ");
-    expect(vm.gains.map((r) => r.delta)).toEqual(["+điểm÷4"]);
-    expect(vm.losses.map((r) => r.delta)).toEqual(["−10"]);
+    expect(vm.gains.map((r) => r.delta)).toEqual(["+40"]);
+    expect(vm.losses.map((r) => r.delta)).toEqual(["−20", "còn 50%"]);
+  });
+
+  it("sets what it takes to pass apart from how to play, and shows what the mission pays", () => {
+    const brief = { type: "vocab_guess", title: "Đồ dùng", why: "", xp: 40 };
+    const vm = challengeSheetView(brief, rules);
+    expect(vm.howTo).toEqual(["Emma đọc định nghĩa.", "Đúng ngay: 10 điểm."]);
+    expect(vm.pass).toBe("Chơi đủ 6 vòng và đạt từ 65 điểm.");
+    expect(vm.stake).toBe("+40 XP khi đạt");
+    const host = document.createElement("div");
+    openChallengeSheet(host, vm, vi.fn());
+    expect(host.querySelector("[data-testid=pass-rule]")?.textContent).toContain("Chơi đủ 6 vòng");
+    expect(host.querySelectorAll(".howto li")).toHaveLength(2);
+    expect(host.querySelector(".today-xp")?.textContent).toBe("+40 XP khi đạt");
+    // talking without a mission: nothing is judged, nothing is staked
+    const free = challengeSheetView(
+      { type: "free_talk", title: "Nói tự do", why: "" },
+      { ...rules, howTo: ["Trò chuyện tự nhiên với Emma."] },
+    );
+    expect([free.pass, free.stake]).toEqual(["", ""]);
+    host.replaceChildren();
+    openChallengeSheet(host, free, vi.fn());
+    expect(host.querySelector("[data-testid=pass-rule]")).toBeNull();
   });
 
   it("starts only on Bắt đầu; Escape or a click outside means later", () => {
@@ -127,7 +155,7 @@ describe("the challenge in the report", () => {
 
 describe("the road", () => {
   it("each stretch has its vehicle, and wide screens zigzag further", () => {
-    expect(LEVELS.map((l) => l.vehicle)).toEqual(["bike", "moped", "motorbike", "car"]);
+    expect(LEVELS.map((l) => l.vehicle)).toEqual(["bike", "moped", "motorbike", "car", "plane"]);
     const skills = Array.from({ length: 8 }, (_, i) => ({
       id: `s${i}`,
       missionTypes: [],

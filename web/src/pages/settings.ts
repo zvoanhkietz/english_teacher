@@ -1,7 +1,7 @@
 /** Settings of the current learner: edit the profile, export or delete all of their data. */
 import type { Profile, ProfileInput } from "../api/schemas";
 import { el, replaceChildren } from "../ui/dom";
-import { errorBox, field, goalFields, readProfileForm } from "./profiles";
+import { commitField, errorBox, field, goalFields, readProfileForm } from "./profiles";
 
 const GOALS = [5, 10, 15, 20, 30] as const;
 
@@ -18,15 +18,22 @@ export interface SettingsViewModel {
   readonly profile: Profile | null;
   readonly notice: string;
   readonly error: string | null;
+  /** A course runs: it sets the goal and the days a week, which cannot be changed here. */
+  readonly courseLocked: boolean;
 }
+
+export const COURSE_LOCK_NOTE =
+  "Đang có khoá học: mục tiêu và số ngày học mỗi tuần theo khoá học, không đổi được cho đến khi khoá kết thúc.";
 
 export function settingsView(
   profile: Profile | null,
   error: string | null,
   notice = "",
   looks: Looks | null = null,
+  courseLocked = false,
 ): SettingsViewModel {
   return {
+    courseLocked,
     looks,
     state: profile ? "ready" : error ? "error" : "loading",
     profile,
@@ -79,7 +86,21 @@ function lookSection(looks: Looks, on: SettingsHandlers): HTMLElement {
   ]);
 }
 
-function editForm(p: Profile, on: SettingsHandlers): HTMLElement {
+/** The goal selects are kept but cannot be changed while a course runs. */
+function lockGoal(selects: readonly HTMLSelectElement[], row: HTMLElement): void {
+  for (const s of selects) s.disabled = true;
+  row.append(
+    el("p", { class: "field-hint", "data-testid": "course-lock", text: COURSE_LOCK_NOTE }),
+  );
+}
+
+/** Without the goal fields: the server refuses them while a course runs. */
+export function withoutGoal(input: ProfileInput): ProfileInput {
+  const { goalCefr: _g, goalMonths: _m, commitDays: _d, ...rest } = input;
+  return rest;
+}
+
+function editForm(p: Profile, on: SettingsHandlers, locked = false): HTMLElement {
   const name = el("input", { type: "text", name: "name", maxlength: "40", value: p.name });
   const kind = el("select", { name: "kind" }, [
     el("option", { value: "adult", text: "Người lớn" }),
@@ -95,6 +116,8 @@ function editForm(p: Profile, on: SettingsHandlers): HTMLElement {
   );
   goal.value = String(p.dailyGoalMin);
   const target = goalFields(p.goalCefr, p.goalMonths);
+  const commit = commitField(p.commitDays);
+  if (locked) lockGoal([target.level, target.months, commit.select], commit.row);
   const audio = el("input", { type: "checkbox", name: "keepAudio" });
   audio.checked = p.keepAudio;
   const problem = el("p", { class: "form-error", role: "alert" });
@@ -107,6 +130,7 @@ function editForm(p: Profile, on: SettingsHandlers): HTMLElement {
     field("Sở thích", interests),
     target.row,
     field("Mỗi ngày", goal),
+    commit.row,
     el("label", { class: "field check" }, [
       audio,
       el("span", {
@@ -128,13 +152,15 @@ function editForm(p: Profile, on: SettingsHandlers): HTMLElement {
       goal: goal.value,
       goalCefr: target.level.value,
       goalMonths: target.months.value,
+      commitDays: commit.select.value,
     });
     problem.hidden = result.ok;
     if (!result.ok) {
       problem.textContent = result.message;
       return;
     }
-    on.onSave({ ...result.input, keepAudio: audio.checked });
+    const input = { ...result.input, keepAudio: audio.checked };
+    on.onSave(locked ? withoutGoal(input) : input);
   });
   return form;
 }
@@ -190,7 +216,7 @@ export function renderSettings(
   if (vm.error) children.push(errorBox(vm.error, vm.profile ? null : on.onRetry));
   if (vm.notice) children.push(el("p", { class: "notice", role: "status", text: vm.notice }));
   if (vm.profile) {
-    children.push(editForm(vm.profile, on));
+    children.push(editForm(vm.profile, on, vm.courseLocked));
     if (vm.looks) children.push(lookSection(vm.looks, on));
     children.push(dataSection(vm.profile, on));
   }

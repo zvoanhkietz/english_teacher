@@ -53,8 +53,63 @@ def test_reads_structured_output_plain_json_and_the_wrapped_form():
     import json
 
     assert parse_report(FAKE_REPORT, None).cefr == "A2"
-    assert parse_report(None, json.dumps(FAKE_REPORT)).fluency == 3
-    assert parse_report({"output": FAKE_REPORT}, None).comprehension == 4
+    plain = parse_report(None, json.dumps(FAKE_REPORT))
+    assert [e.skill for e in plain.estimates][:2] == ["listening", "fluency"]
+    wrapped = parse_report({"output": FAKE_REPORT}, None)
+    assert wrapped.estimates[0].level == "A2" and wrapped.estimates[0].within == "high"
+
+
+def test_estimates_are_absolute_values_and_malformed_ones_are_dropped_not_fatal():
+    report = parse_report(
+        {
+            **FAKE_REPORT,
+            "estimates": [
+                {"skill": "listening", "level": "B1", "within": "low", "confidence": 0.9},
+                {"skill": "listening", "level": "C2"},  # a second opinion on the same skill
+                {"skill": "pronunciation", "level": "B1"},  # she cannot hear it
+                {"skill": "grammar", "level": "Z9"},
+                "nonsense",
+                {"skill": "vocabulary", "level": "A2", "evidence_vi": "x" * 500},
+            ],
+        },
+        None,
+    )
+    assert [(e.skill, e.level) for e in report.estimates] == [
+        ("listening", "B1"),
+        ("vocabulary", "A2"),
+    ]
+    assert report.estimates[0].value == pytest.approx(2.17)  # B1 is band 2, "low" is 0.17 in
+    assert report.estimates[1].within == "mid" and len(report.estimates[1].evidence_vi) == 160
+
+
+def test_an_old_report_with_relative_ratings_still_reads():
+    old = {k: v for k, v in FAKE_REPORT.items() if k != "estimates"}
+    report = parse_report(
+        {
+            **old,
+            "range": 3,
+            "accuracy": 2,
+            "fluency": 4,
+            "interaction": 4,
+            "coherence": 3,
+            "comprehension": 5,
+        },
+        None,
+    )
+    assert report.estimates == [] and report.accuracy == 2 and report.comprehension == 5
+
+
+def test_the_schema_asks_for_estimates_and_never_for_the_old_ratings():
+    import json
+
+    from tutor.learner.report import json_schema
+
+    schema = json_schema()
+    assert "estimates" in schema["properties"] and "estimates" in schema["required"]
+    assert not {"range", "accuracy", "coherence", "comprehension"} & set(schema["properties"])
+    assert "$ref" not in json.dumps(schema) and "$defs" not in schema
+    skill = schema["properties"]["estimates"]["items"]["properties"]["skill"]
+    assert "pronunciation" not in skill["enum"] and "listening" in skill["enum"]
 
 
 @pytest.mark.parametrize(

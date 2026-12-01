@@ -10,25 +10,12 @@ import {
   smoothPath,
 } from "../../src/pages/roadmap";
 import { activityChart, dayBars } from "../../src/ui/activity";
+import { paintBanner } from "../../src/ui/connection";
 import { el } from "../../src/ui/dom";
 import { badgeLook, lineIcon, missionLook } from "../../src/ui/icons";
-import { cornerPoint, polygon, skillTriangle } from "../../src/ui/radar";
-import { buildShell, renderConnection, renderShell } from "../../src/ui/shell";
+import { buildShell, renderShell } from "../../src/ui/shell";
 
 const NOW = new Date(2026, 11, 2, 9, 0);
-
-describe("skill triangle", () => {
-  it("puts Nói on top and scales each corner by its score", () => {
-    const top = cornerPoint(0, 1);
-    expect(top.x).toBeCloseTo(120);
-    expect(cornerPoint(0, 0.5).y).toBeGreaterThan(top.y);
-    expect(cornerPoint(120, 2)).toEqual(cornerPoint(120, 1)); // clamped
-    expect(polygon([0, 0, 0]).split(" ")).toHaveLength(3);
-    const svg = skillTriangle({ speaking: 41, listening: 68, vocabulary: null }, "Điểm");
-    expect(svg.querySelector("title")?.textContent).toBe("Điểm: Nói 41, Nghe 68, Từ vựng chưa có");
-    expect(svg.textContent).toContain("–");
-  });
-});
 
 describe("activity bars", () => {
   it("labels weekdays, marks today and the days that met the goal", () => {
@@ -53,7 +40,7 @@ describe("activity bars", () => {
 
 describe("levels and icons", () => {
   it("every level says what it means; codes without a station fall back", () => {
-    expect(LEVELS.map((l) => l.code)).toEqual(["A1", "A2", "B1", "B2"]);
+    expect(LEVELS.map((l) => l.code)).toEqual(["A1", "A2", "B1", "B2", "C1"]);
     expect(LEVELS.every((l) => l.name && l.meaning.length < 70)).toBe(true);
     expect(levelInfo("C2")).toBe(FINISH);
     expect(levelInfo(null)).toBeNull();
@@ -138,7 +125,7 @@ describe("the road", () => {
     renderRoadmap(root, roadmapView(roadmap, null, "c"), on);
     expect(root.querySelector(".stop.here")?.textContent).toContain("Bạn ở đây");
     expect(root.querySelector("[data-level=A2]")?.textContent).toContain("Giao tiếp cơ bản");
-    expect(root.querySelector(".finish")?.textContent).toContain("C1");
+    expect(root.querySelector(".finish")?.textContent).toContain("Đích đến");
     (root.querySelector("[data-testid=skill-detail] .icon-button") as HTMLButtonElement).click();
     expect(on.onClose).toHaveBeenCalled();
     const here = root.querySelector(".stop.here") as HTMLElement;
@@ -161,12 +148,18 @@ const home: Home = {
     keepAudio: false,
     goalCefr: null,
     goalMonths: 4,
+    commitDays: 5,
   },
   recentLessons: [],
   totalLessons: 5,
   suggestions: [],
-  game: { level: 2, xp: 70, xpNeeded: 140, streak: 3, bestStreak: 3 },
+  game: { level: 2, xp: 70, xpNeeded: 140, streak: 3, bestStreak: 3, totalXp: 220 },
   triangle: { speaking: 41, listening: 68, vocabulary: 33, lessons: 3 },
+  competency: null,
+  quest: null,
+  exams: null,
+  balance: null,
+  course: null,
   activity: [
     { day: "2026-12-01", minutes: 5 },
     { day: "2026-12-02", minutes: 16 },
@@ -209,14 +202,54 @@ describe("home dashboard", () => {
       onRetry: vi.fn(),
       onRoadmap,
     });
-    expect(root.querySelector("[data-testid=triangle] svg")).not.toBeNull();
+    expect(root.querySelector("[data-testid=competency] svg.radar")).not.toBeNull();
     expect(root.querySelectorAll(".station-dot.passed")).toHaveLength(2);
     (root.querySelector("[data-testid=station] .ghost") as HTMLButtonElement).click();
     expect(onRoadmap).toHaveBeenCalled();
     expect(root.querySelectorAll(".bar")).toHaveLength(2);
   });
 
-  it("a first visit shows only the welcome, the station and an empty triangle", () => {
+  it("shows competency (six skills) instead of the triangle when the server has it", () => {
+    const skills = [
+      "listening",
+      "fluency",
+      "grammar",
+      "pronunciation",
+      "vocabulary",
+      "interaction",
+    ];
+    const competency = {
+      skills: skills.map((skill, i) => ({
+        skill,
+        points: 120 + i * 10,
+        band: "A2",
+        measured: skill !== "pronunciation",
+        declining: false,
+        atGate: false,
+        lost: 0,
+        lastEvidenceOn: null,
+      })),
+      overall: 140,
+      band: "A2",
+    };
+    const root = document.createElement("div");
+    renderHome(root, homeView({ ...home, competency }, NOW, null), {
+      onStart: vi.fn(),
+      onStartTopic: vi.fn(),
+      onSkipTopic: vi.fn(),
+      onOpenLesson: vi.fn(),
+      onSeeAll: vi.fn(),
+      onRetry: vi.fn(),
+      onRoadmap: vi.fn(),
+    });
+    expect(root.querySelector("[data-testid=triangle]")).toBeNull();
+    const card = root.querySelector("[data-testid=competency]");
+    expect(card?.querySelectorAll(".skill-row")).toHaveLength(6);
+    expect(card?.textContent).toContain("Tổng quan");
+    expect(card?.textContent).toContain("140");
+  });
+
+  it("a first visit shows the welcome, the station and the six skills still being measured", () => {
     const vm = homeView({ ...home, totalLessons: 0, triangle: null, game: null }, NOW, null);
     expect(vm.first).toBe(true);
     const root = document.createElement("div");
@@ -230,14 +263,23 @@ describe("home dashboard", () => {
       onRetry: noop,
     });
     expect(root.querySelector(".stat-row")).toBeNull();
-    expect(root.querySelector("[data-testid=triangle]")?.textContent).toContain("Học một buổi");
+    const skills = root.querySelector("[data-testid=competency]");
+    expect(skills?.querySelectorAll(".skill-row")).toHaveLength(6);
+    expect(skills?.querySelectorAll(".tri-dot.pending")).toHaveLength(6);
   });
 });
 
 describe("app frame", () => {
   it("shows streak and level chips, and the big Học button stays off during a lesson", () => {
     const ui = buildShell(el("main"));
-    const xp = { levelText: "Cấp 3", xpText: "", percent: 0, streakText: "", streakDays: "4" };
+    const xp = {
+      levelText: "Cấp 3",
+      title: "Cấp 3",
+      xpText: "",
+      percent: 0,
+      streakText: "",
+      streakDays: "4",
+    };
     const base = { profileName: "K", profileInitial: "K", profileHue: 1, xp };
     renderShell(ui, { ...base, route: "home", lessonActive: false });
     expect(ui.railXp.querySelector('[aria-label="Chuỗi 4 ngày"]')?.textContent).toBe("4 ngày");
@@ -246,7 +288,7 @@ describe("app frame", () => {
     expect(ui.learnButton.disabled).toBe(true);
     renderShell(ui, { ...base, route: "profiles", profileName: null, lessonActive: false });
     expect(ui.railXp.children).toHaveLength(0);
-    renderConnection(ui, false, true);
+    paintBanner(ui.banner, "offline");
     expect(ui.banner.querySelector("svg")).not.toBeNull();
   });
 });

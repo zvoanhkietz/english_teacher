@@ -1,0 +1,184 @@
+/* ---------- the course card, the register sheet, the statement, the wallet ---------- */
+.course-balance {
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+
+.course-how {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.course-days {
+  margin: 0 0 10px;
+  font-weight: 800;
+}
+
+.course-row {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.course-row-text {
+  font-weight: 700;
+}
+
+.course-ai {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.course-exam {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+}
+
+.course-exam p {
+  margin: 0;
+}
+
+.course-attempts {
+  font-weight: 700;
+}
+
+.course-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.wallet-chip {
+  text-decoration: none;
+}
+
+.wallet-chip:hover {
+  filter: brightness(0.97);
+}
+
+.register-sheet .field {
+  margin: 0;
+}
+
+.quote {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--sun-soft);
+}
+
+.quote p {
+  margin: 0;
+}
+
+.quote-tuition {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.confirm-sheet {
+  width: min(460px, 100%);
+}
+
+/* the settlement statement */
+.statement {
+  display: grid;
+  gap: 12px;
+  border-top: 4px solid var(--sun);
+}
+
+.statement.teal {
+  border-top-color: var(--teal);
+}
+
+.statement.coral {
+  border-top-color: var(--coral);
+}
+
+.statement-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.statement-title {
+  margin: 0;
+  font-size: 17px;
+}
+
+.statement-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.statement-table th,
+.statement-table td {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 600;
+}
+
+.statement-table td {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.statement-line.out td {
+  color: var(--bad);
+}
+
+.statement-total th,
+.statement-total td {
+  border-bottom: 0;
+  padding-top: 12px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.statement-reason {
+  margin: 0;
+}
+
+.statement-reason.strong {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--coral-soft);
+  font-weight: 800;
+}
+
+.statement-vnd {
+  margin: 0;
+  text-align: right;
+}
+
+.wallet-page {
+  display: grid;
+  gap: var(--gap);
+}
+
+.wallet-balance {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.wallet-balance .page-title {
+  margin: 0;
+}
+
+.course-actions .ghost.danger {
+  border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent);
+  background: transparent;
+  color: var(--bad);
+}

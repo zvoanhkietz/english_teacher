@@ -2,12 +2,14 @@
  * Moves the learner between screens: who is learning, home, the call, history. Fetches what a
  * screen needs and hands it to that screen's pure view + render functions.
  */
-import { ApiError } from "./api/client";
+import { ApiError, LEDGER_PAGE, NOTEBOOK_PAGE } from "./api/client";
+import type { WalletEvent } from "./api/course-schemas";
 import type {
   Checkin,
   Game,
   GameSummary,
   Home,
+  LedgerEntry,
   Lesson,
   LessonDetail,
   Mission,
@@ -19,6 +21,8 @@ import type {
   Rules,
   TrendPoint,
 } from "./api/schemas";
+import { checkinMessage, lessonMission, saveTextFile } from "./coach-helpers";
+import { type CourseApi, type CourseFlowDeps, courseActions, showSettledOnce } from "./course-flow";
 import { badgesView, renderBadges } from "./pages/badges";
 import { avatarHue, initial } from "./pages/format";
 import { HISTORY_PAGE_SIZE, historyView, renderHistory } from "./pages/history";
@@ -28,12 +32,16 @@ import { notebookView, renderNotebook } from "./pages/notebook";
 import { profilesView, renderProfiles } from "./pages/profiles";
 import { renderRoadmap, roadmapView, scrollToHere } from "./pages/roadmap";
 import { exportFileName, renderSettings, settingsView } from "./pages/settings";
+import { renderWallet, walletView } from "./pages/wallet";
 import { parseRoute, type Route, routeHref } from "./router";
 import type { LookChoices } from "./ui/app";
 import { challengeSheetView, openChallengeSheet } from "./ui/challenge-sheet";
+import { decliningMessage, EXAM_NOT_OPEN, isExamKind } from "./ui/exams";
 import type { LessonMission } from "./ui/mission-card";
 import { renderShell, type ShellElements } from "./ui/shell";
-import { ledgerTotal, signed, type XpBarView, xpBarView } from "./ui/xp";
+import { type XpBarView, xpBarView } from "./ui/xp";
+
+export { checkinMessage, lessonMission, saveTextFile };
 
 const LOAD_FAILED = "Không tải được dữ liệu. Kiểm tra server rồi thử lại nhé.";
 /** While a report is being graded the page checks again this often, this many times. */
@@ -41,16 +49,7 @@ export const GRADING_POLL_MS = 5000;
 export const GRADING_POLLS = 24;
 export const TOAST_MS = 9000;
 
-/** What to tell the learner when opening the app cost XP (missed days). */
-export function checkinMessage(result: Checkin): string | null {
-  if (result.changes.length === 0) return null;
-  const lost = ledgerTotal(result.changes);
-  const days = result.changes.length;
-  const xp = lost === 0 ? "XP của cấp này đã ở 0 nên không bị trừ thêm" : `${signed(lost)} XP`;
-  return `Bạn đã nghỉ ${days} ngày: ${xp}. Học một buổi hôm nay để bắt đầu chuỗi mới nhé!`;
-}
-
-export interface CoachApi {
+export interface CoachApi extends CourseApi {
   listProfiles(): Promise<Profile[]>;
   createProfile(input: ProfileInput): Promise<Profile>;
   home(profileId: string): Promise<Home>;
@@ -64,36 +63,20 @@ export interface CoachApi {
   trend(profileId: string): Promise<TrendPoint[]>;
   roadmap(profileId: string): Promise<Roadmap>;
   practice(profileId: string, skillId: string, type?: string): Promise<Mission>;
-  rules(profileId: string, type: string): Promise<Rules>;
+  rules(profileId: string, type: string, missionId?: string): Promise<Rules>;
+  /** Open an exam as a mission; no skill: the placement test. */
+  openExam(profileId: string, skill: string | null): Promise<Mission>;
   skipMission(profileId: string, missionId: string): Promise<void>;
   restoreMission(profileId: string, missionId: string): Promise<void>;
-  notebook(profileId: string): Promise<Notebook>;
+  notebook(profileId: string, limit?: number): Promise<Notebook>;
+  /** Emma's English voice for a word or sentence (optional: the browser's voice otherwise). */
+  speak?(text: string): Promise<Blob>;
   review(profileId: string, what: "words" | "mistakes"): Promise<Mission>;
-  game(profileId: string): Promise<Game>;
+  game(profileId: string, limit?: number, offset?: number): Promise<Game>;
   checkin(profileId: string): Promise<Checkin>;
   updateProfile(id: string, patch: Partial<ProfileInput>): Promise<Profile>;
   deleteProfile(id: string): Promise<void>;
   exportProfile(id: string): Promise<string>;
-}
-
-/** Let the browser save a text file (the export). */
-export function saveTextFile(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-/** What the call screen needs to know about a mission. */
-export function lessonMission(m: Mission): LessonMission {
-  return {
-    id: m.id,
-    type: m.type,
-    titleVi: m.titleVi,
-    goalVi: m.skillTitleVi ? `Mục tiêu: ${m.skillTitleVi}` : m.whyVi,
-  };
 }
 
 /** The call screen, as far as navigation is concerned. */
@@ -115,6 +98,8 @@ export interface CoachDeps {
   readonly saveFile?: (name: string, text: string) => void;
   /** A wide screen: the roadmap zigzags further left and right. */
   readonly wide?: () => boolean;
+  /** This browser's storage (which course statements were already shown). */
+  readonly store?: Storage | null;
   /** Emma's character and room (kept in this browser). */
   readonly looks?: {
     get(): LookChoices;
@@ -134,10 +119,10 @@ export class Coach {
   private ticket = 0; // only the newest request may render
   private formOpen = false;
   private xp: XpBarView | null = null;
+  private balance: number | null = null;
   private readonly checkedIn = new Set<string>(); // missed days are checked once per profile
 
   constructor(private readonly deps: CoachDeps) {
-    deps.shell.profileButton.addEventListener("click", () => this.go({ name: "profiles" }));
     deps.shell.learnButton.addEventListener("click", () => {
       if (this.profileId) void this.confirmFreeTalk();
     });
@@ -223,6 +208,9 @@ export class Coach {
       case "settings":
         void this.showSettings(profileId);
         return;
+      case "wallet":
+        void this.showWallet(profileId);
+        return;
       case "lessonDetail":
         void this.showLesson(wanted.id, GRADING_POLLS);
         return;
@@ -240,6 +228,7 @@ export class Coach {
       profileHue: name ? avatarHue(name) : 0,
       lessonActive: this.deps.lesson.isActive(),
       xp: this.xp,
+      balance: this.balance,
     });
   }
 
@@ -284,7 +273,9 @@ export class Coach {
       const result = await this.deps.api.checkin(profileId);
       if (profileId !== this.profileId) return;
       this.setXp(result.game);
-      const message = checkinMessage(result);
+      const message = [checkinMessage(result), decliningMessage(result)]
+        .filter((text): text is string => text !== null)
+        .join(" ");
       if (message) this.toast(message);
       if (result.changes.length > 0 && this.route.name === "home") this.show();
     } catch {
@@ -383,7 +374,9 @@ export class Coach {
           this.paintShell();
         }
         if (home?.game) this.setXp(home.game);
+        if (home && home.balance !== null) this.setBalance(home.balance);
         renderHome(this.deps.shell.page, homeView(home, this.deps.now(), error), {
+          course: courseActions(profileId, home?.course ?? null, this.flow(profileId)),
           onStart: () =>
             void this.confirmFreeTalk(home?.totalLessons === 0 ? "Gặp Emma lần đầu" : undefined),
           onStartTopic: (id) => {
@@ -396,17 +389,77 @@ export class Coach {
           onRetry: () => void this.showHome(profileId),
           onRoadmap: () => this.go({ name: "roadmap" }),
           onSetGoal: () => this.go({ name: "settings" }),
+          onPlacement: () => void this.startExam(profileId, null),
+          onExam: (skill) => void this.startExam(profileId, skill),
+        });
+        if (home && home.course === null && home.balance !== null) {
+          void showSettledOnce(
+            this.deps.shell.page,
+            profileId,
+            this.deps.api,
+            this.deps.store ?? null,
+          );
+        }
+      },
+    );
+  }
+
+  private setBalance(balance: number): void {
+    this.balance = balance;
+    this.paintShell();
+  }
+
+  private flow(profileId: string): CourseFlowDeps {
+    return {
+      host: this.deps.shell.root,
+      api: this.deps.api,
+      toast: (text) => this.toast(text),
+      refresh: () => {
+        if (this.route.name === "home") void this.showHome(profileId);
+      },
+      startMission: (mission) => void this.confirmChallenge(mission),
+    };
+  }
+
+  /** The wallet; `earlier` are the ledger lines already shown ("Xem thêm"). */
+  private async showWallet(
+    profileId: string,
+    earlier: readonly WalletEvent[] = [],
+    openId: string | null = null,
+  ): Promise<void> {
+    const api = this.deps.api;
+    if (!api.wallet || !api.courses) return;
+    const last = earlier[earlier.length - 1]?.id;
+    const fetchAll = async () => {
+      const [wallet, courses] = await Promise.all([
+        api.wallet?.(profileId, last) ?? Promise.reject(new Error("no wallet")),
+        api.courses?.(profileId) ?? Promise.reject(new Error("no courses")),
+      ]);
+      return { wallet: { ...wallet, events: [...earlier, ...wallet.events] }, courses };
+    };
+    await this.load(
+      fetchAll,
+      (data, error) => {
+        if (data) this.setBalance(data.wallet.balance);
+        const vm = walletView(data?.wallet ?? null, data?.courses ?? null, error, openId);
+        renderWallet(this.deps.shell.page, vm, {
+          onMore: () => void this.showWallet(profileId, data?.wallet.events ?? earlier),
+          onOpenCourse: (id) => void this.showWallet(profileId, [], id),
+          onRetry: () => void this.showWallet(profileId, earlier, openId),
         });
       },
+      earlier.length > 0,
     );
   }
 
   private async showSettings(profileId: string, notice = ""): Promise<void> {
     let current: Profile | null = null;
+    let locked = false;
     const paint = (profile: Profile | null, error: string | null, note = "") => {
       current = profile ?? current;
       const looks = this.deps.looks?.get() ?? null;
-      renderSettings(this.deps.shell.page, settingsView(current, error, note, looks), {
+      const vm = settingsView(current, error, note, looks, locked);
+      renderSettings(this.deps.shell.page, vm, {
         onLook: (kind, id) => this.deps.looks?.set(kind, id),
         onSave: (input) => void this.saveProfile(profileId, input, (e) => paint(current, e)),
         onExport: () => void this.exportProfile(current, (e) => paint(current, e)),
@@ -415,7 +468,11 @@ export class Coach {
       });
     };
     await this.load(
-      async () => (await this.deps.api.home(profileId)).profile,
+      async () => {
+        const home = await this.deps.api.home(profileId);
+        locked = home.course !== null;
+        return home.profile;
+      },
       (profile, error) => paint(profile, error, notice),
     );
   }
@@ -458,22 +515,27 @@ export class Coach {
     }
   }
 
-  private async showBadges(profileId: string): Promise<void> {
+  /** Badges and the XP ledger; `earlier` are the ledger lines already shown ("Xem thêm"). */
+  private async showBadges(profileId: string, earlier: readonly LedgerEntry[] = []): Promise<void> {
     await this.load(
-      () => this.deps.api.game(profileId),
+      () => this.deps.api.game(profileId, LEDGER_PAGE, earlier.length),
       (game, error) => {
         if (game) this.setXp(game.summary);
-        renderBadges(this.deps.shell.page, badgesView(game, this.deps.now(), error), {
-          onRetry: () => void this.showBadges(profileId),
+        const all = game ? { ...game, ledger: [...earlier, ...game.ledger] } : null;
+        const more = (game?.ledger.length ?? 0) >= LEDGER_PAGE;
+        renderBadges(this.deps.shell.page, badgesView(all, this.deps.now(), error, more), {
+          onRetry: () => void this.showBadges(profileId, earlier),
+          onMore: () => void this.showBadges(profileId, all?.ledger ?? earlier),
         });
       },
+      earlier.length > 0,
     );
   }
 
   private async skipTopic(profileId: string, missionId: string): Promise<void> {
     try {
       await this.deps.api.skipMission(profileId, missionId);
-      this.toast("Đã bỏ qua chủ đề.", {
+      this.toast("Đã bỏ qua nhiệm vụ. Thiếu một nhiệm vụ thì hôm nay không có thưởng đủ bộ.", {
         label: "Hoàn tác",
         run: () => void this.restoreTopic(profileId, missionId),
       });
@@ -492,14 +554,18 @@ export class Coach {
     if (this.route.name === "home") await this.showHome(profileId);
   }
 
-  private async showNotebook(profileId: string): Promise<void> {
+  private async showNotebook(profileId: string, limit = NOTEBOOK_PAGE): Promise<void> {
     await this.load(
-      () => this.deps.api.notebook(profileId),
+      () => this.deps.api.notebook(profileId, limit),
       (book, error) =>
         renderNotebook(this.deps.shell.page, notebookView(book, error), {
           onReview: (what) => void this.review(profileId, what),
-          onRetry: () => void this.showNotebook(profileId),
+          onRetry: () => void this.showNotebook(profileId, limit),
+          onMore: () => void this.showNotebook(profileId, limit + NOTEBOOK_PAGE),
+          voice: (text) =>
+            this.deps.api.speak ? this.deps.api.speak(text) : Promise.reject(new Error("no voice")),
         }),
+      limit > NOTEBOOK_PAGE, // more of the same page: keep it on screen while loading
     );
   }
 
@@ -546,6 +612,18 @@ export class Coach {
     }
   }
 
+  /** Open an exam (no skill: the placement test) and show its rules; "Bắt đầu" starts it. */
+  private async startExam(profileId: string, skill: string | null): Promise<void> {
+    try {
+      await this.confirmChallenge(await this.deps.api.openExam(profileId, skill));
+    } catch (error) {
+      // 422: it is not open (just taken, or waiting after a failed try): show what is true now
+      const refused = error instanceof ApiError && error.status === 422;
+      this.toast(refused ? EXAM_NOT_OPEN : messageOf(error));
+      if (refused && this.route.name === "home") await this.showHome(profileId);
+    }
+  }
+
   /** Free talk has XP rules too: show them, then start on "Bắt đầu". */
   private async confirmFreeTalk(title = "Nói tự do"): Promise<void> {
     const profileId = this.profileId;
@@ -566,13 +644,16 @@ export class Coach {
     );
   }
 
-  /** Every challenge starts with its rules on screen; "Bắt đầu" there starts the lesson. */
+  /** Every mission starts with its rules on screen; "Bắt đầu" there starts the lesson. */
   private async confirmChallenge(mission: Mission): Promise<void> {
     const profileId = this.profileId;
     if (profileId === null) return;
     let rules: Rules | null = null;
     try {
-      rules = await this.deps.api.rules(profileId, mission.type);
+      // an exam has its own rules: ask for the rules of this very mission
+      rules = isExamKind(mission.kind)
+        ? await this.deps.api.rules(profileId, mission.type, mission.id)
+        : await this.deps.api.rules(profileId, mission.type);
     } catch {
       rules = null; // no rules to show: start anyway rather than block the learner
     }
@@ -580,30 +661,46 @@ export class Coach {
       this.startLesson(lessonMission(mission));
       return;
     }
-    const brief = { type: mission.type, title: mission.titleVi, why: mission.whyVi };
+    const brief = {
+      type: mission.type,
+      title: mission.titleVi,
+      why: mission.whyVi,
+      xp: mission.xp,
+      kind: mission.kind,
+    };
     openChallengeSheet(this.deps.shell.root, challengeSheetView(brief, rules), () =>
       this.startLesson(lessonMission(mission)),
     );
   }
 
-  private async showHistory(profileId: string, page: number): Promise<void> {
+  /** History; `earlier` are the lessons already shown, `trend` the chart drawn with them. */
+  private async showHistory(
+    profileId: string,
+    page: number,
+    earlier: readonly Lesson[] = [],
+    shownTrend: readonly TrendPoint[] = [],
+  ): Promise<void> {
     const fetchAll = async () => {
       const [list, trend] = await Promise.all([
         this.deps.api.lessons(profileId, page, HISTORY_PAGE_SIZE),
-        page === 1 ? this.deps.api.trend(profileId).catch(() => []) : Promise.resolve([]),
+        page === 1 ? this.deps.api.trend(profileId).catch(() => []) : Promise.resolve(shownTrend),
       ]);
-      return { list, trend };
+      return { list: { ...list, items: [...earlier, ...list.items] }, trend };
     };
-    await this.load(fetchAll, (data, error) =>
-      renderHistory(
-        this.deps.shell.page,
-        historyView(data?.list ?? null, this.deps.now(), error, data?.trend ?? []),
-        {
-          onOpenLesson: (id) => this.go({ name: "lessonDetail", id }),
-          onPage: (next) => void this.showHistory(profileId, next),
-          onRetry: () => void this.showHistory(profileId, page),
-        },
-      ),
+    await this.load(
+      fetchAll,
+      (data, error) =>
+        renderHistory(
+          this.deps.shell.page,
+          historyView(data?.list ?? null, this.deps.now(), error, data?.trend ?? []),
+          {
+            onOpenLesson: (id) => this.go({ name: "lessonDetail", id }),
+            onPage: (next) =>
+              void this.showHistory(profileId, next, data?.list.items ?? earlier, data?.trend),
+            onRetry: () => void this.showHistory(profileId, page, earlier, shownTrend),
+          },
+        ),
+      earlier.length > 0,
     );
   }
 

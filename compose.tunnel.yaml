@@ -1,0 +1,47 @@
+# Temporary phone access, before the full Docker split:
+#   tx.sefinv.app -> Cloudflare (Access login) -> cloudflared -> web (Caddy) -> the app running
+#   natively on this Mac at 127.0.0.1:8787 (`make start`).
+#
+#   docker compose -f compose.tunnel.yaml up -d      # start
+#   docker compose -f compose.tunnel.yaml down       # stop: the domain stops answering
+#
+# The Cloudflare dashboard routes tx.sefinv.app to http://web:80, so the proxy must be named `web`.
+# The app only answers requests whose Host is localhost, so Caddy rewrites it. .env also needs
+# https://tx.sefinv.app in TUTOR_ALLOWED_ORIGINS (the lesson WebSocket checks Origin).
+name: emma-tunnel
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_DOMAIN_TOKEN:?CF_DOMAIN_TOKEN is missing in .env}
+    depends_on: [web]
+    restart: unless-stopped
+
+  web:
+    image: caddy:2-alpine
+    command: caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    restart: unless-stopped
+
+configs:
+  caddyfile:
+    content: |
+      :80 {
+        # access log without headers (they carry the Cloudflare login token)
+        log {
+          format filter {
+            wrap json
+            fields {
+              request>headers delete
+              resp_headers delete
+            }
+          }
+        }
+        reverse_proxy host.docker.internal:8787 {
+          header_up Host localhost:8787
+        }
+      }

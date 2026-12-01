@@ -54,6 +54,7 @@ const graded: LessonDetail = {
   mission: null,
   xp: [],
   badges: [],
+  evidence: [],
   metrics,
   report: {
     scores,
@@ -67,6 +68,7 @@ const graded: LessonDetail = {
     },
     recurring: 1,
     challenge: null,
+    mission: null,
   },
 };
 
@@ -101,7 +103,13 @@ describe("lesson report", () => {
     const failed = reportView({
       ...graded,
       lesson: lesson({ status: "failed" }),
-      report: { scores: { ...scores, partial: true }, ai: null, recurring: 0, challenge: null },
+      report: {
+        scores: { ...scores, partial: true },
+        ai: null,
+        recurring: 0,
+        challenge: null,
+        mission: null,
+      },
     });
     expect(failed.overall).toBe(78);
     expect(failed.summary).toBe("");
@@ -200,12 +208,18 @@ describe("trend chart", () => {
         keepAudio: false,
         goalCefr: null,
         goalMonths: 4,
+        commitDays: 5,
       },
       recentLessons: [lesson({ id: "new", status: "recorded", overall: null }), lesson()],
       totalLessons: 2,
       suggestions: [],
       game: null,
       triangle: null,
+      competency: null,
+      quest: null,
+      exams: null,
+      balance: null,
+      course: null,
       activity: [],
       weekXp: 0,
       roadmap: null,

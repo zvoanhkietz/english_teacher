@@ -1,5 +1,7 @@
 /** "Who is learning?": pick a learner profile or create one. */
+
 import type { Profile, ProfileInput } from "../api/schemas";
+import { account, accountLine } from "../state/account";
 import { el, replaceChildren } from "../ui/dom";
 import { avatarHue, initial } from "./format";
 
@@ -66,6 +68,7 @@ export function readProfileForm(raw: {
   readonly goal: string;
   readonly goalCefr?: string;
   readonly goalMonths?: string;
+  readonly commitDays?: string;
 }): { ok: true; input: ProfileInput } | { ok: false; message: string } {
   const name = raw.name.trim();
   if (!name) return { ok: false, message: "Bạn nhập tên giúp mình nhé." };
@@ -81,6 +84,7 @@ export function readProfileForm(raw: {
       dailyGoalMin: GOAL_CHOICES.includes(goal as (typeof GOAL_CHOICES)[number]) ? goal : 10,
       goalCefr: GOAL_LEVELS.some((g) => g.code === raw.goalCefr) ? (raw.goalCefr ?? null) : null,
       goalMonths: GOAL_MONTHS.includes(Number(raw.goalMonths)) ? Number(raw.goalMonths) : 4,
+      commitDays: clampCommitDays(Number(raw.commitDays ?? DEFAULT_COMMIT_DAYS)),
     },
   };
 }
@@ -94,12 +98,34 @@ export const GOAL_LEVELS = [
 ] as const;
 export const GOAL_MONTHS = [2, 3, 4, 6, 9, 12];
 
+/** Days a week a learner can commit to (server: learner/effort.py). */
+export const COMMIT_DAYS = [3, 4, 5, 6, 7] as const;
+export const DEFAULT_COMMIT_DAYS = 5;
+export const COMMIT_HINT =
+  "Tuần nào học ít hơn số ngày này sẽ mất XP: −40 cho mỗi ngày thiếu và −100 vì không xong nhiệm vụ tuần.";
+
+export function clampCommitDays(days: number): number {
+  if (!Number.isFinite(days)) return DEFAULT_COMMIT_DAYS;
+  return Math.max(COMMIT_DAYS[0], Math.min(7, Math.round(days)));
+}
+
+/** "Số ngày học mỗi tuần": the commitment the weekly quest and its penalty are counted by. */
+export function commitField(days: number): { row: HTMLElement; select: HTMLSelectElement } {
+  const select = el(
+    "select",
+    { name: "commitDays", "data-testid": "commit-days" },
+    COMMIT_DAYS.map((d) => el("option", { value: String(d), text: `${d} ngày mỗi tuần` })),
+  );
+  select.value = String(clampCommitDays(days));
+  return { row: field("Số ngày học mỗi tuần", select, COMMIT_HINT), select };
+}
+
 /** Two selects: "I want to reach [level] in [n months]". */
 export function goalFields(
   level: string | null,
   months: number,
 ): { row: HTMLElement; level: HTMLSelectElement; months: HTMLSelectElement } {
-  const levelSelect = el("select", { name: "goalCefr", "aria-label": "Trình độ muốn đạt" }, [
+  const levelSelect = el("select", { name: "goalCefr", "aria-label": "Bậc muốn đạt" }, [
     el("option", { value: "", text: "Chưa đặt mục tiêu" }),
     ...GOAL_LEVELS.map((g) => el("option", { value: g.code, text: g.label })),
   ]);
@@ -133,11 +159,27 @@ export function renderProfiles(root: HTMLElement, vm: ProfilesView, on: Profiles
   const art = el("img", { class: "profiles-emma", src: "/emma.jpg", alt: "" });
   art.addEventListener("error", () => art.remove());
   const children: Node[] = [art, el("h1", { class: "page-title", text: vm.title })];
+  const line = accountParagraph();
+  if (line) children.push(line);
   if (vm.state === "loading") children.push(el("p", { class: "muted", text: "Đang tải…" }));
   if (vm.error) children.push(errorBox(vm.error, vm.state === "error" ? on.onRetry : null));
   if (vm.state === "ready" && !vm.showForm) children.push(cardGrid(vm, on));
   if (vm.showForm) children.push(profileForm(vm, on));
   replaceChildren(root, [el("div", { class: "profiles", "data-testid": "profiles" }, children)]);
+}
+
+function accountParagraph(): HTMLElement | null {
+  const who = accountLine(account());
+  return who ? el("p", { class: "account-line", "data-testid": "account-line", text: who }) : null;
+}
+
+/** The account became known after the picker was drawn: add its line. */
+export function paintAccountLine(root: HTMLElement): void {
+  const title = root.querySelector(".profiles .page-title");
+  const line = accountParagraph();
+  if (!title || !line) return;
+  root.querySelector(".profiles .account-line")?.remove();
+  title.after(line);
 }
 
 function cardGrid(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
@@ -185,6 +227,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
   );
   goal.value = "10";
   const target = goalFields("B1", 4);
+  const commit = commitField(DEFAULT_COMMIT_DAYS);
   const problem = el("p", { class: "form-error", role: "alert" });
   problem.hidden = true;
   const submit = el("button", { class: "primary", type: "submit", text: "Tạo hồ sơ" });
@@ -201,6 +244,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
     field("Sở thích", interests, "Emma sẽ chọn chủ đề theo sở thích của bạn"),
     target.row,
     field("Mỗi ngày", goal),
+    commit.row,
     problem,
     el("div", { class: "form-actions" }, buttons),
   ]);
@@ -214,6 +258,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
       goal: goal.value,
       goalCefr: target.level.value,
       goalMonths: target.months.value,
+      commitDays: commit.select.value,
     });
     problem.hidden = result.ok;
     if (result.ok) on.onCreate(result.input);

@@ -16,6 +16,8 @@ class TurnContext:
     learner_lang: str | None = None
     learner_lang_prob: float | None = None
     unclear_words: tuple[tuple[str, float], ...] = ()
+    # how clearly they said the sentence you asked for (tutor.audio.pron_feedback.teacher_line)
+    pron: str | None = None
     interrupted_after: str | None = None
     resumed: bool = False
     your_look: str | None = None
@@ -49,6 +51,8 @@ def render_ctx(ctx: TurnContext) -> str:
         lines.append(
             "unclear_words: " + ", ".join(f"{escape(w)}({p:.2f})" for w, p in ctx.unclear_words)
         )
+    if ctx.pron:
+        lines.append(f"pron: {escape(ctx.pron)}")
     if ctx.fluency:
         lines.append(f"fluency: {ctx.fluency}")
     if ctx.interrupted_after is not None:

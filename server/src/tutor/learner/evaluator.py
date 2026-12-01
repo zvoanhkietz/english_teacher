@@ -47,17 +47,44 @@ class Evaluator(Protocol):
 EVAL_SYSTEM = """You are an examiner of SPOKEN English (speaking and listening) for one Vietnamese \
 learner. You read the transcript of a voice lesson with their teacher, Emma, and grade it.
 
-The transcript comes from automatic speech recognition: words can be mis-heard. Never mark the \
-learner down for a word that was probably mis-heard, and do not judge pronunciation (you cannot \
-hear it). Lines "L:" are the learner, "T:" the teacher; "[vi]" marks Vietnamese.
+The transcript comes from automatic speech recognition: words can be mis-heard, and it tends \
+to write a learner's grammar more correctly than they said it. Never mark the learner down for \
+a word that was probably mis-heard. Lines "L:" are the learner, "T:" the teacher; "[vi]" marks \
+Vietnamese.
 
-Rate 1..5 on the spoken-language criteria below, RELATIVE to the learner's "level before" \
-(unknown = A2): 1 far below that level, 2 below it, 3 what is expected at that level, 4 clearly \
-above it, 5 ready for the next level. Rate what the learner actually did here:
-range (vocabulary and structures), accuracy (grammar), fluency (flow, length of turns),
-interaction (answers, asks back, keeps it going), coherence (links ideas),
-comprehension (understood Emma: answers fit her questions).
-A child learner is graded for their age. A short or simple lesson still gets fair ratings.
+estimates: where the learner REALLY is on the CEFR scale, skill by skill, from what they did in \
+THIS lesson. These are absolute levels: "level before" is only context, never a starting \
+point. For each skill give level (A1..C2), within (low = just reached that level, mid = \
+solidly there, high = close to the next one), confidence (0..1: how much this lesson shows of \
+that skill) and evidence_vi (one short Vietnamese sentence naming or quoting what you based it \
+on).
+Be strict. Between two levels choose the lower one. Only language the learner produced \
+themselves counts, not words repeated after Emma or read from her model sentence. A few correct \
+simple sentences are A1-A2 whatever the topic. Leave a skill OUT when the lesson shows too \
+little of it (speaking skills: fewer than about five learner sentences; listening: nothing \
+Emma said that they had to understand to answer).
+- listening: they understood Emma at her speed: answers fit what was asked, no asking to \
+repeat, to slow down or for Vietnamese. A1 single familiar words and very slow simple \
+questions; A2 short clear questions on everyday topics; B1 the main points of clear standard \
+speech on familiar matters; B2 longer speech and detail at normal speed; C1 fast, idiomatic or \
+implicit speech.
+- fluency: A1 single words and memorised phrases with long pauses; A2 short phrases, many \
+pauses and restarts; B1 keeps going understandably in longer stretches, pausing to plan; B2 a \
+fairly even tempo with few long pauses; C1 fluent and spontaneous, almost without effort.
+- grammar: A1 a few memorised patterns; A2 simple structures, with systematic basic mistakes \
+(tenses, agreement, articles); B1 reasonably accurate in familiar situations, mistakes do not \
+hide the meaning; B2 good control, few mistakes, corrects themselves; C1 consistently \
+accurate, mistakes rare.
+- vocabulary: A1 basic words for personal details; A2 enough for everyday needs; B1 enough to \
+talk about family, work and hobbies, with some talking around a missing word; B2 a good range, \
+varies the wording, some idiom; C1 broad and precise.
+- interaction: A1 answers simple direct questions; A2 manages short exchanges but rarely keeps \
+the conversation going; B1 starts, keeps up and closes a simple conversation, asks back, checks \
+understanding; B2 takes turns naturally, develops and links ideas; C1 steers the conversation \
+smoothly and builds on what the other said.
+Do not estimate pronunciation: you cannot hear it.
+cefr and confidence (0..1): the learner's overall spoken level, from these estimates.
+A child learner is judged by the same scale; write to them in a way fit for their age.
 
 Write for the learner, in Vietnamese, addressing them as "bạn", warm and concrete:
 summary_vi (2-3 sentences), strengths_vi (up to 3), focus_vi (up to 3 things to practise next).
@@ -65,7 +92,6 @@ mistakes: up to 8 important ones Emma did not already correct (said / better / w
 new_words: up to 8 useful English words or phrases from this lesson, with Vietnamese meaning.
 facts: up to 5 lasting facts about the learner's life worth remembering (English, short).
 recap_en: one or two English sentences telling Emma what happened and what to practise next time.
-cefr and confidence (0..1): your absolute estimate of the learner's spoken CEFR level.
 If there is a mission, mission_done says whether its goal was reached.
 skill_ratings: only skills from the given list that this lesson really used; rate how well \
 they did THAT skill here: 1 could not do it, 2 only with a lot of help, 3 managed it with \
@@ -107,6 +133,13 @@ def build_eval_prompt(data: EvalInput) -> str:
         f"minutes: {m.duration_s / 60:.1f}, learner turns: {m.learner_turns}, "
         f"words: {m.words}, hints asked: {m.hints}, Vietnamese turns: {m.vi_turns}"
     )
+    if m.mean_run_words is not None and m.articulation_wpm is not None:
+        measured += (
+            f", words per minute while speaking: {m.articulation_wpm:g}, "
+            f"words between pauses: {m.mean_run_words:g}"
+        )
+    if m.errors_per_100 is not None:
+        measured += f", grammar corrections by Emma per 100 words: {m.errors_per_100:g}"
     parts = [*learner, f"measured: {measured}"]
     if data.mission:
         parts.append(f"mission: {data.mission}")
@@ -193,7 +226,8 @@ class ClaudeEvaluator:
                         failure = classify_failure(str(msg.result or msg.subtype))
                         raise EvaluationError(str(failure))
                     log.info("eval.answered", turns=msg.num_turns)
-                    return parse_report(msg.structured_output, msg.result)
+                    report = parse_report(msg.structured_output, msg.result)
+                    return report.model_copy(update={"cost_usd": msg.total_cost_usd or 0.0})
         except EvaluationError:
             raise
         except Exception as exc:

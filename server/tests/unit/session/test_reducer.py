@@ -500,3 +500,36 @@ def test_low_score_and_mid_sentence_waits_the_longer_time():
         ev.TurnScored(("u1",), 0.005),
     )
     assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.force_commit_s) in effects
+
+
+def timed(*times: float) -> tuple:
+    from tutor.audio.stt import Word
+
+    return tuple(Word(f"w{i}", t, t + 0.3, 0.9) for i, t in enumerate(times))
+
+
+def test_a_committed_turn_carries_how_fluently_it_was_spoken():
+    state, _ = run(
+        started(),
+        ev.UtteranceReceived("u1", 2.0, 110.0),
+        ev.SttDone("u1", stt("I want to go to the", words=timed(0.0, 0.35, 0.7, 1.05, 1.4, 1.75))),
+        ev.TurnScored(("u1",), 0.2),
+    )
+    # they pause, then finish the sentence: the second recording starts 1.5 s after the first
+    state, _ = run(state, ev.UtteranceReceived("u2", 1.5, 113.0))
+    state, effects = run(
+        state,
+        ev.SttDone("u2", stt("beach in the summer.", words=timed(0.0, 0.35, 0.7, 1.05))),
+        ev.TurnScored(("u1", "u2"), 0.8),
+    )
+    turn = of(effects, fx.RunTeacherTurn)[0]
+    assert turn.utterance_ids == ("u1", "u2")
+    speech = turn.learner_speech
+    assert (speech.words, speech.pauses, speech.runs) == (10, 1, 2)
+    assert speech.pause_s == 1.5 and speech.mean_run_words == 5
+
+
+def test_an_event_turn_has_no_speech_to_measure():
+    state, effects = run(SessionState(rules=TurnRules()), ev.LessonStarted(now=100.0))
+    greeting = of(effects, fx.RunTeacherTurn)[0]
+    assert greeting.learner_speech is None and greeting.utterance_ids == ()

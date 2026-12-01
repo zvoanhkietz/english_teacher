@@ -7,6 +7,8 @@
 import type { RouteName } from "../router";
 import { el } from "./dom";
 import { type LineIcon, lineIcon } from "./icons";
+import { credit, vnd } from "./statement";
+import { themeButton } from "./theme";
 import type { XpBarView } from "./xp";
 
 export type RailLink = "home" | "roadmap" | "notebook" | "history" | "badges" | "settings";
@@ -24,6 +26,8 @@ export interface ShellElements {
   readonly profileName: HTMLElement;
   /** Streak and level chips in the top bar. */
   readonly railXp: HTMLElement;
+  /** The credit in the wallet; opens the wallet. */
+  readonly walletChip: HTMLAnchorElement;
   readonly toast: HTMLElement;
   /** A strip at the top when the server cannot be reached. */
   readonly banner: HTMLElement;
@@ -38,6 +42,8 @@ export interface ShellView {
   readonly lessonActive: boolean;
   /** Level and streak, once known. */
   readonly xp: XpBarView | null;
+  /** Credit in the wallet, once known. */
+  readonly balance?: number | null;
 }
 
 /** Which tab is highlighted for a route (a lesson's report belongs to the history). */
@@ -91,8 +97,14 @@ export function buildShell(call: HTMLElement): ShellElements {
   const railXp = el("a", {
     class: "top-chips",
     href: "#/badges",
-    "aria-label": "Chuỗi ngày và cấp độ",
+    "aria-label": "Chuỗi ngày và cấp",
   });
+  const walletChip = el("a", {
+    class: "stat-chip sun wallet-chip",
+    href: "#/wallet",
+    "data-testid": "wallet-chip",
+  });
+  walletChip.hidden = true;
   const rail = el("nav", { class: "rail", "aria-label": "Điều hướng" }, [
     links.home,
     links.roadmap,
@@ -105,7 +117,13 @@ export function buildShell(call: HTMLElement): ShellElements {
   const topbar = el("header", { class: "topbar" }, [
     brand(),
     rail,
-    el("div", { class: "top-right" }, [railXp, links.settings, profileButton]),
+    el("div", { class: "top-right" }, [
+      walletChip,
+      railXp,
+      themeButton(),
+      links.settings,
+      profileButton,
+    ]),
   ]);
   const toast = el("div", { class: "toast", role: "status", "data-testid": "toast" });
   toast.hidden = true;
@@ -133,15 +151,20 @@ export function buildShell(call: HTMLElement): ShellElements {
     profileFace,
     profileName,
     railXp,
+    walletChip,
     toast,
     banner,
   };
 }
 
-function chip(name: LineIcon, text: string, tone: string, label: string): HTMLElement {
+/** A chip in the top bar; `unit` is dropped on narrow phones ("20 000 credit" → "20 000"). */
+function chip(name: LineIcon, text: string, tone: string, label: string, unit = ""): HTMLElement {
   return el("span", { class: `stat-chip ${tone}`, title: label, "aria-label": label }, [
     lineIcon(name, 16),
-    el("span", { text }),
+    el("span", { class: "chip-text" }, [
+      el("span", { text }),
+      ...(unit ? [el("span", { class: "chip-unit", text: unit })] : []),
+    ]),
   ]);
 }
 
@@ -167,22 +190,25 @@ export function renderShell(ui: ShellElements, vm: ShellView): void {
   const chips =
     vm.xp && vm.profileName !== null
       ? [
-          chip("flame", `${vm.xp.streakDays} ngày`, "coral", `Chuỗi ${vm.xp.streakDays} ngày`),
-          chip("star", vm.xp.levelText, "sun", vm.xp.levelText),
+          chip("flame", `${vm.xp.streakDays}`, "coral", `Chuỗi ${vm.xp.streakDays} ngày`, " ngày"),
+          chip("star", vm.xp.levelText, "sun", vm.xp.title),
         ]
       : [];
   ui.railXp.replaceChildren(...chips);
+  paintWallet(ui.walletChip, vm.profileName === null ? null : (vm.balance ?? null));
 }
 
-export const OFFLINE_TEXT = "Mất kết nối với Emma. Đang thử lại…";
-
-/** Show the offline strip after the app had been connected once and lost it. */
-export function renderConnection(
-  ui: ShellElements,
-  connected: boolean,
-  everConnected: boolean,
-): void {
-  const offline = everConnected && !connected;
-  ui.banner.hidden = !offline;
-  ui.banner.replaceChildren(...(offline ? [lineIcon("offline", 18), OFFLINE_TEXT] : []));
+function paintWallet(chip: HTMLAnchorElement, balance: number | null): void {
+  chip.hidden = balance === null;
+  if (balance === null) return;
+  const text = `${credit(balance)} credit`;
+  chip.title = `≈ ${vnd(balance)}`;
+  chip.setAttribute("aria-label", `Ví: ${text}, khoảng ${vnd(balance)}`);
+  chip.replaceChildren(
+    lineIcon("wallet", 16),
+    el("span", { class: "chip-text" }, [
+      el("span", { text: credit(balance) }),
+      el("span", { class: "chip-unit", text: " credit" }),
+    ]),
+  );
 }

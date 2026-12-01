@@ -99,7 +99,7 @@ export function renderCorrections(root: Element, cards: readonly CorrectionCard[
 }
 
 export function renderLevel(root: Element, level: UiState["level"]): void {
-  root.textContent = level ? `Trình độ: ${level.cefr}` : "Trình độ: …";
+  root.textContent = level ? `Bậc: ${level.cefr}` : "Bậc: …";
 }
 
 export function renderMetrics(root: HTMLElement, state: UiState): void {

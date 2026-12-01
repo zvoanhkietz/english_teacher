@@ -62,10 +62,10 @@ async def env():
     db.close()
 
 
-async def run_lesson(service, clock, profile_id, mission_id=None):
+async def run_lesson(service, clock, profile_id, mission_id=None, turns=10):
     rec = service.recorder()
     info = await rec.begin(profile_id, mission_id)
-    for i in range(4):
+    for i in range(turns):
         rec.teacher_turn("Tell me more.", interrupted=False)
         rec.learner_turn(f"I went out {i}.", LearnerTurnStats("en", 3.0, 0.9, 1000))
     clock[0] += timedelta(minutes=3)
@@ -75,59 +75,89 @@ async def run_lesson(service, clock, profile_id, mission_id=None):
     return info, lesson_id
 
 
-async def test_a_new_learner_gets_three_starter_topics(env):
-    service, _, _ = env
+async def test_a_new_learner_gets_three_missions_for_the_day(env):
+    service, clock, _ = env
     helen = await service.create_profile("Helen", "child")
-    home = await service.home(helen.id)
-    assert [m.title_vi for m in home.suggestions] == [
-        "Những thứ con thích",
-        "Nói theo Emma",
-        "Chú mèo nhỏ",
-    ]
-    again = await service.home(helen.id)
-    assert [m.id for m in again.suggestions] == [m.id for m in home.suggestions]  # stable
+    today = (await service.home(helen.id)).suggestions
+    assert len(today) == 3 and all(m.due_on == "2026-12-01" for m in today)
+    drill, station, topic = today
+    # nothing is measured yet: the first is reading aloud, on a station of their level
+    assert (drill.type, drill.target_skill, drill.source) == (
+        "shadowing",
+        "pronunciation",
+        "roadmap",
+    )
+    assert station.skill_id.startswith("a1.") and station.type != "shadowing"
+    assert station.why_vi == "Trạm tiếp theo trên lộ trình"
+    assert topic.source == "starter"  # nothing to review yet
+    again = (await service.home(helen.id)).suggestions
+    assert [m.id for m in again] == [m.id for m in today]  # made once a day
+    clock[0] += timedelta(days=1)
+    tomorrow = (await service.home(helen.id)).suggestions
+    assert len(tomorrow) == 3 and not {m.id for m in tomorrow} & {m.id for m in today}
+    old = [await service.roadmap._repo.find_mission(m.id) for m in today]
+    assert all(m.status == "skipped" for m in old)  # yesterday's are not offered any more
 
 
 async def test_a_mission_lesson_tells_emma_and_moves_the_roadmap(env):
     service, clock, grader = env
     kiet = await service.create_profile("Kiet", "adult")
     await service.profiles.set_level(kiet.id, "A2", 0.7)
-    pick = (await service.home(kiet.id)).suggestions[0]
+    kiet = await service.get_profile(kiet.id)
+    await service.home(kiet.id)  # today's missions exist before the lesson
+    pick = await service.roadmap.practice(kiet, "a2.speak.past_events", "free_talk")
     info, lesson_id = await run_lesson(service, clock, kiet.id, pick.id)
-    assert info.mission_text.startswith("Last weekend (free_talk")
+    assert "(free_talk: a natural conversation" in info.mission_text
+    # the band's numbers come along: an A2 conversation asks for eight learner turns
+    assert "at least 8 learner turns" in info.mission_text and info.band == 1
     assert grader.calls[0].mission == info.mission_text
     assert ("a2.speak.past_events", "can tell what they did (past simple): weekend, trip") in (
         grader.calls[0].skills
     )
     detail = await service.lesson_detail(lesson_id)
     assert detail.mission.id == pick.id and detail.mission.status == "done"
+    assert (detail.mission.kind, detail.mission.band, detail.mission.xp) == ("standard", 1, 70)
+    judged = detail.lesson.report["mission"]
+    assert judged["passed"] is True and judged["stake"] == 70 and judged["why_vi"]
     view = await service.roadmap.roadmap(await service.get_profile(kiet.id))
     a2 = next(lv for lv in view.levels if lv.level == "A2")
     past = next(v for v in a2.skills if v.skill.id == "a2.speak.past_events")
     assert past.mastery == 100 and past.ratings == 1
     b2 = next(lv for lv in view.levels if lv.level == "B2")
     assert all(v.ratings == 0 for v in b2.skills)
-    titles = [m.title_en for m in (await service.home(kiet.id)).suggestions]
-    assert titles == ["At the bank", "Past tense", "Your cat"]
+    # the grader's ideas wait for the coming days; a made-up skill id is dropped
     stored = await service.roadmap._repo.find_suggested(kiet.id)
-    cat = next(m for m in stored if m.title_en == "Your cat")
-    assert cat.skill_id == ""  # made-up skill id dropped
+    assert {m.title_en for m in stored} >= {"At the bank", "Past tense", "Your cat"}
+    assert next(m for m in stored if m.title_en == "Your cat").skill_id == ""
+    clock[0] += timedelta(days=1)
+    tomorrow = (await service.home(kiet.id)).suggestions
+    assert tomorrow[1].title_en == "At the bank"  # the roadmap idea is tomorrow's station
 
 
-async def test_a_failed_mission_and_a_short_lesson(env):
+async def test_a_failed_mission_and_a_lesson_that_was_only_opened(env):
     service, clock, grader = env
     kiet = await service.create_profile("Kiet", "adult")
-    pick = (await service.home(kiet.id)).suggestions[0]
+    pick = await service.roadmap.practice(kiet, "a2.speak.past_events", "free_talk")
     grader.report = {**grader.report, "mission_done": False}
     _, lesson_id = await run_lesson(service, clock, kiet.id, pick.id)
-    assert (await service.lesson_detail(lesson_id)).mission.status == "failed"
-    second = (await service.home(kiet.id)).suggestions[0]
-    rec = service.recorder()
-    await rec.begin(kiet.id, second.id)
-    await rec.finish()
-    while service._tasks:
-        await asyncio.gather(*list(service._tasks), return_exceptions=True)
+    detail = await service.lesson_detail(lesson_id)
+    assert detail.mission.status == "failed"
+    assert "mục tiêu" in detail.lesson.report["mission"]["why_vi"]
+    second = await service.roadmap.practice(kiet, "a2.speak.past_events", "free_talk")
+    _, short = await run_lesson(service, clock, kiet.id, second.id, turns=0)
+    # stopped before anything was said: not judged, and it can be tried again
     assert (await service.roadmap._repo.find_mission(second.id)).status == "suggested"
+    assert (await service.lesson_detail(short)).lesson.status == "skipped"
+
+
+async def test_too_few_turns_do_not_pass_a_conversation_mission(env):
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    pick = await service.roadmap.practice(kiet, "a2.speak.past_events", "free_talk")
+    _, lesson_id = await run_lesson(service, clock, kiet.id, pick.id, turns=5)
+    detail = await service.lesson_detail(lesson_id)
+    assert detail.mission.status == "failed"
+    assert "5/8 lượt" in detail.lesson.report["mission"]["why_vi"]
 
 
 async def test_skipping_and_practising_a_skill(env):
@@ -161,7 +191,7 @@ async def test_an_unknown_mission_still_starts_a_plain_lesson(env):
 async def test_a_finished_mission_cannot_be_started_again(env):
     service, clock, _ = env
     kiet = await service.create_profile("Kiet", "adult")
-    pick = (await service.home(kiet.id)).suggestions[0]
+    pick = await service.roadmap.practice(kiet, "a2.speak.past_events", "free_talk")
     await run_lesson(service, clock, kiet.id, pick.id)
     info, _ = await run_lesson(service, clock, kiet.id, pick.id)  # the same id again
     assert info.mission_text is None

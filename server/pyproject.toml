@@ -22,6 +22,8 @@ dependencies = [
     "pip",
     "huggingface-hub>=0.26",
     "vieneu>=3.8",
+    "wordfreq>=3.1",
+    "pyjwt[crypto]>=2.10",
 ]
 
 [dependency-groups]

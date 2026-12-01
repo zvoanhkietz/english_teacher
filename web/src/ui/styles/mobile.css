@@ -1,0 +1,289 @@
+/* ---------- account menu, connection strip, notices, pull to refresh; phone fixes ----------
+   Loaded last: it narrows rules from the other sheets for small screens. */
+
+/* the avatar opens a menu */
+.top-right {
+  position: relative;
+}
+
+.account-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 25;
+  display: grid;
+  gap: 2px;
+  width: min(300px, calc(100vw - 24px));
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-lift);
+}
+
+.account-menu[hidden] {
+  display: none;
+}
+
+.menu-head {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+  min-width: 0;
+}
+
+.menu-name {
+  font-size: 16px;
+}
+
+.menu-account {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--panel-2);
+}
+
+.menu-item.danger {
+  color: var(--bad);
+}
+
+.menu-item.theme-row {
+  justify-content: space-between;
+  cursor: default;
+}
+
+.menu-item.theme-row:hover {
+  background: transparent;
+}
+
+.account-line {
+  margin: -6px 0 18px;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* the connection strip: calm green when it is back */
+.banner[data-state="back"] {
+  background: var(--good);
+}
+
+/* a small dialog: busy, session expired */
+.notice {
+  display: grid;
+  gap: 12px;
+  width: min(440px, 100%);
+}
+
+.notice-title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.notice-text {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+/* pull to refresh (phones) */
+.pull-refresh {
+  position: absolute;
+  top: -36px;
+  left: 50%;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  margin-left: -80px;
+  width: 160px;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--shadow-lift);
+  pointer-events: none;
+}
+
+.pull-refresh[hidden] {
+  display: none;
+}
+
+.pull-refresh[data-state="ready"] {
+  color: var(--teal);
+}
+
+.pull-refresh[data-state="ready"] svg {
+  transform: rotate(180deg);
+  transition: transform 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh {
+    top: 8px;
+  }
+
+  .pull-refresh[data-state="ready"] svg {
+    transition: none;
+  }
+}
+
+/* chips never break onto two lines */
+.stat-chip,
+.chip-text {
+  white-space: nowrap;
+}
+
+/* a ledger amount such as "+20 000" needs more than the XP column */
+.ledger-line {
+  grid-template-columns: minmax(56px, max-content) minmax(0, 1fr) auto;
+}
+
+.ledger-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 760px) {
+  /* the top bar: logo, wallet, streak, level and the avatar (theme and settings are in the
+     avatar's menu) */
+  .brand-name {
+    display: none;
+  }
+
+  .top-right {
+    position: fixed;
+    gap: 6px;
+  }
+
+  .top-right > .theme-toggle,
+  .top-right > .icon-link[href="#/settings"] {
+    display: none;
+  }
+
+  .top-chips {
+    gap: 6px;
+  }
+
+  .stat-chip {
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 14px;
+    gap: 5px;
+  }
+
+  .rail-profile {
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+  }
+
+  .account-menu {
+    position: fixed;
+    top: 60px;
+    right: 12px;
+  }
+
+  /* notices and toasts sit above the tab bar, never over the top bar */
+  .toast {
+    top: auto;
+    bottom: calc(var(--tabbar-h) + 18px + env(safe-area-inset-bottom));
+    width: max-content;
+  }
+
+  .shell[data-route="lesson"] .toast,
+  .shell[data-route="profiles"] .toast {
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+
+  .banner {
+    top: 8px;
+    max-width: calc(100vw - 24px);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  /* goal level and months side by side are too narrow: one under the other */
+  .goal-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the cue over her head would sit on the timer row; the turn bar under the call says it */
+  .head-cue {
+    display: none;
+  }
+
+  .notice-actions > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  /* only the numbers in the chips: "20 000", "🔥 4"; the words are in their labels */
+  .chip-unit {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  /* small Android phones */
+  .stat-chip {
+    padding: 6px 8px;
+  }
+
+  .top-right,
+  .top-chips {
+    gap: 4px;
+  }
+}
+
+/* sheets on phones: the actions stack, each as wide as the sheet (no ragged row, no overflow) */
+@media (max-width: 640px) {
+  .sheet-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .sheet-actions > button {
+    width: 100%;
+    min-width: 0;
+    min-height: 48px;
+    justify-content: center;
+  }
+}

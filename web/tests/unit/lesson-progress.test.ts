@@ -3,6 +3,8 @@ import {
   clock,
   confirmEarlyEnd,
   DEFAULT_GOAL,
+  earlyEndText,
+  goalFor,
   missingText,
   progressView,
   qualified,
@@ -48,7 +50,10 @@ describe("lesson progress", () => {
     document.body.append(host);
     const onEnd = vi.fn();
     confirmEarlyEnd(host, "còn 1:20", onEnd);
-    expect(host.textContent).toContain("trừ 10 XP (còn 1:20 nữa là đạt)");
+    // talking freely costs no XP: the lesson just does not count as a day of practice yet
+    expect(host.textContent).toContain(
+      "buổi này chưa được tính là một ngày học (còn 1:20 nữa là đạt).",
+    );
     expect(document.activeElement?.getAttribute("data-testid")).toBe("keep-learning");
     (host.querySelector("[data-testid=keep-learning]") as HTMLButtonElement).click();
     expect(onEnd).not.toHaveBeenCalled();
@@ -58,6 +63,46 @@ describe("lesson progress", () => {
     expect(host.querySelectorAll(".end-confirm")).toHaveLength(1);
     (host.querySelector("[data-testid=end-anyway]") as HTMLButtonElement).click();
     expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it("says what ending early costs: a mission loses XP, an exam also waits", () => {
+    expect(earlyEndText("free", "")).toBe(
+      "Kết thúc bây giờ thì buổi này chưa được tính là một ngày học.",
+    );
+    expect(earlyEndText("mission", "còn 2 vòng")).toBe(
+      "Kết thúc bây giờ thì nhiệm vụ bị tính là bỏ dở hoặc chưa đạt và mất XP (còn 2 vòng nữa là đạt).",
+    );
+    expect(earlyEndText("exam", "")).toContain("phải chờ mới thi lại");
+    const host = document.createElement("div");
+    confirmEarlyEnd(host, "", vi.fn(), "exam");
+    expect(host.querySelector("strong")?.textContent).toBe("Bài kiểm tra chưa xong");
+    confirmEarlyEnd(host, "", vi.fn(), "mission");
+    expect(host.querySelector("strong")?.textContent).toBe("Nhiệm vụ chưa xong");
+  });
+
+  it("follows what the lesson's mission asks: its rounds, or its turns", () => {
+    expect(goalFor(DEFAULT_GOAL, null)).toBe(DEFAULT_GOAL);
+    expect(goalFor(DEFAULT_GOAL, { turns: 0, rounds: 0 })).toBe(DEFAULT_GOAL);
+    // a mission played in rounds counts by its rounds only, however long it lasts
+    const rounds = goalFor(DEFAULT_GOAL, { turns: 0, rounds: 8 });
+    expect(qualified(c(900, 30, 7), rounds)).toBe(false);
+    expect(qualified(c(60, 8, 8), rounds)).toBe(true);
+    expect(progressView(c(30, 0), rounds, true)).toMatchObject({ detail: "0/8 vòng", percent: 0 });
+    expect(progressView(c(90, 4, 4, 30), rounds, true)).toMatchObject({
+      detail: "Vòng 4 · 30 điểm",
+      percent: 50,
+    });
+    expect(missingText(c(90, 4, 5), rounds)).toBe("còn 3 vòng");
+    expect(missingText(c(90, 8, 8), rounds)).toBe("");
+    // a conversation counts by its turns, not by the clock
+    const turns = goalFor(DEFAULT_GOAL, { turns: 8, rounds: 0 });
+    expect(qualified(c(20, 8), turns)).toBe(true);
+    expect(qualified(c(900, 7), turns)).toBe(false);
+    expect(progressView(c(40, 2), turns, true)).toMatchObject({
+      detail: "2/8 lượt nói",
+      percent: 25,
+    });
+    expect(missingText(c(40, 6), turns)).toBe("còn 2 lượt nói");
   });
 
   it("the ledger names the challenge reward", () => {

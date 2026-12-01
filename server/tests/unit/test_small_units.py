@@ -131,7 +131,7 @@ def test_prompt_only_mentions_enabled_features():
     assert "<vi>" in base and "CAMERA" not in base and "<look/>" not in base
     assert "<mood" not in base and "<drill" not in base
     full = build_system_prompt(frozenset(Feature))
-    assert "CAMERA" in full and "<look/>" in full and "<mood" in full and "DRILLS" in full
+    assert "CAMERA" in full and "<look/>" in full and "<mood" in full and "PRONUNCIATION\n" in full
 
 
 # ---------- stt ----------

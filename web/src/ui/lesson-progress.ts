@@ -38,32 +38,72 @@ export function qualified(c: LessonCounts, goal: LessonGoal): boolean {
   return (c.elapsedS >= goal.seconds && c.turns >= goal.turns) || c.rounds >= goal.rounds;
 }
 
+/** A goal that is played in rounds only: time and turns do not make it count. */
+function roundsOnly(goal: LessonGoal): boolean {
+  return !Number.isFinite(goal.turns);
+}
+
+function share(have: number, need: number): number {
+  return Number.isFinite(need) && need > 0 ? Math.min(1, have / need) : 0;
+}
+
+/** How far the talking is: the mean of what the goal asks for (time, turns). */
+function talkShare(c: LessonCounts, goal: LessonGoal): number {
+  if (roundsOnly(goal)) return 0;
+  const parts: number[] = [];
+  if (goal.seconds > 0) parts.push(share(c.elapsedS, goal.seconds));
+  if (goal.turns > 0) parts.push(share(c.turns, goal.turns));
+  return parts.length > 0 ? parts.reduce((a, b) => a + b, 0) / parts.length : 1;
+}
+
 export function progressView(c: LessonCounts, goal: LessonGoal, active: boolean): ProgressView {
   if (!active) return { hidden: true, time: "", detail: "", percent: 0, done: false };
   const done = qualified(c, goal);
-  const byTalk = (Math.min(1, c.elapsedS / goal.seconds) + Math.min(1, c.turns / goal.turns)) / 2;
-  const byRounds = Math.min(1, c.rounds / goal.rounds);
   const detail =
     c.rounds > 0
       ? `Vòng ${c.rounds} · ${c.points} điểm`
       : done
         ? "Đã đạt chuẩn"
-        : `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt nói`;
+        : roundsOnly(goal)
+          ? `0/${goal.rounds} vòng`
+          : `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt nói`;
   return {
     hidden: false,
     time: clock(c.elapsedS),
     detail,
-    percent: done ? 100 : Math.round(Math.max(byTalk, byRounds) * 100),
+    percent: done
+      ? 100
+      : Math.round(Math.max(talkShare(c, goal), share(c.rounds, goal.rounds)) * 100),
     done,
   };
 }
 
 /** What is still missing, in a few words ("còn 1:20 và 2 lượt nói"). */
 export function missingText(c: LessonCounts, goal: LessonGoal): string {
+  if (roundsOnly(goal)) {
+    return c.rounds < goal.rounds ? `còn ${goal.rounds - c.rounds} vòng` : "";
+  }
   const parts: string[] = [];
   if (c.elapsedS < goal.seconds) parts.push(clock(goal.seconds - c.elapsedS));
   if (c.turns < goal.turns) parts.push(`${goal.turns - c.turns} lượt nói`);
   return parts.length > 0 ? `còn ${parts.join(" và ")}` : "";
+}
+
+/** What this lesson's mission asks (the server says so when the lesson begins). */
+export interface MissionAsk {
+  readonly turns: number; // 0: it does not count turns
+  readonly rounds: number; // 0: it has no rounds
+}
+
+/**
+ * The goal of one lesson: the general one, or what its mission asks. A mission played in
+ * rounds is done when its rounds are; one that counts turns, when its turns are said.
+ */
+export function goalFor(base: LessonGoal, ask: MissionAsk | null): LessonGoal {
+  if (ask === null || (ask.turns <= 0 && ask.rounds <= 0)) return base;
+  const never = Number.POSITIVE_INFINITY;
+  if (ask.rounds > 0) return { seconds: never, turns: never, rounds: ask.rounds };
+  return { seconds: 0, turns: ask.turns, rounds: never };
 }
 
 export interface ProgressElements {
@@ -93,11 +133,36 @@ export function renderProgress(ui: ProgressElements, vm: ProgressView): void {
   if (ui.progressDetail.textContent !== vm.detail) ui.progressDetail.textContent = vm.detail;
 }
 
+/** What kind of lesson is being ended early: each costs something different. */
+export type EndingWhat = "free" | "mission" | "exam";
+
+const EARLY_END: Readonly<Record<EndingWhat, { readonly title: string; readonly cost: string }>> = {
+  free: {
+    title: "Buổi học chưa đạt chuẩn",
+    cost: "Kết thúc bây giờ thì buổi này chưa được tính là một ngày học",
+  },
+  mission: {
+    title: "Nhiệm vụ chưa xong",
+    cost: "Kết thúc bây giờ thì nhiệm vụ bị tính là bỏ dở hoặc chưa đạt và mất XP",
+  },
+  exam: {
+    title: "Bài kiểm tra chưa xong",
+    cost: "Kết thúc bây giờ thì bài kiểm tra bị tính là chưa xong; bài lên bậc sẽ mất XP và phải chờ mới thi lại",
+  },
+};
+
+/** The question asked when a lesson is ended before it counts. */
+export function earlyEndText(what: EndingWhat, missing: string): string {
+  const more = missing ? ` (${missing} nữa là đạt)` : "";
+  return `${EARLY_END[what].cost}${more}.`;
+}
+
 /** Asked when the lesson is ended before it counts; "Học tiếp" is the safe default. */
 export function confirmEarlyEnd(
   host: HTMLElement,
   missing: string,
   onEnd: () => void,
+  what: EndingWhat = "free",
 ): HTMLElement {
   host.querySelector(".end-confirm")?.remove();
   const stay = el("button", { class: "primary", type: "button", "data-testid": "keep-learning" }, [
@@ -111,10 +176,8 @@ export function confirmEarlyEnd(
     "div",
     { class: "end-confirm", role: "alertdialog", "aria-label": "Kết thúc sớm?" },
     [
-      el("strong", { text: "Buổi học chưa đạt chuẩn" }),
-      el("p", {
-        text: `Kết thúc bây giờ sẽ bị trừ 10 XP${missing ? ` (${missing} nữa là đạt)` : ""}.`,
-      }),
+      el("strong", { text: EARLY_END[what].title }),
+      el("p", { text: earlyEndText(what, missing) }),
       el("div", { class: "form-actions" }, [stay, end]),
     ],
   );

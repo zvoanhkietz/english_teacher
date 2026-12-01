@@ -1,0 +1,114 @@
+"""What a mission asks, by band, and whether it was passed (pure)."""
+
+import pytest
+
+from tutor.learner import criteria as cr
+from tutor.learner.criteria import MissionFacts, criteria_for, judge
+
+
+def test_the_same_mission_asks_more_at_a_higher_band():
+    for kind in ("shadowing", "quick_fire", "vocab_guess", "story_build", "clarify"):
+        marks = [criteria_for(kind, band).pass_score for band in range(4)]
+        assert marks == sorted(marks) and marks[0] < marks[-1], kind
+    assert [criteria_for("shadowing", b).sentence_words for b in range(4)] == [5, 8, 12, 16]
+    assert [criteria_for("listen_story", b).story_words for b in range(4)] == [40, 70, 110, 160]
+    assert criteria_for("listen_story", 0).slow and not criteria_for("listen_story", 2).slow
+    assert [criteria_for("vocab_guess", b).max_hints for b in range(4)] == [5, 4, 3, 3]
+    assert [criteria_for("free_talk", b).turns for b in range(4)] == [6, 8, 10, 12]
+    assert criteria_for("role_play", 2) == criteria_for("free_talk", 2)
+
+
+def test_bands_outside_the_table_use_its_ends_and_unknown_kinds_are_conversation():
+    assert criteria_for("quick_fire", 5) == criteria_for("quick_fire", 3)
+    assert criteria_for("quick_fire", -1) == criteria_for("quick_fire", 0)
+    assert criteria_for("dance", 1) == criteria_for("free_talk", 1)
+    assert criteria_for(None, 1) == criteria_for("free_talk", 1)
+    assert cr.is_scored("vocab_guess") and not cr.is_scored("role_play") and not cr.is_scored(None)
+
+
+def scored(score: int, rounds: int, **more) -> MissionFacts:
+    return MissionFacts(challenge_score=score, challenge_rounds=rounds, **more)
+
+
+def test_a_result_that_passes_at_a2_fails_at_b1():
+    same = scored(66, 10)
+    assert judge("quick_fire", 1, same).passed  # A2 asks for 65
+    b1 = judge("quick_fire", 2, same)
+    assert not b1.passed and b1.threshold == 70 and "cần 70" in b1.why_vi
+
+
+def test_playing_too_few_rounds_does_not_pass_and_barely_trying_is_abandoning():
+    short = judge("quick_fire", 1, scored(100, 6))  # 8 rounds are asked
+    assert not short.passed and not short.abandoned and "6/8" in short.why_vi
+    gone = judge("quick_fire", 1, scored(100, 3))
+    assert gone.abandoned and not gone.passed
+    assert judge("quick_fire", 1, MissionFacts()).abandoned
+
+
+def test_well_above_the_mark_is_excellent():
+    assert judge("vocab_guess", 1, scored(85, 6)).excellent
+    assert not judge("vocab_guess", 1, scored(84, 6)).excellent
+    assert not judge("vocab_guess", 1, scored(40, 6)).excellent
+
+
+def test_a_listening_mission_with_the_transcript_open_is_passed_but_pays_less():
+    heard = judge("listen_story", 1, scored(75, 4, saw_text_share=0.0))
+    read = judge("listen_story", 1, scored(75, 4, saw_text_share=0.5))
+    unknown = judge("listen_story", 1, scored(75, 4))
+    assert heard.passed and not heard.reduced
+    assert read.passed and read.reduced and "khung chat" in read.why_vi
+    assert unknown.reduced  # not told: reading is assumed
+    # a beginner may read along; and reading does not matter outside listening
+    assert not judge("listen_story", 0, scored(67, 3, saw_text_share=1.0)).reduced
+    assert not judge("quick_fire", 1, scored(90, 8, saw_text_share=1.0)).reduced
+    assert not judge("listen_story", 1, scored(50, 4, saw_text_share=1.0)).reduced  # failed anyway
+
+
+def talk(**changes) -> MissionFacts:
+    base = {
+        "learner_turns": 10,
+        "talk_share": 0.5,
+        "vi_turns": 0,
+        "overall": 70,
+        "goal_reached": True,
+    }
+    return MissionFacts(**{**base, **changes})
+
+
+def test_a_conversation_passes_when_the_learner_carries_it():
+    assert judge("free_talk", 1, talk()).passed
+    assert judge("role_play", 1, talk(goal_reached=None)).passed  # no verdict: the facts decide
+    few = judge("free_talk", 1, talk(learner_turns=6))
+    assert not few.passed and "6/8 lượt" in few.why_vi
+    quiet = judge("free_talk", 1, talk(talk_share=0.3))
+    assert not quiet.passed and "30%" in quiet.why_vi and "40%" in quiet.why_vi
+    assert not judge("free_talk", 2, talk(vi_turns=1)).passed  # B1: no Vietnamese at all
+    assert judge("free_talk", 1, talk(vi_turns=1)).passed  # A2 allows one
+    missed = judge("role_play", 1, talk(goal_reached=False))
+    assert not missed.passed and "mục tiêu" in missed.why_vi
+    assert judge("free_talk", 1, talk(learner_turns=3)).abandoned
+
+
+def test_the_numbers_are_told_to_emma_and_to_the_learner():
+    assert "about 110 words" in cr.describe_for_teacher("listen_story", 2)
+    assert "normal speed" in cr.describe_for_teacher("listen_story", 2)
+    assert "slowly" in cr.describe_for_teacher("listen_story", 0)
+    assert "at most 8 words" in cr.describe_for_teacher("shadowing", 1)
+    assert "at most 3 hints" in cr.describe_for_teacher("vocab_guess", 2)
+    assert "10 learner turns" in cr.describe_for_teacher("free_talk", 2)
+    for kind in ("quick_fire", "story_build", "clarify"):
+        assert str(criteria_for(kind, 1).rounds) in cr.describe_for_teacher(kind, 1)
+    assert cr.describe_for_learner("quick_fire", 1) == "Chơi đủ 8 vòng và đạt từ 65 điểm."
+    listening = cr.describe_for_learner("listen_story", 1)
+    assert "3/4 câu hỏi" in listening and "Đóng khung chat" in listening
+    assert "Đóng khung chat" not in cr.describe_for_learner("listen_story", 0)
+    assert "không nói tiếng Việt" in cr.describe_for_learner("free_talk", 2)
+    assert "tối đa 1 lượt tiếng Việt" in cr.describe_for_learner("free_talk", 1)
+
+
+def test_the_listening_pass_mark_matches_the_answers_needed():
+    for band in range(4):
+        c = criteria_for("listen_story", band)
+        assert round(100 * c.need_right / c.rounds) >= c.pass_score
+        assert round(100 * (c.need_right - 1) / c.rounds) < c.pass_score
+        assert pytest.approx(c.need_right / c.rounds, abs=0.2) == c.pass_score / 100

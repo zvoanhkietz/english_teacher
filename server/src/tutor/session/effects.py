@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tutor.audio.speech_stats import SpeechStats
 from tutor.llm.message_builder import TurnContext
 from tutor.protocol import ServerMsg
 
@@ -41,6 +42,10 @@ class RunTeacherTurn:
     learner_seconds: float = 0.0
     learner_mean_p: float | None = None
     learner_started_at: float | None = None
+    # the recordings that make up the learner's turn (for scoring a practice sentence)
+    utterance_ids: tuple[str, ...] = ()
+    # how fluently it was spoken, from the time of each word
+    learner_speech: SpeechStats | None = None
 
 
 @dataclass(frozen=True, slots=True)

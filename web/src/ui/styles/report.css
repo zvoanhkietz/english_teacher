@@ -301,6 +301,15 @@
   stroke-linejoin: round;
 }
 
+/* where the skills stood before the lesson */
+.tri-before {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linejoin: round;
+}
+
 .tri-dot {
   stroke: var(--panel);
   stroke-width: 3;

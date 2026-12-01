@@ -82,6 +82,14 @@ class HintRequest(_Msg):
     type: Literal["hint.request"]
 
 
+class UiChat(_Msg):
+    """The conversation panel was opened or closed: with it open the learner can read what
+    Emma says, so listening is not what answers her."""
+
+    type: Literal["ui.chat"]
+    open: bool
+
+
 class PlaybackSegmentEnd(_Msg):
     type: Literal["playback.segment_end"]
     turn_id: int
@@ -116,6 +124,7 @@ ClientJson = Annotated[
     | BargeIn
     | TurnForceEnd
     | HintRequest
+    | UiChat
     | VisionOff
     | PlaybackSegmentEnd
     | PlaybackIdle
@@ -138,6 +147,17 @@ class Ready(_Msg):
     type: Literal["ready"] = "ready"
     models: dict[str, str]
     lesson_goal: LessonGoal | None = None
+
+
+class LessonInfo(_Msg):
+    """Sent when a lesson begins: what it asks, and whether it is an exam (the screen then
+    keeps the chat closed and the hint button off)."""
+
+    type: Literal["lesson.info"] = "lesson.info"
+    exam: bool = False
+    mission_type: str | None = None
+    turns: int = 0  # learner turns the mission asks for (0: it does not count turns)
+    rounds: int = 0
 
 
 class StateMsg(_Msg):
@@ -240,6 +260,36 @@ class LessonReportReady(_Msg):
     lesson_id: str
 
 
+class PronPhoneOut(_Msg):
+    ipa: str
+    score: float
+    heard: str  # "" when the sound was left out
+
+
+class PronWordOut(_Msg):
+    word: str
+    score: float  # 0..1
+    phones: tuple[PronPhoneOut, ...]
+
+
+class PronTipOut(_Msg):
+    word: str
+    ipa: str
+    heard: str
+    kind: str  # swap | final | missing | unclear
+    tip_vi: str
+
+
+class PronResultMsg(_Msg):
+    """How clearly the learner said the sentence they were asked to say (a hint, not a mark)."""
+
+    type: Literal["pron.result"] = "pron.result"
+    text: str
+    percent: int
+    words: tuple[PronWordOut, ...]
+    tip: PronTipOut | None = None
+
+
 class RoundResult(_Msg):
     """One challenge round was scored: show it to the learner."""
 
@@ -283,6 +333,7 @@ ServerMsg = (
     | AvatarGesture
     | VisionRequest
     | Ready
+    | LessonInfo
     | StateMsg
     | SttResult
     | TurnPending
@@ -293,6 +344,7 @@ ServerMsg = (
     | LessonSaved
     | LessonReportReady
     | RoundResult
+    | PronResultMsg
     | Metrics
     | ErrorMsg
 )

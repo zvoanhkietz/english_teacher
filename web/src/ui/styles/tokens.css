@@ -46,8 +46,30 @@
   color-scheme: light;
 }
 
+/* dark: when chosen with the moon button, or when the system is dark and nothing was chosen */
+:root[data-theme="dark"] {
+  --teal-soft: #11332f;
+  --coral-soft: #3a2119;
+  --sky-soft: #162a42;
+  --violet-soft: #251f42;
+  --sun-soft: #3a2d12;
+  --app-bg: #12141a;
+  --panel: #1b1e26;
+  --panel-2: #232733;
+  --ink: #eef0f4;
+  --muted: #a0a8b6;
+  --line: #2b303c;
+  --teacher-bubble: #262a35;
+  --teacher-vi-bubble: #322a1c;
+  --good: #4cd48c;
+  --bad: #ff7b7f;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.25);
+  --shadow-lift: 0 12px 32px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --teal-soft: #11332f;
     --coral-soft: #3a2119;
     --sky-soft: #162a42;

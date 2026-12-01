@@ -23,7 +23,7 @@ export interface SocketDeps {
 }
 
 /** Close codes the server uses for permanent refusals: never retry those. */
-const PERMANENT_CLOSE = new Set([4403, 4409]);
+const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help
 
 export class TutorSocket {
   private ws: WebSocket | null = null;

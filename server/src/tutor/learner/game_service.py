@@ -1,4 +1,5 @@
-"""Applies the game rules after each graded lesson and when the app is opened.
+"""Applies the effort rules (learner/effort.py) after each graded lesson and when the app is
+opened.
 
 All changes of one profile's XP go through one lock, so a check-in and a lesson reward never
 overwrite each other. A lesson is rewarded once: grading it again adds nothing.
@@ -7,29 +8,42 @@ overwrite each other. A lesson is rewarded once: grading it again adds nothing.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 
 import structlog
 
 from tutor.learner.badges import LessonResult, ProfileStats, earned_badges
-from tutor.learner.game import (
+from tutor.learner.effort import (
+    DAILY_SET_SIZE,
+    QUALIFIED_MIN_SECONDS,
+    QUALIFIED_MIN_TURNS,
     AppliedXp,
     GameState,
-    LessonFacts,
+    QuestView,
+    WeekFacts,
+    XpChange,
     after_lesson_day,
     apply_changes,
-    checkin,
-    lesson_changes,
-    qualified,
+    clamp_commit_days,
+    daily_set_bonus,
+    free_practice,
+    is_slip,
+    mission_changes,
+    quest_reward,
+    quest_view,
+    settle_week,
+    week_start,
     xp_needed,
 )
-from tutor.learner.grading import GradeOutcome
+from tutor.learner.grading import MAX_EVAL_ATTEMPTS, GradeOutcome, mission_report
+from tutor.learner.models import Profile
 from tutor.learner.report import CEFR_ORDER
 from tutor.learner.repository import ProfileRepository
 from tutor.learner.roadmap import LEVEL_UNLOCK_SKILLS, roadmap_view
-from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository
+from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository, WeekRow
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 
 log = structlog.get_logger(__name__)
@@ -42,11 +56,39 @@ class GameView:
     xp_needed: int
     badges: tuple[EarnedBadge, ...]
     ledger: tuple[LedgerRow, ...]
+    quest: QuestView | None = None  # this week's quest
+    commit_days: int = 5
 
 
 def local_day(iso: str) -> date:
     """The day on this Mac's clock for a stored UTC time."""
     return datetime.fromisoformat(iso).astimezone().date()
+
+
+def day_bounds(first: date, days: int = 1) -> tuple[str, str]:
+    """[start, end) of `days` local days from `first`, as stored times (UTC, ISO)."""
+    start = datetime.combine(first, time.min).astimezone()
+    end = start + timedelta(days=days)
+    return start.astimezone(UTC).isoformat(), end.astimezone(UTC).isoformat()
+
+
+def _proof(outcome: GradeOutcome) -> str:
+    """What a lesson's XP lines rest on: what the mission asked, what was measured (JSON)."""
+    m = outcome.metrics
+    facts: dict[str, object] = {
+        "learner_turns": m.learner_turns,
+        "learner_seconds": m.learner_seconds,
+        "duration_s": round(outcome.lesson.duration_s, 1),
+        "overall": outcome.scores.overall if outcome.scores else None,
+    }
+    if outcome.mission is not None:
+        facts["mission"] = mission_report(outcome.mission)
+    return json.dumps(facts, ensure_ascii=False)
+
+
+def week_facts(rows: tuple[WeekRow, ...]) -> WeekFacts:
+    days = {local_day(r.started_at) for r in rows if r.counted}
+    return WeekFacts(len(days), sum(r.passed for r in rows), sum(r.learner_seconds for r in rows))
 
 
 class GameService:
@@ -63,13 +105,26 @@ class GameService:
         self._clock = clock
         self._lock = asyncio.Lock()
 
-    async def view(self, profile_id: str, ledger: int = LEDGER_LIMIT) -> GameView:
+    async def startup(self) -> None:
+        """XP earned under the old level curve is placed on the new one, once."""
+        async with self._lock:  # never between a reward's read and its write
+            moved = await self._repo.migrate_curve(self._clock().isoformat())
+        if moved:
+            log.info("game.curve_migrated", profiles=moved)
+
+    async def view(self, profile_id: str, ledger: int = LEDGER_LIMIT, offset: int = 0) -> GameView:
         state = await self._repo.find_state(profile_id)
+        profile = await self._profiles.find_by_id(profile_id)
+        days = clamp_commit_days(profile.commit_days if profile else None)
+        today = self._clock().astimezone().date()
+        quest = quest_view(await self._week(profile_id, week_start(today)), days)
         return GameView(
             state,
             xp_needed(state.level),
             await self._repo.find_badges(profile_id),
-            await self._repo.find_ledger(profile_id, ledger),
+            await self._repo.find_ledger(profile_id, ledger, offset=offset) if ledger else (),
+            quest,
+            days,
         )
 
     async def xp_since(self, profile_id: str, since: str) -> int:
@@ -85,20 +140,39 @@ class GameService:
     async def lesson_ledger(self, profile_id: str, lesson_id: str) -> tuple[LedgerRow, ...]:
         return await self._repo.find_ledger(profile_id, LEDGER_LIMIT, lesson_id)
 
+    async def _week(self, profile_id: str, monday: date) -> WeekFacts:
+        return week_facts(await self._repo.week_lessons(profile_id, *day_bounds(monday, 7)))
+
     async def checkin(self, profile_id: str) -> tuple[AppliedXp, ...]:
-        """The app was opened: charge days without a lesson (each day once, at most three)."""
+        """The app was opened: close last week once. A week short of the commitment costs XP."""
         async with self._lock:
+            profile = await self._profiles.find_by_id(profile_id)
+            if profile is None:
+                return ()
             before = await self._repo.find_state(profile_id)
             today = self._clock().astimezone().date()
-            latest = await self._repo.latest_qualified_start(profile_id)
-            state, changes = checkin(before, today, local_day(latest) if latest else None)
+            monday = week_start(today) - timedelta(days=7)
+            if await self._repo.ungraded(profile_id, *day_bounds(monday, 7), MAX_EVAL_ATTEMPTS):
+                return ()  # last week is closed once all its lessons are graded
+            last = await self._week(profile_id, monday)
+            joined = local_day(profile.created_at)
+            state, changes = settle_week(before, last, profile.commit_days, today, joined)
             state, applied, _ = apply_changes(state, changes)
             if state != before:
+                proof = {"week_active_days": last.active_days, "commit_days": profile.commit_days}
                 await self._repo.commit(
-                    profile_id, state, applied, (), None, self._clock().isoformat()
+                    profile_id,
+                    state,
+                    applied,
+                    (),
+                    None,
+                    self._clock().isoformat(),
+                    evidence=json.dumps(proof),
                 )
             if changes:
-                log.info("game.missed_days", profile=profile_id, days=len(changes))
+                log.info(
+                    "game.week_settled", profile=profile_id, xp=sum(a.applied for a in applied)
+                )
             return applied
 
     async def after_grade(self, outcome: GradeOutcome) -> None:
@@ -108,67 +182,109 @@ class GameService:
         async with self._lock:
             if await self._repo.has_lesson_xp(lesson.id):
                 return  # graded again: rewarded already
-            facts = self._facts(outcome)
+            day = local_day(lesson.started_at)
+            changes, counted = await self._lesson_changes(outcome, day)
             state = await self._repo.find_state(lesson.profile_id)
-            first_of_day = False
-            if qualified(facts):
-                state, first_of_day = after_lesson_day(state, local_day(lesson.started_at))
-            changes = lesson_changes(facts, first_of_day, state.streak)
+            if counted:
+                state, _ = after_lesson_day(state, day)
             state, applied, reached = apply_changes(state, changes)
-            badges = earned_badges(
-                await self._stats(lesson.profile_id, state),
-                LessonResult(
-                    qualified(facts),
-                    facts.hints,
-                    facts.vi_turns,
-                    outcome.scores.listening if outcome.scores else None,
-                    await self._cefr_went_up(outcome),
-                    reached,
-                ),
-                frozenset(b.badge_id for b in await self._repo.find_badges(lesson.profile_id)),
-            )
+            badges = await self._badges(outcome, state, counted, reached)
+            at = self._clock().isoformat()
             await self._repo.commit(
-                lesson.profile_id, state, applied, badges, lesson.id, self._clock().isoformat()
+                lesson.profile_id,
+                state,
+                applied,
+                badges,
+                lesson.id,
+                at,
+                lesson.mission_id if outcome.mission else None,
+                _proof(outcome),
             )
+            extra = await self._bonuses(outcome, state, day)
             log.info(
                 "game.lesson_rewarded",
                 lesson=lesson.id,
-                xp=sum(a.applied for a in applied),
+                xp=sum(a.applied for a in (*applied, *extra)),
                 level=state.level,
                 badges=len(badges),
             )
 
-    @staticmethod
-    def _facts(outcome: GradeOutcome) -> LessonFacts:
-        m = outcome.metrics
-        challenge = outcome.challenge
-        if challenge is not None:
-            mission_done: bool | None = challenge.passed  # its own score decides, not the AI
-        else:
-            mission_done = (
-                outcome.ai.mission_done if outcome.ai and outcome.lesson.mission_id else None
+    async def _lesson_changes(
+        self, outcome: GradeOutcome, day: date
+    ) -> tuple[tuple[XpChange, ...], bool]:
+        """The XP this lesson moves, and whether it counts as a day of practice."""
+        lesson, mission = outcome.lesson, outcome.mission
+        start, end = day_bounds(day)
+        if mission is None:
+            earned = await self._repo.reason_xp(lesson.profile_id, "free_practice", start, end)
+            long_enough = (
+                lesson.duration_s >= QUALIFIED_MIN_SECONDS
+                and outcome.metrics.learner_turns >= QUALIFIED_MIN_TURNS
             )
-        return LessonFacts(
-            duration_s=outcome.lesson.duration_s,
-            learner_turns=m.learner_turns,
-            learner_seconds=m.learner_seconds,
-            overall=outcome.scores.overall if outcome.scores else None,
-            hints=m.hints,
-            vi_turns=m.vi_turns,
-            old_mistakes=outcome.recurring_mistakes,
-            mission_done=mission_done,
-            challenge_score=challenge.score if challenge else None,
-            challenge_rounds=challenge.rounds if challenge else 0,
-            hints_in_game=outcome.mission_type == "vocab_guess",
-        )
+            return free_practice(outcome.metrics.learner_seconds, earned), long_enough
+        if is_slip(mission.result, lesson.duration_s, outcome.metrics.learner_turns):
+            return (), False
+        same = await self._repo.missions_passed(lesson.profile_id, start, end, mission.type)
+        changes = mission_changes(mission.result, mission.stake, same, mission.kind)
+        return changes, not mission.result.abandoned
 
-    async def _stats(self, profile_id: str, state: GameState) -> ProfileStats:
-        lessons, seconds = await self._repo.lesson_totals(profile_id)
+    async def _bonuses(
+        self, outcome: GradeOutcome, state: GameState, day: date
+    ) -> tuple[AppliedXp, ...]:
+        """After the lesson's own XP is stored: the day's three missions, the week's quest."""
+        profile_id, lesson_id = outcome.lesson.profile_id, outcome.lesson.id
+        changes: list[XpChange] = []
+        if self._roadmap is not None and outcome.mission and outcome.mission.result.passed:
+            due = await self._roadmap.find_due(profile_id, day.isoformat())
+            passed = sum(1 for m in due if m.status == "done")
+            paid = await self._repo.has_event(profile_id, "daily_set", day.isoformat())
+            bonus = daily_set_bonus(passed if len(due) >= DAILY_SET_SIZE else 0, paid)
+            changes += [replace(b, detail=day.isoformat()) for b in bonus]
+        profile = await self._profiles.find_by_id(profile_id)
+        today = self._clock().astimezone().date()
+        if profile is not None and week_start(day) == week_start(today):
+            facts = await self._week(profile_id, week_start(today))
+            state, quest = quest_reward(state, facts, profile.commit_days, today)
+            changes += quest
+        if not changes:
+            return ()
+        state, applied, _ = apply_changes(state, tuple(changes))
+        proof = {"day": day.isoformat(), "week": week_start(day).isoformat()}
+        await self._repo.commit(
+            profile_id,
+            state,
+            applied,
+            (),
+            lesson_id,
+            self._clock().isoformat(),
+            evidence=json.dumps(proof),
+        )
+        return applied
+
+    async def _badges(
+        self, outcome: GradeOutcome, state: GameState, counted: bool, reached: tuple[int, ...]
+    ) -> tuple[str, ...]:
+        m = outcome.metrics
+        result = LessonResult(
+            counted,
+            m.hints,
+            m.vi_turns,
+            outcome.scores.listening if outcome.scores else None,
+            await self._cefr_went_up(outcome),
+            reached,
+        )
+        have = frozenset(
+            b.badge_id for b in await self._repo.find_badges(outcome.lesson.profile_id)
+        )
+        return earned_badges(await self._stats(outcome.profile, state), result, have)
+
+    async def _stats(self, profile: Profile, state: GameState) -> ProfileStats:
+        lessons, seconds = await self._repo.lesson_totals(profile.id)
         done: tuple[str, ...] = ()
         if self._roadmap is not None:
-            profile = await self._profiles.find_by_id(profile_id)
+            now = await self._profiles.find_by_id(profile.id)
             view = roadmap_view(
-                profile.cefr if profile else None, await self._roadmap.find_progress(profile_id)
+                now.cefr if now else None, await self._roadmap.find_progress(profile.id)
             )
             done = tuple(lv.level for lv in view.levels if lv.mastered >= LEVEL_UNLOCK_SKILLS)
         return ProfileStats(lessons, seconds, state.streak, done)

@@ -1,4 +1,4 @@
-"""The fixed speaking & listening roadmap, A1 -> B2: 8 skills per level (5 speaking, 3 listening).
+"""The fixed speaking & listening roadmap, A1 -> C1: 8 skills per level (5 speaking, 3 listening).
 
 Skill ids are stored in the database: never rename one after release, only add new ones.
 Each row: (id, strand, what the learner can do (English, for Claude), Vietnamese title,
@@ -240,6 +240,63 @@ SKILL_ROWS: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
         "Nghe và tóm tắt",
         (LS,),
     ),
+    # C1
+    (
+        "c1.speak.debate",
+        "speak",
+        "can take part in a fast debate, answer objections and build on others' points",
+        "Tranh luận linh hoạt",
+        (FT, RP, QF),
+    ),
+    (
+        "c1.speak.nuance",
+        "speak",
+        "can express fine shades of meaning, certainty and attitude (hedging, emphasis)",
+        "Diễn đạt sắc thái",
+        (FT, VG),
+    ),
+    (
+        "c1.speak.professional",
+        "speak",
+        "can lead a meeting, summarise views and steer the discussion to a decision",
+        "Dẫn dắt cuộc họp",
+        (RP,),
+    ),
+    (
+        "c1.speak.storytelling",
+        "speak",
+        "can tell an engaging story with a clear arc, humour and vivid detail",
+        "Kể chuyện cuốn hút",
+        (FT, SB),
+    ),
+    (
+        "c1.speak.explain",
+        "speak",
+        "can explain a complex process or idea to a non-expert, adapting on the fly",
+        "Giải thích điều phức tạp",
+        (FT, CL),
+    ),
+    (
+        "c1.listen.native",
+        "listen",
+        "can follow native speakers talking among themselves at natural speed",
+        "Nghe người bản xứ trò chuyện",
+        (LS, SH),
+    ),
+    (
+        "c1.listen.implicit",
+        "listen",
+        "can catch irony, humour and what is meant but not said",
+        "Nghe hiểu ẩn ý, châm biếm",
+        (LS, CL),
+    ),
+    (
+        "c1.listen.lecture",
+        "listen",
+        "can follow a long talk on an unfamiliar topic and note its argument",
+        "Nghe bài giảng dài",
+        (LS,),
+    ),
 )
 
 # Starter topics before the grader has suggested any: per level, for adults and children.
@@ -451,6 +508,58 @@ STARTER_ROWS: dict[tuple[str, str], tuple[tuple[str, str, str, str, str, str], .
             "Sứ mệnh không gian",
             "Tell a longer story about space, then ask the child to summarise it.",
             "Nghe và tóm tắt",
+        ),
+    ),
+    ("C1", "adult"): (
+        (
+            FT,
+            "c1.speak.debate",
+            "Remote work: the debate",
+            "Tranh luận: làm việc từ xa",
+            "Take the opposite side to the learner and push back on each point.",
+            "Tranh luận linh hoạt",
+        ),
+        (
+            RP,
+            "c1.speak.professional",
+            "Chairing the meeting",
+            "Chủ trì cuộc họp",
+            "Role-play: the learner chairs a meeting where Emma plays two colleagues who disagree.",
+            "Dẫn dắt cuộc họp",
+        ),
+        (
+            LS,
+            "c1.listen.implicit",
+            "Said, not meant",
+            "Nói vậy mà không phải vậy",
+            "Tell a story full of polite irony, then ask what the people really meant.",
+            "Nghe ẩn ý",
+        ),
+    ),
+    ("C1", "child"): (
+        (
+            FT,
+            "c1.speak.explain",
+            "Explain it to a younger kid",
+            "Giải thích cho em nhỏ",
+            "Ask the child to explain how something works (rain, the internet) to a 6-year-old.",
+            "Giải thích điều phức tạp",
+        ),
+        (
+            SB,
+            "c1.speak.storytelling",
+            "The mystery box",
+            "Chiếc hộp bí ẩn",
+            "Start a mystery; the child builds the story with twists and a funny ending.",
+            "Kể chuyện cuốn hút",
+        ),
+        (
+            LS,
+            "c1.listen.native",
+            "Two friends talking",
+            "Hai người bạn trò chuyện",
+            "Play two friends chatting quickly, then ask what they decided and why.",
+            "Nghe người bản xứ",
         ),
     ),
 }

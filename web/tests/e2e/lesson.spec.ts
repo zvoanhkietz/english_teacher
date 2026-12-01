@@ -104,10 +104,8 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   const report = page.getByTestId("report");
   await expect(report.locator(".overall-value")).toHaveText(/^\d+$/, { timeout: 20_000 });
   await expect(report).toContainText("Cần luyện");
-  // the game: a lesson this short counts as stopped early; the penalty stops at 0 XP
-  const xp = page.getByTestId("lesson-xp");
-  await expect(xp).toContainText("Buổi học chưa đủ 3 phút", { timeout: 20_000 });
-  await expect(xp).toContainText("XP đã về 0");
+  // talking without a mission never costs XP: no penalty for a lesson this short
+  await expect(detail).not.toContainText("−");
   await page.screenshot({ path: "test-results/lesson-detail.png", fullPage: true });
 
   // it is in the history, and home now knows about it
@@ -116,18 +114,30 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await page.getByRole("link", { name: "Trang chủ" }).click();
   await expect(page.getByTestId("home")).toContainText("Bạn đã học 1 buổi");
   await expect(page.getByTestId("last-lesson")).toContainText("điểm buổi gần nhất");
-  // after the first lesson: three topics to choose from, and the roadmap
-  await expect(page.getByTestId("topics").locator(".topic-card")).toHaveCount(3);
-  // a challenge shows how to play and how XP works before it starts
+  // after the first lesson: the day's three missions, each with what it pays
+  const today = page.getByTestId("today");
+  await expect(today.locator(".topic-card")).toHaveCount(3);
+  await expect(today.locator(".today-xp").first()).toHaveText(/^\+\d+ XP$/);
+  await expect(page.getByTestId("daily-bonus")).toContainText("Đủ cả ba: +30 XP");
+  // effort (XP, the week's quest) and competency are two separate cards
+  await expect(page.getByTestId("effort")).toContainText("Cấp 1");
+  await expect(page.getByTestId("quest")).toContainText("Tuần này");
+  await expect(page.getByTestId("competency")).toContainText("Năng lực");
+  await page.getByTestId("effort").screenshot({ path: "test-results/effort.png" });
+  // every mission shows how to play, what it takes to pass and how XP works before it starts
   await page.getByTestId("topic-start").first().click();
   const sheet = page.getByTestId("challenge-sheet");
   await expect(sheet).toContainText("Cách chơi");
-  await expect(sheet).toContainText("XP không xuống dưới 0");
-  await page.screenshot({ path: "test-results/challenge-sheet.png" });
+  await expect(page.getByTestId("pass-rule")).toContainText("đạt từ");
+  await expect(sheet).toContainText("Bỏ dở giữa chừng");
+  await expect(sheet).toContainText("điểm nỗ lực");
+  await expect(sheet.locator(".sheet-title")).toBeInViewport(); // it opens at its top
+  await expect(page.getByTestId("challenge-start")).toBeInViewport();
+  await page.screenshot({ path: "test-results/challenge-sheet.png", animations: "disabled" });
   await sheet.getByRole("button", { name: "Để sau" }).click();
   await expect(sheet).toHaveCount(0);
   await page.getByRole("link", { name: "Lộ trình" }).click();
-  await expect(page.getByTestId("roadmap").locator(".level-block")).toHaveCount(4);
+  await expect(page.getByTestId("roadmap").locator(".level-block")).toHaveCount(5);
   await page.locator("[data-skill='a1.speak.daily']").click();
   await expect(page.getByTestId("skill-detail")).toContainText("Kể một ngày của mình");
   await page.screenshot({ path: "test-results/roadmap.png", fullPage: true });
@@ -138,8 +148,10 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await page.getByRole("link", { name: "Trang chủ" }).click();
   await page.screenshot({ path: "test-results/home.png" });
 
-  // another learner starts with an empty history
+  // another learner starts with an empty history: the avatar opens the account menu
   await page.getByTestId("switch-profile").click();
+  await expect(page.getByTestId("account-menu")).toContainText("Trên máy này");
+  await page.getByTestId("menu-profiles").click();
   await page.getByTestId("add-profile").click();
   await page.locator('[name="name"]').fill("Helen");
   await page.locator('[name="kind"]').selectOption("child");
@@ -150,6 +162,97 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
 
 // Runs after the lesson above (same file, one worker): the fake server takes one call at a time,
 // and the lesson test expects an empty profile list.
+test("the placement test runs under exam conditions: chat locked, no hints", async ({ page }) => {
+  await page.goto("/");
+  const form = page.getByTestId("profile-form");
+  const add = page.getByTestId("add-profile");
+  await expect(form.or(add)).toBeVisible({ timeout: 30_000 });
+  if (await add.isVisible()) await add.click();
+  await page.locator('[name="name"]').fill("Minh");
+  await page.getByRole("button", { name: "Tạo hồ sơ" }).click();
+  await expect(page.getByTestId("home")).toContainText("Minh");
+  // nobody placed this learner yet: the placement test is offered
+  const card = page.getByTestId("placement");
+  await expect(card).toContainText("Bài xếp lớp");
+  await expect(card).toContainText("+100 XP");
+  await expect(card).toContainText("Không có đạt hay trượt");
+  await card.screenshot({ path: "test-results/placement-card.png" });
+  await page.getByTestId("placement-start").click();
+  // its own rules come first: exam conditions, what it pays, what giving up costs
+  const sheet = page.getByTestId("challenge-sheet");
+  await expect(sheet).toHaveAttribute("data-exam", "true");
+  await expect(page.getByTestId("exam-conditions")).toContainText("không có gợi ý");
+  await expect(sheet).toContainText("Cách thi");
+  await expect(page.getByTestId("pass-rule")).toContainText("Nói ít nhất 8 lượt");
+  await expect(sheet).toContainText("+100 XP khi hoàn thành");
+  await page.screenshot({ path: "test-results/exam-sheet.png", animations: "disabled" });
+  await page.getByTestId("challenge-start").click();
+  // on the call: the exam marker is up, the chat is closed and stays closed, no hint to ask for
+  await expect(page.locator(".app.has-avatar")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("exam-badge")).toBeVisible();
+  await expect(page.locator(".app")).toHaveAttribute("data-exam", "true");
+  await expect(page.locator(".app")).toHaveAttribute("data-chat", "closed");
+  await expect(page.getByTestId("chat-toggle")).toBeDisabled();
+  await page.keyboard.press("c"); // the shortcut does not open it either
+  await expect(page.locator(".app")).toHaveAttribute("data-chat", "closed");
+  await expect(page.getByTestId("captions")).toBeHidden();
+  // the goal on screen is the test's own (eight turns), and it becomes their turn to speak
+  await expect(page.getByTestId("lesson-progress")).toContainText("/8 lượt nói");
+  await expect(page.locator(".app")).toHaveAttribute("data-turn", /you/, { timeout: 30_000 });
+  await expect(page.getByTestId("hint-call")).toBeHidden();
+  await expect(page.getByTestId("hint")).toBeHidden();
+  await page.screenshot({ path: "test-results/exam-call.png" });
+  // ending now asks first, in the exam's words; after the lesson the chat is theirs again
+  await page.getByTestId("start").click();
+  await expect(page.locator(".end-confirm")).toContainText("Bài kiểm tra chưa xong");
+  await page.getByTestId("end-anyway").click();
+  await expect(page.getByTestId("lesson-detail")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("mission-result")).toContainText("Bài xếp lớp");
+});
+
+// No call here: register a course from home, pay it from the wallet, give it up, see the bill.
+test("a course: register, pay from the wallet, give up, read the statement", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto("/");
+  const form = page.getByTestId("profile-form");
+  const add = page.getByTestId("add-profile");
+  await expect(form.or(add)).toBeVisible({ timeout: 30_000 });
+  if (await add.isVisible()) await add.click();
+  await page.locator('[name="name"]').fill("Lan");
+  await page.getByRole("button", { name: "Tạo hồ sơ" }).click();
+  await expect(page.getByTestId("home")).toContainText("Lan");
+  const chip = page.getByTestId("wallet-chip");
+  await expect(chip).toContainText("20\u202f000 credit");
+  const course = page.getByTestId("course");
+  await expect(course).toContainText("phí dùng AI");
+  await expect(page.getByTestId("home")).not.toContainText("mô phỏng");
+  await page.getByTestId("course-register").click();
+  const sheet = page.getByTestId("register-sheet");
+  await sheet.getByTestId("course-goal").selectOption("A2");
+  await sheet.getByTestId("course-months").selectOption("2");
+  await expect(sheet.getByTestId("quote-tuition")).toContainText("2\u202f400 credit");
+  await sheet.screenshot({ path: "test-results/course-register.png" });
+  await sheet.getByTestId("course-pay").click();
+  await expect(course).toContainText("Khoá A2 · 2 tháng");
+  await expect(course).toContainText("Quỹ còn 2\u202f400 / 2\u202f400 credit");
+  await expect(chip).toContainText("17\u202f600 credit");
+  await course.screenshot({ path: "test-results/course-running.png" });
+  await course.getByTestId("course-abandon").click();
+  await expect(page.getByTestId("confirm")).toContainText("KHÔNG được hoàn credit");
+  await page.getByTestId("confirm-yes").click();
+  const statement = page.getByTestId("statement");
+  await expect(statement).toContainText("Đã bỏ khoá học");
+  await expect(statement.getByTestId("statement-reason")).toContainText("bỏ cuộc");
+  await expect(statement.getByTestId("statement-refund")).toContainText("0 credit");
+  await statement.screenshot({ path: "test-results/course-statement.png" });
+  await expect(course).toContainText("Đăng ký khoá học");
+  await chip.click();
+  await expect(page.getByTestId("wallet-ledger")).toContainText("Nạp vào khoá học");
+  await expect(page.getByTestId("past-courses")).toContainText("Đã bỏ khoá học");
+  expect(errors).toEqual([]);
+});
+
 test.describe("on a phone-sized screen", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
@@ -165,6 +268,20 @@ test.describe("on a phone-sized screen", () => {
     expect(overflow).toBeLessThanOrEqual(1);
   }
 
+  /** The chips in the top bar stay on one line and never cover the logo. */
+  async function topBarFits(page: Page): Promise<void> {
+    const boxes = await page.evaluate(() => {
+      const box = (q: string) => document.querySelector(q)?.getBoundingClientRect() ?? null;
+      const chips = [...document.querySelectorAll(".top-right .stat-chip")]
+        .filter((e) => e.getClientRects().length > 0)
+        .map((e) => e.getBoundingClientRect().height);
+      return { brand: box(".brand-mark"), right: box(".top-right"), chips };
+    });
+    expect(boxes.brand && boxes.right).toBeTruthy();
+    expect(boxes.right?.left ?? 0).toBeGreaterThanOrEqual(boxes.brand?.right ?? 0);
+    for (const h of boxes.chips) expect(h).toBeLessThanOrEqual(44); // one line each
+  }
+
   test("pages fit a phone screen and the rail moves to the bottom", async ({ page }) => {
     await page.goto("/");
     // other tests may have made profiles already: open the form either way
@@ -176,6 +293,7 @@ test.describe("on a phone-sized screen", () => {
     await page.locator('[name="name"]').press("Enter"); // the keyboard is enough to submit
     await expect(page.getByTestId("home")).toContainText("Lan");
     await noSideScroll(page);
+    await topBarFits(page);
     const rail = await page.locator(".rail").boundingBox();
     expect(rail?.y ?? 0).toBeGreaterThan(600); // a bottom bar, not a side bar
 
@@ -183,12 +301,23 @@ test.describe("on a phone-sized screen", () => {
       ["Lộ trình", "roadmap"],
       ["Lịch sử", "history"],
       ["Sổ tay", "notebook"],
-      ["Cài đặt", "settings"],
     ] as const) {
       await page.getByRole("link", { name: link }).click();
       await expect(page.getByTestId(id)).toBeVisible();
       await noSideScroll(page);
     }
+    for (const id of ["wallet", "badges-page"]) {
+      await page.goto(`/#/${id.replace("-page", "")}`);
+      await expect(page.getByTestId(id)).toBeVisible();
+      await noSideScroll(page);
+      await topBarFits(page);
+    }
+    // settings and light/dark live in the avatar's menu on phones
+    await page.getByTestId("switch-profile").click();
+    await expect(page.getByTestId("account-menu")).toBeVisible();
+    await page.getByTestId("menu-settings").click();
+    await expect(page.getByTestId("settings")).toBeVisible();
+    await noSideScroll(page);
     await page.screenshot({ path: "test-results/small-settings.png", fullPage: true });
 
     // keyboard: Tab reaches the settings form fields with a visible focus ring

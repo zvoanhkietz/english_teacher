@@ -24,7 +24,7 @@ from tutor.learner.roadmap import (
 
 
 def test_the_framework_is_complete_and_consistent():
-    assert len(SKILLS) == 32 and len({s.id for s in SKILLS}) == 32
+    assert len(SKILLS) == 40 and len({s.id for s in SKILLS}) == 40  # A1..C1
     for level in LEVELS:
         strands = [s.strand for s in skills_for(level)]
         assert strands.count("speak") == 5 and strands.count("listen") == 3
@@ -37,8 +37,18 @@ def test_the_framework_is_complete_and_consistent():
 
 
 def test_level_lookups():
-    assert level_of(None) == "A1" and level_of("C1") == "B2" and level_of("B1") == "B1"
-    assert next_level("A2") == "B1" and next_level("B2") is None and next_level("x") is None
+    assert (
+        level_of(None) == "A1"
+        and level_of("C2") == "C1"
+        and level_of("C1") == "C1"
+        and level_of("B1") == "B1"
+    )
+    assert (
+        next_level("A2") == "B1"
+        and next_level("B2") == "C1"
+        and next_level("C1") is None
+        and next_level("x") is None
+    )
     assert skill("nope") is None
 
 
@@ -71,7 +81,7 @@ def test_the_roadmap_view_marks_states_and_the_next_skill():
     progress["a2.speak.describe"] = Progress(40.0, 1)
     view = roadmap_view("A1", progress)
     states = {lv.level: lv.state for lv in view.levels}
-    assert states == {"A1": "done", "A2": "open", "B1": "locked", "B2": "locked"}
+    assert states == {"A1": "done", "A2": "open", "B1": "locked", "B2": "locked", "C1": "locked"}
     assert view.current == "A2"
     assert next_skill(view).id == "a2.speak.past_events"  # weakest, speaking first
     everything = mastered(*[s.id for s in SKILLS])
@@ -119,5 +129,5 @@ def test_shadowing_compares_with_emmas_last_sentence():
 
 def test_a_b1_learner_starts_at_the_b1_station():
     view = roadmap_view("B1", {})
-    assert [lv.state for lv in view.levels] == ["done", "done", "open", "locked"]
+    assert [lv.state for lv in view.levels] == ["done", "done", "open", "locked", "locked"]
     assert view.current == "B1" and next_skill(view).level == "B1"

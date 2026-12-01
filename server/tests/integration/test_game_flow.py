@@ -1,12 +1,12 @@
-"""XP and badges after graded lessons, and check-ins, through the service and SQLite."""
+"""Effort XP after graded lessons and when the app is opened, through the service and SQLite."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from tutor.fakes import FakeEvaluator
-from tutor.learner.game import xp_needed
+from tutor.fakes import FAKE_REPORT, FakeEvaluator
+from tutor.learner.effort import GameState, migrate_level
 from tutor.learner.recorder import LearnerTurnStats
 from tutor.learner.service import LearnerService
 from tutor.learner.sqlite_game import SqliteGameRepository
@@ -14,13 +14,15 @@ from tutor.learner.sqlite_repository import SqliteLessonRepository, SqliteProfil
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 from tutor.store.db import Database
 
+STATION = "a2.speak.past_events"
+
 
 @pytest.fixture
 async def env():
     db = Database(None)
     await db.migrate()
-    clock = [datetime(2026, 12, 1, 3, 0, tzinfo=UTC)]
-    grader = FakeEvaluator()
+    clock = [datetime(2026, 12, 1, 3, 0, tzinfo=UTC)]  # a Tuesday
+    grader = FakeEvaluator(report={**FAKE_REPORT, "mission_done": True})
     service = LearnerService(
         SqliteProfileRepository(db),
         SqliteLessonRepository(db),
@@ -39,114 +41,263 @@ async def settle(service):
         await asyncio.gather(*list(service._tasks), return_exceptions=True)
 
 
-async def lesson(service, clock, profile_id, turns=6, minutes=5.0, hints=0):
+async def talk(service, clock, profile_id, mission_id=None, turns=10, seconds=6.0, minutes=4.0):
+    """One lesson of plain conversation; `seconds` is how long each learner turn lasts."""
     rec = service.recorder()
-    await rec.begin(profile_id, None)
+    await rec.begin(profile_id, mission_id)
     for i in range(turns):
-        rec.teacher_turn("And then?", interrupted=False)
-        rec.learner_turn(f"I went to the shop {i}.", LearnerTurnStats("en", 20.0, 0.9, 1200))
-    for _ in range(hints):
-        rec.event("hint")
+        rec.teacher_turn("Tell me more.", interrupted=False)
+        rec.learner_turn(f"I went to the shop {i}.", LearnerTurnStats("en", seconds, 0.9, 1000))
     clock[0] += timedelta(minutes=minutes)
     lesson_id = await rec.finish()
     await settle(service)
     return lesson_id
 
 
-async def test_a_good_first_lesson_gives_xp_a_level_and_badges(env):
+async def shadow(service, clock, profile_id, mission_id, rounds=6):
+    """A reading-aloud mission in which every sentence is repeated word for word."""
+    rec = service.recorder()
+    await rec.begin(profile_id, mission_id)
+    for _ in range(rounds):
+        rec.teacher_turn("Say: I watched a movie.", interrupted=False)
+        rec.learner_turn("I watched a movie", LearnerTurnStats("en", 2.0, 0.9, 900))
+    clock[0] += timedelta(minutes=4)
+    lesson_id = await rec.finish()
+    await settle(service)
+    return lesson_id
+
+
+async def station(service, profile):
+    return await service.roadmap.practice(profile, STATION, "free_talk")
+
+
+async def ledger(service, profile_id):
+    """(reason, asked, applied), oldest first."""
+    rows = (await service.game.view(profile_id)).ledger
+    return [(r.reason, r.delta_requested, r.delta_applied) for r in reversed(rows)]
+
+
+async def test_talking_without_a_mission_earns_little_and_stops_at_the_daily_cap(env):
     service, clock, _ = env
     kiet = await service.create_profile("Kiet", "adult")
-    lesson_id = await lesson(service, clock, kiet.id)
+    first = await talk(service, clock, kiet.id, turns=6, seconds=20.0)  # two minutes of speech
+    assert await ledger(service, kiet.id) == [("free_practice", 6, 6)]
+    await talk(service, clock, kiet.id, turns=10, seconds=60.0)  # worth 30: 24 are left today
+    await talk(service, clock, kiet.id, turns=10, seconds=60.0)  # the cap is reached: nothing
+    assert await ledger(service, kiet.id) == [("free_practice", 6, 6), ("free_practice", 24, 24)]
     view = await service.game.view(kiet.id)
-    assert view.state.streak == 1 and view.state.last_active is not None
-    reasons = [r.reason for r in reversed(view.ledger)]
-    assert reasons[:2] == ["lesson_done", "spoken_minutes"] and "first_of_day" in reasons
-    total = sum(r.delta_applied for r in view.ledger)
-    assert total > 40
-    detail = await service.lesson_detail(lesson_id)
-    assert [r.reason for r in detail.xp] == reasons
-    assert {b.badge_id for b in detail.badges} >= {"first_lesson", "no_hint", "no_vietnamese"}
-    home = await service.home(kiet.id)
-    assert home.game.level == view.state.level
-    text = await service.memory_for(await service.get_profile(kiet.id))
-    assert "progress in the app" not in text or "level" in text
+    assert (view.state.level, view.state.xp, view.state.total_xp) == (1, 30, 30)
+    assert view.state.streak == 1 and view.xp_needed == 150
+    detail = await service.lesson_detail(first)
+    assert [r.reason for r in detail.xp] == ["free_practice"]
+    assert "first_lesson" in {b.badge_id for b in detail.badges}
+    clock[0] += timedelta(days=1)
+    await talk(service, clock, kiet.id, turns=6, seconds=20.0)  # a new day, a new allowance
+    assert (await ledger(service, kiet.id))[-1] == ("free_practice", 6, 6)
+    assert (await service.game.view(kiet.id)).state.streak == 2
+
+
+async def test_a_mission_pays_when_passed_and_costs_when_failed_or_abandoned(env):
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    passed = await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert await ledger(service, kiet.id) == [("mission_done", 70, 70)]
+    judged = (await service.lesson_detail(passed)).lesson.report["mission"]
+    assert judged["passed"] is True and judged["stake"] == 70
+    grader.report = {**grader.report, "mission_done": False}
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_failed", -21, -21)
+    # two of the eight turns it asks for, then closed: it was given up
+    left = await station(service, kiet)
+    short = await talk(service, clock, kiet.id, left.id, turns=2)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_abandoned", -35, -35)
+    detail = await service.lesson_detail(short)
+    assert detail.lesson.status == "skipped" and detail.lesson.report["mission"]["abandoned"]
+    assert (await service.roadmap._repo.find_mission(left.id)).status == "suggested"
+    state = (await service.game.view(kiet.id)).state
+    assert (state.level, state.xp, state.total_xp) == (1, 14, 14)
+    # opened by mistake and closed at once, nothing said: it costs nothing
+    await talk(service, clock, kiet.id, left.id, turns=0, minutes=0.2)
+    assert len(await ledger(service, kiet.id)) == 3
+    # a loss never takes more than there is
+    await talk(service, clock, kiet.id, left.id, turns=2)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_abandoned", -35, -14)
+    assert (await service.game.view(kiet.id)).state.xp == 0
+
+
+async def test_the_third_mission_of_one_type_in_a_day_pays_half(env):
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    for _ in range(3):
+        await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert [row[1] for row in await ledger(service, kiet.id)] == [70, 70, 35]
+    clock[0] += timedelta(days=1)
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_done", 70, 70)  # a new day
+    state = (await service.game.view(kiet.id)).state
+    assert (state.level, state.xp) == (2, 95)  # 245 XP: the first bar is 150
+    assert "level_2" in {b.badge_id for b in (await service.game.view(kiet.id)).badges}
+
+
+async def test_all_three_missions_of_the_day_bring_a_bonus_once(env):
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    drill, road, review = (await service.home(kiet.id)).suggestions
+    await shadow(service, clock, kiet.id, drill.id)
+    await talk(service, clock, kiet.id, road.id)
+    assert [r[0] for r in await ledger(service, kiet.id)] == ["mission_excellent", "mission_done"]
+    last = await talk(service, clock, kiet.id, review.id)
+    assert await ledger(service, kiet.id) == [
+        ("mission_excellent", 50, 50),  # every sentence word for word: 25% more than 40
+        ("mission_done", 70, 70),
+        ("mission_done", 70, 70),
+        ("daily_set", 30, 30),
+    ]
+    assert [r.reason for r in (await service.lesson_detail(last)).xp] == [
+        "mission_done",
+        "daily_set",
+    ]
+    done = (await service.home(kiet.id)).suggestions
+    assert [m.status for m in done] == ["done", "done", "done"]  # still shown, ticked off
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_done", 35, 35)  # no second bonus
+
+
+async def test_the_weekly_quest_pays_once_and_a_kept_week_costs_nothing(env):
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult", commit_days=3)
+    for day in range(3):  # three days, two missions a day, five minutes of speech a day
+        for _ in range(2):
+            mission = await station(service, kiet)
+            await talk(service, clock, kiet.id, mission.id, seconds=15.0)
+        quest = (await service.game.view(kiet.id)).quest
+        assert quest.days == (day + 1, 3) and quest.done is (day == 2)
+        clock[0] += timedelta(days=1)
+    rows = await ledger(service, kiet.id)
+    assert rows[-1] == ("weekly_quest", 200, 200) and len(rows) == 7
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert [r[0] for r in await ledger(service, kiet.id)].count("weekly_quest") == 1
+    clock[0] += timedelta(days=7)
+    assert await service.game.checkin(kiet.id) == ()  # last week's quest was done
+
+
+async def test_opening_the_app_closes_a_short_week_once(env):
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult")  # five days a week
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    clock[0] += timedelta(days=7)
+    assert await service.game.checkin(kiet.id) == ()  # the week they joined in is free
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)  # one day of five
+    before = (await service.game.view(kiet.id)).state
+    assert (before.xp, before.streak) == (140, 1)
+    clock[0] += timedelta(days=7)
+    charged = await service.game.checkin(kiet.id)
+    assert [(a.change.reason, a.change.delta, a.applied) for a in charged] == [
+        ("missed_days", -160, -140),
+        ("weekly_missed", -100, 0),
+    ]
+    assert await service.game.checkin(kiet.id) == ()  # the same week is never charged twice
+    after = (await service.game.view(kiet.id)).state
+    assert (after.level, after.xp, after.streak) == (1, 0, 0)
 
 
 async def test_a_failed_grade_waits_and_regrading_rewards_once(env):
     service, clock, grader = env
     kiet = await service.create_profile("Kiet", "adult")
     grader.fail = True
-    lesson_id = await lesson(service, clock, kiet.id)
-    assert (await service.game.view(kiet.id)).ledger == ()  # no XP from a half grade
+    lesson_id = await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    assert await ledger(service, kiet.id) == []  # no XP from a half grade
     grader.fail = False
     await service.regrade(lesson_id)
-    first = (await service.game.view(kiet.id)).ledger
-    assert first and all(r.lesson_id == lesson_id for r in first)
+    await settle(service)
+    assert await ledger(service, kiet.id) == [("mission_done", 70, 70)]
     await service.grader.grade(lesson_id)  # already evaluated: nothing happens
-    assert len((await service.game.view(kiet.id)).ledger) == len(first)
+    assert len(await ledger(service, kiet.id)) == 1
 
 
-async def test_backfill_rewards_old_lessons_once_and_gives_up_on_failed_ones(env):
+async def test_backfill_rewards_old_lessons_once_with_their_mission(env):
     from tutor.learner.backfill import backfill_xp
 
-    service, clock, grader = env
+    service, clock, _ = env
     kiet = await service.create_profile("Kiet", "adult")
-    game, service.game = service.game, None  # lessons graded before the game existed
+    game, service.game = service.game, None  # lessons graded while the game was not running
     service.grader.after = [step for step in service.grader.after if step != game.after_grade]
-    done = await lesson(service, clock, kiet.id)
-    grader.fail = True
-    stuck = await lesson(service, clock, kiet.id)
-    await service.grade_pending()  # second and last try
+    free = await talk(service, clock, kiet.id, turns=6, seconds=20.0)
+    with_mission = await talk(service, clock, kiet.id, (await station(service, kiet)).id)
     service.game = game
     assert await backfill_xp(game, service.profiles, service.lessons) == 2
-    ledger = (await game.view(kiet.id)).ledger
-    assert {r.lesson_id for r in ledger} == {done, stuck}
+    rows = (await game.view(kiet.id)).ledger
+    assert {(r.lesson_id, r.reason) for r in rows} == {
+        (free, "free_practice"),
+        (with_mission, "mission_done"),
+    }
     assert await backfill_xp(game, service.profiles, service.lessons) == 0
 
 
-async def test_a_short_lesson_costs_xp_but_never_below_zero(env):
+async def test_xp_from_the_old_level_curve_is_moved_to_the_new_one_once(env):
     service, clock, _ = env
     kiet = await service.create_profile("Kiet", "adult")
-    await lesson(service, clock, kiet.id, turns=2, minutes=1)
-    view = await service.game.view(kiet.id)
-    assert [(r.reason, r.delta_requested, r.delta_applied) for r in view.ledger] == [
-        ("abandoned", -10, 0)
-    ]
-    assert (view.state.level, view.state.xp, view.state.streak) == (1, 0, 0)
+    old = GameState(level=3, xp=50)  # under the old bars of 100 and 140: 290 XP in all
+    await service.game._repo.commit(kiet.id, old, (), (), None, clock[0].isoformat())
+    await service.game.startup()
+    state = (await service.game.view(kiet.id)).state
+    assert state.total_xp == 290 and (state.level, state.xp) == migrate_level(290) == (2, 140)
+    assert await ledger(service, kiet.id) == [("migrated", 0, 0)]
+    await service.game.startup()
+    assert len(await ledger(service, kiet.id)) == 1
 
 
-async def test_days_in_a_row_build_a_streak_and_missed_days_cost(env):
+async def test_a_mission_already_played_pays_nothing_when_started_again(env):
     service, clock, _ = env
     kiet = await service.create_profile("Kiet", "adult")
-    for _ in range(3):
-        await lesson(service, clock, kiet.id)
+    mission = await station(service, kiet)
+    await talk(service, clock, kiet.id, mission.id)
+    replay = await talk(service, clock, kiet.id, mission.id)  # the same id, sent again
+    assert (await service.lesson_detail(replay)).lesson.mission_id is None
+    assert [r[0] for r in await ledger(service, kiet.id)] == ["mission_done", "free_practice"]
+
+
+async def test_two_lessons_cannot_both_take_one_mission(env):
+    service, _, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    mission = await station(service, kiet)
+    first, second = service.recorder(), service.recorder()
+    a, b = await asyncio.gather(first.begin(kiet.id, mission.id), second.begin(kiet.id, mission.id))
+    assert sorted(x.mission_text is not None for x in (a, b)) == [False, True]
+    await first.finish()
+    await second.finish()
+
+
+async def test_last_week_is_closed_only_once_its_lessons_are_graded(env):
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    clock[0] += timedelta(days=7)  # past the week they joined in
+    grader.fail = True  # Claude is down on Sunday
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    clock[0] += timedelta(days=7)
+    assert await service.game.checkin(kiet.id) == ()  # one try is left: wait for it
+    grader.fail = False
+    await service.grade_pending()
+    await settle(service)
+    charged = await service.game.checkin(kiet.id)
+    assert [a.change.reason for a in charged] == ["missed_days", "weekly_missed"]
+    assert charged[0].change.delta == -40 * 4  # the graded lesson's day was a day of practice
+
+
+async def test_a_week_rewarded_under_the_old_rules_counts_as_practice(env):
+    from tutor.learner.effort import AppliedXp, XpChange
+
+    service, clock, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    clock[0] += timedelta(days=7)
+    for day in range(5):  # five lessons rewarded by the old game
+        lesson_id = await talk(service, clock, kiet.id, turns=0, minutes=0.1)
+        old = AppliedXp(XpChange("lesson_done", 20), 20, 1, 20 * (day + 1))
+        state = (await service.game.view(kiet.id)).state
+        at = clock[0].isoformat()
+        await service.game._repo.commit(kiet.id, state, (old,), (), lesson_id, at)
         clock[0] += timedelta(days=1)
-    view = await service.game.view(kiet.id)
-    assert view.state.streak == 3 and view.state.best_streak == 3
-    assert any(b.badge_id == "streak_3" for b in view.badges)
-    before = view.state
     clock[0] += timedelta(days=3)
     charged = await service.game.checkin(kiet.id)
-    assert [a.change.reason for a in charged] == ["missed_day"] * 3
-    assert await service.game.checkin(kiet.id) == ()  # same day again: nothing
-    after = (await service.game.view(kiet.id)).state
-    assert after.streak == 0 and after.level == before.level
-    assert after.xp == max(0, before.xp + sum(a.applied for a in charged))
-    assert all(a.change.delta == -max(10, round(0.1 * xp_needed(before.level))) for a in charged)
-
-
-async def test_an_ungraded_lesson_yesterday_is_not_a_missed_day(env):
-    service, clock, _ = env
-    kiet = await service.create_profile("Kiet", "adult")
-    await lesson(service, clock, kiet.id)  # day 1, graded
-    clock[0] += timedelta(days=1)
-    rec = service.recorder()  # day 2: recorded, grading not run yet (app quit)
-    await rec.begin(kiet.id, None)
-    for i in range(6):
-        rec.learner_turn(f"Sentence {i}.", LearnerTurnStats("en", 30.0, 0.9, 1000))
-    clock[0] += timedelta(minutes=5)
-    service.grade_later = lambda *_a, **_k: None  # type: ignore[method-assign]
-    await rec.finish()
-    clock[0] += timedelta(days=1)  # day 3: opening the app
-    assert await service.game.checkin(kiet.id) == ()
-    assert (await service.game.view(kiet.id)).state.streak == 1
+    # all five days were days of practice; only the weekly quest (new rules) was not met
+    assert [a.change.reason for a in charged] == ["weekly_missed"]

@@ -1,7 +1,10 @@
 """Lesson scores, 0..100 (pure). Speaking counts 60%, listening 40%.
 
-Half of each score comes from what this Mac measured, half from Claude's CEFR ratings. Without
-a report from Claude the measured parts alone make the score, marked `partial`.
+The score of a lesson is feedback on that lesson, relative to the learner's own level: 60 means
+"what your level asks", 100 a whole band above it, 20 a whole band below. (What the learner can
+do in absolute terms is the competency scale, learner/competency.py.) Half of each score comes
+from what this Mac measured, half from Claude's estimates. Without a report from Claude the
+measured parts alone make the score, marked `partial`.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ from itertools import pairwise
 from typing import Any
 
 from tutor.learner.metrics import LessonMetrics
-from tutor.learner.report import AiReport
+from tutor.learner.report import CEFR_ORDER, AiReport
 
 SPEAKING_WEIGHT = 0.6
 LISTENING_WEIGHT = 0.4
@@ -93,15 +96,35 @@ def measured_parts(m: LessonMetrics) -> dict[str, float]:
     return parts
 
 
-def ai_parts(ai: AiReport) -> dict[str, float]:
-    return {
-        "fluency": rating_score(ai.fluency),
-        "accuracy": rating_score(ai.accuracy),
-        "range": rating_score(ai.range),
-        "interaction": rating_score(ai.interaction),
-        "coherence": rating_score(ai.coherence),
-        "comprehension": rating_score(ai.comprehension),
-    }
+# the name of each estimated skill among the parts of a lesson's score
+ESTIMATE_PART = {
+    "listening": "comprehension",
+    "fluency": "fluency",
+    "grammar": "accuracy",
+    "vocabulary": "range",
+    "interaction": "interaction",
+}
+AT_LEVEL_SCORE = 60.0  # the middle of the learner's own band
+SCORE_PER_BAND = 40.0  # one band above it is 100, one below is 20
+
+
+def relative_score(value: float, level_before: str | None, fallback: str) -> float:
+    """An absolute estimate (ability scale) as a lesson score relative to the learner's level."""
+    level = level_before if level_before in CEFR_ORDER else fallback
+    middle = CEFR_ORDER.index(level) + 0.5
+    return min(100.0, max(0.0, AT_LEVEL_SCORE + SCORE_PER_BAND * (value - middle)))
+
+
+def ai_parts(ai: AiReport, level_before: str | None = None) -> dict[str, float]:
+    if ai.estimates:
+        return {
+            ESTIMATE_PART[e.skill]: relative_score(e.value, level_before, ai.cefr)
+            for e in ai.estimates
+        }
+    # a report from before the competency scale: ratings 1..5 relative to the level
+    legacy = {name: getattr(ai, name) for name in ESTIMATE_PART.values()}
+    legacy["coherence"] = ai.coherence
+    return {name: rating_score(r) for name, r in legacy.items() if r is not None}
 
 
 def _weighted(parts: dict[str, float], weights: dict[str, float]) -> float | None:
@@ -112,10 +135,12 @@ def _weighted(parts: dict[str, float], weights: dict[str, float]) -> float | Non
     return sum(parts[k] * w for k, w in present.items()) / total
 
 
-def score_lesson(metrics: LessonMetrics, ai: AiReport | None) -> LessonScores:
+def score_lesson(
+    metrics: LessonMetrics, ai: AiReport | None, level_before: str | None = None
+) -> LessonScores:
     parts = measured_parts(metrics)
     if ai is not None:
-        for name, value in ai_parts(ai).items():
+        for name, value in ai_parts(ai, level_before).items():
             # fluency is measured and rated: both count equally
             parts[name] = (parts[name] + value) / 2 if name in parts else value
     speaking = _weighted(parts, SPEAKING_PARTS) or 0.0

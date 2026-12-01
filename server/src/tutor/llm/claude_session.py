@@ -117,6 +117,7 @@ class ClaudeLlmSession:
         self._start_error: TutorError | None = None
         # keyed by id(turn): an interrupt must hit the turn it was meant for, never a newer one
         self._live: dict[int, _Job] = {}
+        self._spent = 0.0  # what this session has cost so far (USD)
 
     async def start(self) -> None:
         self._cfg.cwd.mkdir(parents=True, exist_ok=True)
@@ -160,6 +161,7 @@ class ClaudeLlmSession:
     async def _run(self) -> None:
         try:
             async with ClaudeSDKClient(build_options(self._cfg)) as client:
+                self._spent = 0.0  # the session's running total, as Claude reports it
                 self._ready.set()
                 while (job := await self._jobs.get()) is not None:
                     await self._handle(client, job)
@@ -185,6 +187,7 @@ class ClaudeLlmSession:
         t0 = time.perf_counter()
         ttft: int | None = None
         interrupted = False
+        cost = 0.0
 
         async def one() -> AsyncIterator[dict[str, Any]]:
             yield to_sdk_message(job.turn)
@@ -200,6 +203,11 @@ class ClaudeLlmSession:
                     if ttft is None:
                         ttft = round((time.perf_counter() - t0) * 1000)
                     job.out.put_nowait(LlmDelta(delta))
+                if isinstance(msg, ResultMessage) and msg.total_cost_usd is not None:
+                    # the total is for the whole session so far: this turn is the difference
+                    total = float(msg.total_cost_usd)
+                    cost = max(0.0, total - self._spent)
+                    self._spent = max(self._spent, total)
                 if isinstance(msg, ResultMessage) and msg.is_error and not interrupted:
                     job.out.put_nowait(classify_failure(str(msg.result or msg.subtype)))
                     return
@@ -207,5 +215,5 @@ class ClaudeLlmSession:
             log.exception("llm.turn_failed")
             job.out.put_nowait(classify_failure(str(exc)))
             return
-        log.info("llm.turn_done", ttft_ms=ttft, interrupted=interrupted)
-        job.out.put_nowait(LlmDone(interrupted=interrupted, ttft_ms=ttft))
+        log.info("llm.turn_done", ttft_ms=ttft, interrupted=interrupted, cost_usd=round(cost, 5))
+        job.out.put_nowait(LlmDone(interrupted=interrupted, ttft_ms=ttft, cost_usd=cost))

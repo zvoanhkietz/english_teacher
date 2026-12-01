@@ -1,4 +1,5 @@
 /** Wires store, socket, microphone, camera, avatar and speech playback to the layout. */
+
 import { BargeInController } from "../audio/barge-in";
 import type { MicVad } from "../audio/mic-vad";
 import { type AudioOut, SpeechQueue } from "../audio/speech-queue";
@@ -12,18 +13,22 @@ import { defaultPreferences, type Preferences } from "../state/preferences";
 import { Store, type UiState } from "../state/store";
 import { TutorSocket } from "../ws/client";
 import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
+import { type BusyCode, busyText, isBusy } from "./connection";
 import type { Layout } from "./layout";
 import {
   confirmEarlyEnd,
   DEFAULT_GOAL,
+  goalFor,
   type LessonCounts,
   type LessonGoal,
+  type MissionAsk,
   missingText,
   progressView,
   qualified,
   renderProgress,
 } from "./lesson-progress";
 import { type LessonMission, missionCardView, renderMissionCard } from "./mission-card";
+import { showPronCard } from "./pron-card";
 import { showRoundCard } from "./round-card";
 import { renderStatus } from "./status-bar";
 import { renderHeadCue, renderTurn, turnInfo } from "./turn-bar";
@@ -52,6 +57,8 @@ export interface AppDeps {
   readonly onLessonSaved?: (lessonId: string) => void;
   /** Grading of that lesson finished (or failed): its report can be reloaded. */
   readonly onReportReady?: (lessonId: string) => void;
+  /** A lesson could not start because Emma is busy (`text` says why). */
+  readonly onBusy?: (code: BusyCode, text: string) => void;
   /** "Trang chủ" on the call screen while no lesson is running. */
   readonly onExit?: () => void;
   /** Runs `tick` every second during a lesson; returns how to stop it. */
@@ -91,6 +98,9 @@ export class App {
   private nextMission: LessonMission | null = null; // set by startLesson, used once
   private missionDismissed = false;
   private goal: LessonGoal = DEFAULT_GOAL; // when a lesson counts (the server says)
+  private ask: MissionAsk | null = null; // what this lesson's mission asks (the server says)
+  /** Exam conditions: the chat stays closed and no hint can be asked for. */
+  private exam = false;
   private lessonStartMs = 0;
   private learnerTurns = 0;
   private learnerSpoke = false; // since Emma's last turn
@@ -150,7 +160,20 @@ export class App {
   }
 
   private onServerJson(msg: ServerJson): void {
+    if (msg.type === "error" && isBusy(msg.code)) {
+      // the lesson did not start (another device of this account, or Emma is full): undo the
+      // start on this screen and say why; the rest of the app keeps working
+      void this.onLessonFinished();
+      this.deps.onBusy?.(msg.code, busyText(msg.code, msg.messageVi));
+      return;
+    }
     if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
+    if (msg.type === "lesson.info") {
+      this.ask = { turns: msg.turns, rounds: msg.rounds };
+      this.setExam(msg.exam);
+      this.render(this.store.current);
+      return;
+    }
     if (msg.type === "stt.result" && msg.text.trim()) this.learnerSpoke = true;
     if (msg.type === "turn.end" && this.learnerSpoke) {
       this.learnerSpoke = false; // Emma answered: that was one learner turn
@@ -181,10 +204,16 @@ export class App {
       case "lesson.report_ready":
         this.deps.onReportReady?.(msg.lessonId);
         return;
+      case "pron.result":
+        showPronCard(this.deps.layout.root, msg);
+        return;
       case "round.result":
         this.rounds += 1;
         this.roundPoints += msg.points;
-        showRoundCard(this.deps.layout.root, msg);
+        // a repeat that was just shown word by word needs no second card with the same number
+        if (!(msg.kind === "shadow" && this.deps.layout.root.querySelector(".pron-card"))) {
+          showRoundCard(this.deps.layout.root, msg);
+        }
         this.render(this.store.current);
         return;
       default:
@@ -261,10 +290,12 @@ export class App {
   async toggleLesson(): Promise<void> {
     if (this.store.current.lessonActive) {
       const counts = this.counts();
+      const goal = this.lessonGoal();
       const end = () => this.socket.sendJson({ type: "lesson.end" });
       // only lessons of a profile earn or lose XP
-      if (this.profileId && !qualified(counts, this.goal)) {
-        confirmEarlyEnd(this.deps.layout.root, missingText(counts, this.goal), end);
+      if (this.profileId && !qualified(counts, goal)) {
+        const what = this.exam ? "exam" : this.mission ? "mission" : "free";
+        confirmEarlyEnd(this.deps.layout.root, missingText(counts, goal), end, what);
       } else {
         end();
       }
@@ -273,6 +304,8 @@ export class App {
     // a mission belongs to the one start it was chosen for (the call's own button starts plain)
     this.mission = this.nextMission;
     this.nextMission = null;
+    this.ask = null;
+    this.setExam(this.mission?.exam ?? false); // locked before the first word, not after
     try {
       await this.ensureAudio();
       await this.mic?.start();
@@ -322,6 +355,40 @@ export class App {
     const who = this.profileId ? { profileId: this.profileId } : {};
     const task = this.mission && this.profileId ? { missionId: this.mission.id } : {};
     this.socket.sendJson({ type: "lesson.start", avatar: this.prefs.avatar, ...who, ...task });
+    this.socket.sendJson({ type: "ui.chat", open: this.chatOpen() });
+  }
+
+  /** The goal of the running lesson: what its mission asks, else the general one. */
+  private lessonGoal(): LessonGoal {
+    return goalFor(this.goal, this.ask);
+  }
+
+  /** The chat as it is on screen: the learner's choice, except in an exam (always closed). */
+  private chatOpen(): boolean {
+    return this.prefs.chat && !this.exam;
+  }
+
+  /**
+   * Exam conditions on or off. The lock is real: the panel is closed, its toggle and the hint
+   * buttons do nothing, and the server is told the chat is closed (an exam read from the
+   * transcript does not count). The learner's own chat setting comes back afterwards.
+   */
+  private setExam(on: boolean): void {
+    const changed = this.exam !== on;
+    this.exam = on;
+    const { layout } = this.deps;
+    layout.root.dataset.exam = String(on);
+    layout.examBadge.hidden = !on;
+    layout.chatToggle.disabled = on;
+    this.applyChat();
+    if (changed) this.tellChat();
+  }
+
+  /** Listening only counts in full when the transcript is not on screen: say which it is. */
+  private tellChat(): void {
+    if (this.store.current.lessonActive) {
+      this.socket.sendJson({ type: "ui.chat", open: this.chatOpen() });
+    }
   }
 
   /** Starts the camera (if the toggle is on) and sends a first view for the greeting. */
@@ -400,18 +467,22 @@ export class App {
 
   /** Hidden by default: on a call you listen; open it when you need to read. */
   private toggleChat(): void {
+    if (this.exam) return; // closed for the whole exam
     this.updatePrefs({ ...this.prefs, chat: !this.prefs.chat });
     this.applyChat();
+    this.tellChat();
   }
 
   private applyChat(): void {
     const { layout } = this.deps;
-    layout.root.dataset.chat = this.prefs.chat ? "open" : "closed";
-    layout.chatToggle.setAttribute("aria-pressed", String(this.prefs.chat));
-    renderHeadCue(layout, this.store.current, this.prefs.chat);
+    const open = this.chatOpen();
+    layout.root.dataset.chat = open ? "open" : "closed";
+    layout.chatToggle.setAttribute("aria-pressed", String(open));
+    renderHeadCue(layout, this.store.current, open);
   }
 
   private askHint(): void {
+    if (this.exam) return; // no help in an exam
     if (this.store.current.lessonActive) this.socket.sendJson({ type: "hint.request" });
   }
 
@@ -445,22 +516,17 @@ export class App {
     this.stopTicking = null;
     this.deps.layout.root.querySelector(".end-confirm")?.remove();
     this.store.dispatch({ type: "lesson", active: false });
+    this.ask = null;
+    this.setExam(false); // the chat is the learner's again
     this.queue?.reset();
     this.vision?.disable(); // camera off between lessons
     await this.mic?.pause();
   }
 
-  private onSocketClosed(code: number, willRetry: boolean): void {
+  private onSocketClosed(_code: number, willRetry: boolean): void {
     this.queue?.reset();
     void this.mic?.pause();
     this.store.dispatch({ type: "connection", value: willRetry ? "connecting" : "disconnected" });
-    if (code === 4409) {
-      this.store.dispatch({
-        type: "localError",
-        code: "busy",
-        message: "App đang mở ở một tab khác. Đóng tab kia rồi tải lại trang này.",
-      });
-    }
   }
 
   private bindControls(): void {
@@ -567,10 +633,16 @@ export class App {
     const { layout } = this.deps;
     renderStatus(layout, s);
     renderTurn(layout, s);
-    renderHeadCue(layout, s, this.prefs.chat);
+    renderHeadCue(layout, s, this.chatOpen());
     renderMissionCard(layout, missionCardView(this.mission, s.lessonActive, this.missionDismissed));
-    renderProgress(layout, progressView(this.counts(), this.goal, s.lessonActive));
-    layout.hintFab.hidden = !turnInfo(s).canHint;
+    renderProgress(layout, progressView(this.counts(), this.lessonGoal(), s.lessonActive));
+    const canHint = turnInfo(s).canHint && !this.exam;
+    layout.hintFab.hidden = !canHint;
+    layout.hintFab.disabled = !canHint;
+    if (this.exam) {
+      layout.hintButton.hidden = true;
+      layout.hintButton.disabled = true;
+    }
     layout.exitButton.hidden = s.lessonActive || !this.deps.onExit;
     layout.correctionsTab.textContent =
       s.corrections.length > 0 ? `Sửa lỗi (${s.corrections.length})` : "Sửa lỗi";

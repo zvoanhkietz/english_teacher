@@ -16,6 +16,7 @@ from tutor.learner.models import (
     Mistake,
     NotebookMistake,
     Profile,
+    PronAttempt,
     RecurringMistake,
     Turn,
     normalize,
@@ -25,7 +26,7 @@ from tutor.store.db import Database
 MAX_FACTS_PER_PROFILE = 30
 _PROFILE_COLUMNS = (
     "id, name, kind, created_at, avatar, occupation, interests, daily_goal_min, cefr,"
-    " cefr_confidence, keep_audio, goal_cefr, goal_months, goal_set_at"
+    " cefr_confidence, keep_audio, goal_cefr, goal_months, goal_set_at, commit_days, owner_email"
 )
 _LESSON_COLUMNS = (
     "id, profile_id, started_at, ended_at, duration_s, status, mission_id, learner_turns,"
@@ -54,6 +55,17 @@ def _lesson(row: sqlite3.Row) -> Lesson:
     return Lesson(**data, metrics=_json(metrics), report=_json(report))
 
 
+def _turn(row: sqlite3.Row) -> Turn:
+    seen = row["saw_text"]
+    return Turn(
+        **{
+            **dict(row),
+            "interrupted": bool(row["interrupted"]),
+            "saw_text": None if seen is None else bool(seen),
+        }
+    )
+
+
 class SqliteProfileRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -80,7 +92,7 @@ class SqliteProfileRepository:
         sql = (
             "UPDATE profiles SET name = ?, kind = ?, avatar = ?, occupation = ?, interests = ?,"
             " daily_goal_min = ?, cefr = ?, cefr_confidence = ?, keep_audio = ?, goal_cefr = ?,"
-            " goal_months = ?, goal_set_at = ? WHERE id = ?"
+            " goal_months = ?, goal_set_at = ?, commit_days = ? WHERE id = ?"
         )
         args = (
             profile.name,
@@ -95,6 +107,7 @@ class SqliteProfileRepository:
             profile.goal_cefr,
             profile.goal_months,
             profile.goal_set_at,
+            profile.commit_days,
             profile.id,
         )
         await self._db.call(lambda c: c.execute(sql, args))
@@ -123,10 +136,15 @@ class SqliteLessonRepository:
         await self._db.call(lambda c: c.execute(sql, args))
         return lesson
 
+    async def set_mission(self, lesson_id: str, mission_id: str) -> None:
+        sql = "UPDATE lessons SET mission_id = ? WHERE id = ?"
+        await self._db.call(lambda c: c.execute(sql, (mission_id, lesson_id)))
+
     async def append_turn(self, turn: Turn) -> None:
         sql = (
             "INSERT INTO turns (lesson_id, seq, who, lang, text, seconds, words, mean_p,"
-            " latency_ms, interrupted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " latency_ms, interrupted, speech_s, pauses, runs, saw_text)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         args = (
             turn.lesson_id,
@@ -139,6 +157,10 @@ class SqliteLessonRepository:
             turn.mean_p,
             turn.latency_ms,
             int(turn.interrupted),
+            turn.speech_s,
+            turn.pauses,
+            turn.runs,
+            None if turn.saw_text is None else int(turn.saw_text),
         )
         await self._db.call(lambda c: c.execute(sql, args))
 
@@ -182,6 +204,20 @@ class SqliteLessonRepository:
 
         await self._db.call(run)
 
+    async def add_ai_cost(self, lesson_id: str, usd: float) -> None:
+        if usd <= 0:
+            return
+        sql = "UPDATE lessons SET ai_cost_usd = ai_cost_usd + ? WHERE id = ?"
+        await self._db.call(lambda c: c.execute(sql, (usd, lesson_id)))
+
+    async def ai_cost_since(self, since: str) -> tuple[int, float]:
+        sql = (
+            "SELECT COUNT(*), COALESCE(SUM(ai_cost_usd), 0) FROM lessons"
+            " WHERE started_at >= ? AND learner_turns > 0"
+        )
+        row = await self._db.call(lambda c: c.execute(sql, (since,)).fetchone())
+        return int(row[0]), float(row[1])
+
     async def finish(self, end: LessonEnd) -> None:
         sql = (
             "UPDATE lessons SET ended_at = ?, duration_s = ?, status = ?, learner_turns = ?,"
@@ -224,10 +260,24 @@ class SqliteLessonRepository:
     async def find_turns(self, lesson_id: str) -> tuple[Turn, ...]:
         sql = (
             "SELECT lesson_id, seq, who, text, lang, seconds, words, mean_p, latency_ms,"
-            " interrupted FROM turns WHERE lesson_id = ? ORDER BY seq"
+            " interrupted, speech_s, pauses, runs, saw_text"
+            " FROM turns WHERE lesson_id = ? ORDER BY seq"
         )
         rows = await self._db.call(lambda c: c.execute(sql, (lesson_id,)).fetchall())
-        return tuple(Turn(**{**dict(r), "interrupted": bool(r["interrupted"])}) for r in rows)
+        return tuple(_turn(r) for r in rows)
+
+    async def append_pron_attempt(self, lesson_id: str, attempt: PronAttempt, at: str) -> None:
+        sql = (
+            "INSERT INTO pron_attempts (lesson_id, text, percent, weak, created_at)"
+            " VALUES (?, ?, ?, ?, ?)"
+        )
+        args = (lesson_id, attempt.text, attempt.percent, " ".join(attempt.weak), at)
+        await self._db.call(lambda c: c.execute(sql, args))
+
+    async def find_pron_attempts(self, lesson_id: str) -> tuple[PronAttempt, ...]:
+        sql = "SELECT text, percent, weak FROM pron_attempts WHERE lesson_id = ? ORDER BY id"
+        rows = await self._db.call(lambda c: c.execute(sql, (lesson_id,)).fetchall())
+        return tuple(PronAttempt(r["text"], r["percent"], tuple(r["weak"].split())) for r in rows)
 
     async def find_mistakes(self, lesson_id: str) -> tuple[Mistake, ...]:
         sql = (

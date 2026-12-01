@@ -1,8 +1,14 @@
 /** The grade of one lesson: overall, speaking, listening, what went well, what to practise. */
 import type { LessonDetail, Metrics } from "../api/schemas";
+import {
+  type CompetencyCardView,
+  type EvidenceShown,
+  lessonRadar,
+  lessonRadarView,
+  skillChangeList,
+} from "../ui/competency";
 import { el } from "../ui/dom";
 import { type LineIcon, lineIcon } from "../ui/icons";
-import { skillTriangle } from "../ui/radar";
 
 export type ReportState = "grading" | "skipped" | "failed" | "evaluated";
 
@@ -27,8 +33,10 @@ export interface ReportView {
   readonly note: string | null;
   readonly canRegrade: boolean;
   readonly level: string | null;
-  /** Claude's vocabulary ("range") part, for the triangle. */
-  readonly vocabulary: number | null;
+  /** What this lesson showed about each skill (competency, not points for effort). */
+  readonly evidence: readonly EvidenceShown[];
+  /** The six skills after this lesson (the same chart as the home page); null: nothing yet. */
+  readonly radar: CompetencyCardView | null;
   /** A scored challenge: its score and each round. */
   readonly challenge: {
     readonly score: number;
@@ -150,7 +158,8 @@ export function reportView(detail: LessonDetail): ReportView {
     note: NOTES[state],
     canRegrade: state === "failed" || state === "grading",
     level: ai?.cefr || null,
-    vocabulary: parts.range ?? null,
+    evidence: detail.evidence,
+    radar: lessonRadarView(detail.competency ?? null, detail.evidence),
     challenge: detail.report?.challenge
       ? {
           score: detail.report.challenge.score,
@@ -220,7 +229,7 @@ function challengeBox(c: NonNullable<ReportView["challenge"]>): HTMLElement {
         lineIcon(c.passed ? "trophy" : "target", 18),
       ]),
       el("strong", { text: String(c.score) }),
-      el("span", { text: c.passed ? "Đạt thử thách" : "Chưa đạt (cần 4 vòng và 60 điểm)" }),
+      el("span", { text: c.passed ? "Đạt thử thách" : "Chưa đạt thử thách" }),
     ]),
     el(
       "ul",
@@ -252,15 +261,19 @@ export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement
       el("span", { class: "overall-label", text: "điểm" }),
     ]);
     ring.style.setProperty("--p", String(vm.overall));
-    children.push(
-      el("div", { class: "report-head" }, [
-        ring,
-        skillTriangle(
-          { speaking: vm.speaking ?? 0, listening: vm.listening ?? 0, vocabulary: vm.vocabulary },
-          "Điểm buổi học",
-        ),
-      ]),
-    );
+    const head: Node[] = [ring];
+    if (vm.radar) {
+      head.push(
+        el("figure", { class: "lesson-radar" }, [
+          lessonRadar(vm.radar),
+          el("figcaption", {
+            class: "muted",
+            text: "Năng lực sau buổi này; nét đứt là trước buổi.",
+          }),
+        ]),
+      );
+    }
+    children.push(el("div", { class: "report-head" }, head));
   }
   if (vm.state === "grading") {
     children.push(el("div", { class: "skeleton", "aria-hidden": "true" }));
@@ -278,6 +291,8 @@ export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement
     children.push(again);
   }
   if (vm.challenge) children.push(challengeBox(vm.challenge));
+  const changes = skillChangeList(vm.evidence);
+  if (changes) children.push(changes);
   // at a glance: one line each; everything else waits behind "Xem nhận xét chi tiết"
   const glance = [
     highlight("Điểm mạnh", vm.strengths[0] ?? "", "teal", "sparkles"),

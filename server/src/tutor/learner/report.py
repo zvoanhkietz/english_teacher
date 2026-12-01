@@ -1,5 +1,6 @@
 """What Claude says about one lesson (`AiReport`). Claude's output is untrusted: every string is
-clipped and every list is cut to size here, instead of failing the whole report."""
+clipped, every list is cut to size and a malformed skill estimate is dropped here, instead of
+failing the whole report."""
 
 from __future__ import annotations
 
@@ -69,15 +70,56 @@ class TopicIdea(_Report):
     source: Literal["roadmap", "review", "interest"] = "interest"
 
 
-class AiReport(_Report):
-    """Ratings are 1..5 on the CEFR spoken-language criteria."""
+EstimatedSkill = Literal["listening", "fluency", "grammar", "vocabulary", "interaction"]
+ESTIMATED_SKILLS: tuple[str, ...] = ("listening", "fluency", "grammar", "vocabulary", "interaction")
+# where inside the band: just reached it, solidly there, close to the next one
+WITHIN: dict[str, float] = {"low": 0.17, "mid": 0.5, "high": 0.83}
+# the old relative ratings 1..5, still found in reports graded before the competency scale
+LEGACY_RATINGS = ("range", "accuracy", "fluency", "interaction", "coherence", "comprehension")
 
-    range: Rating
-    accuracy: Rating
-    fluency: Rating
-    interaction: Rating
-    coherence: Rating
-    comprehension: Rating
+
+class SkillEstimate(_Report):
+    """Where the learner really is in one skill, from one lesson (absolute, not relative)."""
+
+    skill: EstimatedSkill
+    level: Cefr
+    within: Literal["low", "mid", "high"] = "mid"
+    confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
+    evidence_vi: Annotated[str, _clip(160)] = ""
+
+    @property
+    def value(self) -> float:
+        """On the ability scale of learner/competency.py: band index + place in the band."""
+        return CEFR_ORDER.index(self.level) + WITHIN[self.within]
+
+
+def _usable_estimates(value: Any) -> Any:
+    """Keep the first well-formed estimate of each skill; drop the rest instead of failing."""
+    if not isinstance(value, list):
+        return value
+    kept: dict[str, Any] = {}
+    for item in value:
+        skill = item.get("skill") if isinstance(item, dict) else getattr(item, "skill", None)
+        level = item.get("level") if isinstance(item, dict) else getattr(item, "level", None)
+        if skill in ESTIMATED_SKILLS and level in CEFR_ORDER and skill not in kept:
+            kept[skill] = item
+    return list(kept.values())
+
+
+class AiReport(_Report):
+    """What Claude says about one lesson: an absolute estimate per skill, and words for the
+    learner. (Pronunciation is never estimated here: Claude cannot hear it.)"""
+
+    estimates: Annotated[list[SkillEstimate], BeforeValidator(_usable_estimates)] = Field(
+        default_factory=list
+    )
+    # legacy: ratings relative to the learner's level; read from old reports, never asked for
+    range: Rating | None = None
+    accuracy: Rating | None = None
+    fluency: Rating | None = None
+    interaction: Rating | None = None
+    coherence: Rating | None = None
+    comprehension: Rating | None = None
     cefr: Cefr
     confidence: Annotated[float, Field(ge=0, le=1)] = 0.5
     summary_vi: Annotated[str, _clip(600)]
@@ -90,6 +132,7 @@ class AiReport(_Report):
     mission_done: bool | None = None
     skill_ratings: Annotated[list[SkillRating], _first(8)] = Field(default_factory=list)
     next_topics: Annotated[list[TopicIdea], _first(5)] = Field(default_factory=list)
+    cost_usd: float = 0.0  # what this grading cost (set by the app, never asked of Claude)
 
 
 def json_schema() -> dict[str, Any]:
@@ -106,4 +149,8 @@ def json_schema() -> dict[str, Any]:
             return [inline(v) for v in node]
         return node
 
-    return dict(inline(schema))
+    out = dict(inline(schema))
+    hidden = {*LEGACY_RATINGS, "cost_usd"}
+    out["properties"] = {k: v for k, v in out["properties"].items() if k not in hidden}
+    out["required"] = [*(k for k in out.get("required", []) if k != "estimates"), "estimates"]
+    return out

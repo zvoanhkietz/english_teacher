@@ -8,10 +8,14 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
+from tutor.audio.speech_stats import SpeechStats, combine
+from tutor.learner.lexical import lexical_stats
 from tutor.learner.models import Turn
 
 TEACHER_WORDS_PER_SECOND = 2.5  # Emma speaks ~150 words a minute
 # The learner asks to hear something again, or says they did not understand.
+MIN_WORDS_FOR_ERROR_RATE = 40  # fewer words: a rate per 100 words would be noise
+
 _REPEAT_REQUEST = re.compile(
     r"\b(say (that|it) again|repeat|pardon|again please|slowly|didn'?t (catch|understand)|"
     r"don'?t understand|what do you mean)\b|nói lại|lặp lại|chậm lại|không hiểu",
@@ -43,15 +47,33 @@ class LessonMetrics:
     unfinished_turns: int = 0
     # shadowing lessons: how much of Emma's model sentence the learner repeated (0..1)
     shadow_match: float | None = None
+    # fluency from word timestamps (audio/speech_stats.py); None when no turn has them
+    articulation_wpm: float | None = None  # words per minute of speech, pauses left out
+    mean_run_words: float | None = None  # words between two pauses, on average
+    pause_ratio: float | None = None  # share of the speaking time that was silence
+    # vocabulary (learner/lexical.py)
+    mtld: float | None = None
+    rare_share: float | None = None  # of their different words: outside the ~3,000 most common
+    # grammar mistakes noticed per 100 words (an underestimate: speech recognition tidies up)
+    errors_per_100: float | None = None
+    # share of the learner's turns answered with the transcript on screen; None: not recorded
+    saw_text_share: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 def compute_metrics(
-    turns: tuple[Turn, ...], events: tuple[str, ...], duration_s: float, shadowing: bool = False
+    turns: tuple[Turn, ...],
+    events: tuple[str, ...],
+    duration_s: float,
+    shadowing: bool = False,
+    grammar_mistakes: int = 0,
 ) -> LessonMetrics:
     learner = [t for t in turns if t.who == "learner"]
+    english = [t for t in learner if t.lang == "en"]
+    speech = _speech(english)
+    lexical = lexical_stats([t.text for t in english])
     teacher = [t for t in turns if t.who == "teacher"]
     words = [_word_count(t) for t in learner]
     seconds = sum(t.seconds or 0.0 for t in learner)
@@ -76,7 +98,39 @@ def compute_metrics(
         repeat_requests=sum(1 for t in learner if _REPEAT_REQUEST.search(t.text)),
         unfinished_turns=sum(1 for t in learner if not _ENDS_SENTENCE.search(t.text)),
         shadow_match=shadow_match(turns) if shadowing else None,
+        articulation_wpm=speech.articulation_wpm,
+        mean_run_words=speech.mean_run_words,
+        pause_ratio=speech.pause_ratio,
+        mtld=lexical.mtld,
+        rare_share=lexical.rare_share,
+        errors_per_100=_per_100(grammar_mistakes, lexical.words),
+        saw_text_share=_saw_text_share(learner),
     )
+
+
+def _speech(english: list[Turn]) -> SpeechStats:
+    """The lesson's fluency sample: every English learner turn that has timing."""
+    return combine(
+        [
+            SpeechStats(_word_count(t), t.speech_s, t.pauses or 0, _pause_s(t), t.runs or 1)
+            for t in english
+            if t.speech_s is not None and t.speech_s > 0
+        ]
+    )
+
+
+def _pause_s(turn: Turn) -> float:
+    """Silence inside the turn: its whole length minus the time spent speaking."""
+    return max(0.0, (turn.seconds or 0.0) - (turn.speech_s or 0.0))
+
+
+def _per_100(count: int, words: int) -> float | None:
+    return round(count / words * 100, 1) if words >= MIN_WORDS_FOR_ERROR_RATE else None
+
+
+def _saw_text_share(learner: list[Turn]) -> float | None:
+    known = [t.saw_text for t in learner if t.saw_text is not None]
+    return round(sum(1 for seen in known if seen) / len(known), 2) if known else None
 
 
 def shadow_match(turns: tuple[Turn, ...]) -> float | None:

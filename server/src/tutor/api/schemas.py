@@ -8,18 +8,33 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
+from tutor.api.course_schemas import CourseOut
 from tutor.errors import TutorError
 from tutor.learner.badges import badge as find_badge
 from tutor.learner.badges import catalog
+from tutor.learner.checkpoint import ExamGate
+from tutor.learner.competency import points
+from tutor.learner.competency_service import CompetencyView, SkillView
 from tutor.learner.curriculum import skill as find_skill
-from tutor.learner.game import AppliedXp, GameState, xp_needed
+from tutor.learner.effort import (
+    KIND_XP,
+    WEEKLY_QUEST_XP,
+    AppliedXp,
+    GameState,
+    QuestView,
+    mission_kind,
+    xp_needed,
+)
+from tutor.learner.exam_service import ExamsView
 from tutor.learner.game_service import GameView
 from tutor.learner.goal import GoalView
 from tutor.learner.missions import Mission
 from tutor.learner.models import Lesson, Mistake, Profile, Turn
 from tutor.learner.notebook import Notebook
+from tutor.learner.report import CEFR_ORDER
 from tutor.learner.roadmap import RoadmapView
 from tutor.learner.service import HomeView, LessonDetail
+from tutor.learner.sqlite_competency import EvidenceRow
 from tutor.learner.sqlite_game import EarnedBadge, LedgerRow
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
@@ -43,6 +58,7 @@ class ProfileIn(_Api):
     keep_audio: bool = False
     goal_cefr: GoalLevel | None = None
     goal_months: int = Field(default=4, ge=1, le=12)
+    commit_days: int = Field(default=5, ge=3, le=7)
 
 
 class ProfilePatch(_Api):
@@ -54,6 +70,7 @@ class ProfilePatch(_Api):
     keep_audio: bool | None = None
     goal_cefr: GoalLevel | None = None
     goal_months: int | None = Field(default=None, ge=1, le=12)
+    commit_days: int | None = Field(default=None, ge=3, le=7)
 
 
 class ProfileOut(_Api):
@@ -68,6 +85,7 @@ class ProfileOut(_Api):
     keep_audio: bool
     goal_cefr: str | None
     goal_months: int
+    commit_days: int
 
     @classmethod
     def of(cls, p: Profile) -> ProfileOut:
@@ -83,6 +101,7 @@ class ProfileOut(_Api):
             keep_audio=p.keep_audio,
             goal_cefr=p.goal_cefr,
             goal_months=p.goal_months,
+            commit_days=p.commit_days,
         )
 
 
@@ -158,11 +177,24 @@ class MissionOut(_Api):
     why_vi: str
     source: str
     status: str
+    kind: str  # drill | standard | long | maintenance | placement | checkpoint
+    xp: int  # what it pays when passed
+    band: int | None  # the band it was pitched at; null until it starts
+    due_on: str | None  # set for the three missions of a day
+    slot: int | None
+    target_skill: str
 
     @classmethod
     def of(cls, m: Mission) -> MissionOut:
         target = find_skill(m.skill_id)
+        kind = m.kind or mission_kind(m.type)
         return cls(
+            kind=kind,
+            xp=m.xp or KIND_XP[kind],
+            band=m.band,
+            due_on=m.due_on,
+            slot=m.slot,
+            target_skill=m.target_skill,
             id=m.id,
             type=m.type,
             skill_id=m.skill_id,
@@ -181,10 +213,12 @@ class GameSummaryOut(_Api):
     xp_needed: int
     streak: int
     best_streak: int
+    total_xp: int  # everything ever earned, never lowered by a level change
 
     @classmethod
     def of(cls, g: GameState) -> GameSummaryOut:
         return cls(
+            total_xp=g.total_xp,
             level=g.level,
             xp=g.xp,
             xp_needed=xp_needed(g.level),
@@ -202,10 +236,12 @@ class LedgerOut(_Api):
     level_after: int
     xp_after: int
     at: str
+    mission_id: str | None = None
 
     @classmethod
     def of(cls, r: LedgerRow) -> LedgerOut:
         return cls(
+            mission_id=r.mission_id,
             lesson_id=r.lesson_id,
             reason=r.reason,
             detail=r.detail,
@@ -256,10 +292,33 @@ class BadgeOut(_Api):
         return tuple(b for b in out if b is not None)
 
 
+class QuestOut(_Api):
+    """This week's quest: each pair is (done, needed)."""
+
+    days: tuple[int, int]
+    missions: tuple[int, int]
+    minutes: tuple[int, int]
+    done: bool
+    reward: int
+    commit_days: int
+
+    @classmethod
+    def of(cls, q: QuestView, commit_days: int) -> QuestOut:
+        return cls(
+            days=q.days,
+            missions=q.missions,
+            minutes=q.minutes,
+            done=q.done,
+            reward=WEEKLY_QUEST_XP,
+            commit_days=commit_days,
+        )
+
+
 class GameOut(_Api):
     summary: GameSummaryOut
     badges: tuple[BadgeOut, ...]  # every badge; earned_at is null for the ones not yet earned
     ledger: tuple[LedgerOut, ...]
+    quest: QuestOut | None
 
     @classmethod
     def of(cls, v: GameView) -> GameOut:
@@ -271,6 +330,101 @@ class GameOut(_Api):
             summary=GameSummaryOut.of(v.state),
             badges=tuple(b for b in badges if b is not None),
             ledger=tuple(LedgerOut.of(r) for r in v.ledger),
+            quest=QuestOut.of(v.quest, v.commit_days) if v.quest else None,
+        )
+
+
+class AbilityOut(_Api):
+    skill: str
+    points: int  # 0..600, today's value (decay included)
+    band: str
+    measured: bool  # False: still being measured; the number must not be shown
+    declining: bool
+    at_gate: bool
+    lost: int
+    last_evidence_on: str | None
+
+    @classmethod
+    def of(cls, v: SkillView) -> AbilityOut:
+        return cls(
+            skill=v.skill,
+            points=v.points,
+            band=v.band,
+            measured=v.measured,
+            declining=v.declining,
+            at_gate=v.at_gate,
+            lost=v.lost,
+            last_evidence_on=v.last_evidence_on.isoformat() if v.last_evidence_on else None,
+        )
+
+
+class CompetencyOut(_Api):
+    """What the learner can do: six skills and the overall level (never mixed with XP)."""
+
+    skills: tuple[AbilityOut, ...]
+    overall: int | None
+    band: str | None
+
+    @classmethod
+    def of(cls, v: CompetencyView) -> CompetencyOut:
+        return cls(skills=tuple(AbilityOut.of(s) for s in v.skills), overall=v.overall, band=v.band)
+
+
+SkillName = Literal["listening", "fluency", "grammar", "pronunciation", "vocabulary", "interaction"]
+
+
+class ExamIn(_Api):
+    skill: SkillName | None = None  # None: the placement test
+
+
+class ExamGateOut(_Api):
+    """A skill at the top of its band: its exam, open or waiting after a failed try."""
+
+    skill: str
+    to_band: str  # the band the exam opens ("B1")
+    open: bool
+    retry_on: str | None
+
+    @classmethod
+    def of(cls, g: ExamGate) -> ExamGateOut:
+        return cls(
+            skill=g.skill,
+            to_band=CEFR_ORDER[g.target_band],
+            open=g.open,
+            retry_on=g.retry_on.isoformat() if g.retry_on else None,
+        )
+
+
+class ExamsOut(_Api):
+    placement: bool  # the placement test can be taken
+    gates: tuple[ExamGateOut, ...]
+
+    @classmethod
+    def of(cls, v: ExamsView) -> ExamsOut:
+        return cls(placement=v.placement_open, gates=tuple(ExamGateOut.of(g) for g in v.gates))
+
+
+class EvidenceOut(_Api):
+    """What one lesson showed about one skill, and what that did to it."""
+
+    skill: str
+    source: str
+    detail: str
+    weight: float
+    value: int  # where this evidence puts the skill, in points
+    before: int
+    after: int
+
+    @classmethod
+    def of(cls, r: EvidenceRow) -> EvidenceOut:
+        return cls(
+            skill=r.evidence.skill,
+            source=r.evidence.source,
+            detail=r.evidence.detail,
+            weight=round(r.evidence.weight, 2),
+            value=points(r.evidence.value),
+            before=points(r.before),
+            after=points(r.after),
         )
 
 
@@ -322,10 +476,19 @@ class HomeOut(_Api):
     week_xp: int
     roadmap: LevelProgressOut | None
     goal: GoalOut | None
+    competency: CompetencyOut | None
+    quest: QuestOut | None
+    exams: ExamsOut | None
+    course: CourseOut | None
+    balance: int | None
 
     @classmethod
     def of(cls, h: HomeView) -> HomeOut:
         return cls(
+            quest=QuestOut.of(h.quest, h.profile.commit_days) if h.quest else None,
+            exams=ExamsOut.of(h.exams) if h.exams else None,
+            course=CourseOut.running(h.course) if h.course else None,
+            balance=h.balance,
             profile=ProfileOut.of(h.profile),
             recent_lessons=tuple(LessonOut.of(x) for x in h.recent),
             total_lessons=h.total_lessons,
@@ -336,6 +499,7 @@ class HomeOut(_Api):
             week_xp=h.week_xp,
             roadmap=_level_progress(h.level_view) if h.level_view else None,
             goal=GoalOut.of(h.goal) if h.goal else None,
+            competency=CompetencyOut.of(h.competency) if h.competency else None,
         )
 
 
@@ -405,10 +569,14 @@ class PracticeIn(_Api):
 class NotebookOut(_Api):
     mistakes: tuple[dict[str, Any], ...]
     words: tuple[dict[str, Any], ...]
+    mistakes_total: int = 0
+    words_total: int = 0
 
     @classmethod
-    def of(cls, n: Notebook) -> NotebookOut:
+    def of(cls, n: Notebook, limit: int = 1_000) -> NotebookOut:
         return cls(
+            mistakes_total=len(n.mistakes),
+            words_total=len(n.words),
             mistakes=tuple(
                 {
                     "kind": m.kind,
@@ -418,9 +586,9 @@ class NotebookOut(_Api):
                     "count": m.count,
                     "lastAt": m.last_at,
                 }
-                for m in n.mistakes
+                for m in n.mistakes[:limit]
             ),
-            words=tuple({"en": w.en, "vi": w.vi, "count": w.count} for w in n.words),
+            words=tuple({"en": w.en, "vi": w.vi, "count": w.count} for w in n.words[:limit]),
         )
 
 
@@ -434,6 +602,7 @@ class RulesOut(_Api):
 
     type: str
     scored: bool
+    exam: bool = False
     how_to: tuple[str, ...]
     xp: tuple[XpRuleOut, ...]
     note: str
@@ -449,6 +618,8 @@ class LessonDetailOut(_Api):
     mission: MissionOut | None
     xp: tuple[LedgerOut, ...]
     badges: tuple[BadgeOut, ...]
+    evidence: tuple[EvidenceOut, ...]
+    competency: CompetencyOut | None = None
 
     @classmethod
     def of(cls, d: LessonDetail) -> LessonDetailOut:
@@ -461,6 +632,8 @@ class LessonDetailOut(_Api):
             mission=MissionOut.of(d.mission) if d.mission else None,
             xp=tuple(LedgerOut.of(r) for r in d.xp),
             badges=BadgeOut.many(d.badges),
+            evidence=tuple(EvidenceOut.of(r) for r in d.evidence),
+            competency=CompetencyOut.of(d.competency) if d.competency else None,
         )
 
 
@@ -482,7 +655,9 @@ class TrendPointOut(_Api):
         )
 
 
-def ok(data: _Api | tuple[_Api, ...] | None, meta: dict[str, int] | None = None) -> dict[str, Any]:
+def ok(
+    data: BaseModel | tuple[BaseModel, ...] | None, meta: dict[str, int] | None = None
+) -> dict[str, Any]:
     """The one response envelope: {success, data, error, meta}."""
     if isinstance(data, tuple):
         payload: Any = [item.model_dump(by_alias=True, mode="json") for item in data]

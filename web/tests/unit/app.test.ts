@@ -54,6 +54,7 @@ interface SetupOpts {
   onLessonSaved?: (lessonId: string) => void;
   onReportReady?: (lessonId: string) => void;
   onExit?: () => void;
+  onBusy?: (code: string, text: string) => void;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -104,6 +105,7 @@ function setup(opts: SetupOpts = {}) {
     onLessonSaved: opts.onLessonSaved,
     onReportReady: opts.onReportReady,
     onExit: opts.onExit,
+    onBusy: opts.onBusy,
     everySecond: () => () => undefined,
   });
   const ws = () => sockets[0] as FakeWs;
@@ -129,7 +131,9 @@ describe("App", () => {
     layout.startButton.click();
     await flush();
     expect(micApi.start).toHaveBeenCalled();
-    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao" });
+    expect(ws().json().at(-2)).toEqual({ type: "lesson.start", avatar: "mao" });
+    // the panel is closed by default: the server is told, so listening counts in full
+    expect(ws().json().at(-1)).toEqual({ type: "ui.chat", open: false });
     expect(app.store.current.lessonActive).toBe(true);
 
     ws().server({ type: "state", state: "listening" });
@@ -219,15 +223,24 @@ describe("App", () => {
     expect(app.store.current.error?.code).toBe("no_aec");
   });
 
-  it("headphones toggle and busy close", async () => {
-    const { app, layout, open, ws } = setup();
+  it("headphones toggle; a lesson busy on another device is undone and explained", async () => {
+    const onBusy = vi.fn();
+    const { app, layout, open, ws } = setup({ onBusy });
     await open();
     layout.headphones.checked = true;
     layout.headphones.dispatchEvent(new Event("change"));
     expect(app.store.current.headphones).toBe(true);
-    ws().onclose?.({ code: 4409 });
-    expect(app.store.current.error?.code).toBe("busy");
-    expect(app.store.current.connection).toBe("disconnected");
+    layout.startButton.click();
+    await flush();
+    expect(app.store.current.lessonActive).toBe(true);
+    ws().server({ type: "error", code: "lesson_busy", messageVi: "", recoverable: true });
+    await flush();
+    expect(app.store.current.lessonActive).toBe(false);
+    expect(app.store.current.error).toBeNull(); // not shown as a broken call
+    expect(onBusy).toHaveBeenCalledWith("lesson_busy", expect.stringContaining("thiết bị khác"));
+    ws().server({ type: "error", code: "server_busy", messageVi: "Bận.", recoverable: true });
+    expect(onBusy).toHaveBeenLastCalledWith("server_busy", "Bận.");
+    expect(app.store.current.connection).toBe("connected"); // never "mất kết nối"
   });
 
   it("reports when the server is down", async () => {
@@ -283,7 +296,7 @@ describe("App inside the shell", () => {
     await open();
     app.setProfile("p1");
     await app.startLesson();
-    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
+    expect(ws().json().at(-2)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
     const sent = ws().json().length;
     await app.startLesson(); // already running: nothing more is sent
     expect(ws().json()).toHaveLength(sent);
@@ -298,7 +311,7 @@ describe("App inside the shell", () => {
     app.setProfile("p1");
     const mission = { id: "m1", type: "role_play", titleVi: "Đi chợ", goalVi: "Mục tiêu: hỏi giá" };
     await app.startLesson(mission);
-    expect(ws().json().at(-1)).toEqual({
+    expect(ws().json().at(-2)).toEqual({
       type: "lesson.start",
       avatar: "mao",
       profileId: "p1",
@@ -315,7 +328,7 @@ describe("App inside the shell", () => {
     ws().server({ type: "state", state: "idle" });
     app.store.dispatch({ type: "lesson", active: false });
     await app.toggleLesson();
-    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
+    expect(ws().json().at(-2)).toEqual({ type: "lesson.start", avatar: "mao", profileId: "p1" });
   });
 
   it("shows progress, offers the hint on the call screen, and asks before ending early", async () => {
@@ -342,6 +355,89 @@ describe("App inside the shell", () => {
     expect(ws().json().at(-1)).toEqual({ type: "hint.request" });
     (layout.root.querySelector("[data-testid=end-anyway]") as HTMLButtonElement).click();
     expect(ws().json().at(-1)).toEqual({ type: "lesson.end" });
+  });
+
+  it("an exam keeps the chat closed and the hints off, and gives both back afterwards", async () => {
+    const { app, ws, open, layout } = setup();
+    await open();
+    app.setProfile("p1");
+    layout.chatToggle.click(); // this learner likes the transcript open
+    expect(layout.root.dataset.chat).toBe("open");
+    const exam = { id: "x1", type: "shadowing", titleVi: "Kiểm tra lên B1: Phát âm", goalVi: "" };
+    await app.startLesson({ ...exam, exam: true });
+    const chats = () =>
+      ws()
+        .json()
+        .filter((m) => m.type === "ui.chat");
+    // locked before the first word: the server never hears that the chat was open
+    expect(chats()).toEqual([{ type: "ui.chat", open: false }]);
+    expect(layout.root.dataset.chat).toBe("closed");
+    expect(layout.root.dataset.exam).toBe("true");
+    expect(layout.examBadge.hidden).toBe(false);
+    expect(layout.examBadge.textContent).toBe("Bài kiểm tra");
+    expect(layout.chatToggle.disabled).toBe(true);
+    expect(layout.missionTitle.textContent).toBe("Kiểm tra lên B1: Phát âm");
+    ws().server({ type: "lesson.info", exam: true, missionType: "shadowing", turns: 0, rounds: 8 });
+    ws().server({ type: "state", state: "listening" }); // their turn: still no hint to ask for
+    expect([layout.hintFab.hidden, layout.hintFab.disabled]).toEqual([true, true]);
+    expect([layout.hintButton.hidden, layout.hintButton.disabled]).toEqual([true, true]);
+    const sent = ws().json().length;
+    layout.hintFab.click();
+    layout.hintButton.click();
+    layout.chatToggle.click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
+    expect(ws().json()).toHaveLength(sent); // nothing was asked, nothing was opened
+    expect(layout.root.dataset.chat).toBe("closed");
+    expect(layout.headCue.hidden).toBe(true);
+    // the exam's own rounds are the goal: ending now asks first, in the exam's words
+    expect(layout.progressDetail.textContent).toBe("0/8 vòng");
+    layout.startButton.click();
+    await flush();
+    expect(layout.root.querySelector(".end-confirm strong")?.textContent).toBe(
+      "Bài kiểm tra chưa xong",
+    );
+    expect(layout.root.querySelector(".end-confirm")?.textContent).toContain("còn 8 vòng");
+    (layout.root.querySelector("[data-testid=end-anyway]") as HTMLButtonElement).click();
+    ws().server({ type: "state", state: "idle" });
+    await flush();
+    expect(app.store.current.lessonActive).toBe(false);
+    expect(layout.root.dataset.exam).toBe("false");
+    expect(layout.examBadge.hidden).toBe(true);
+    expect(layout.chatToggle.disabled).toBe(false);
+    expect(layout.root.dataset.chat).toBe("open"); // their own setting is back
+  });
+
+  it("the server can declare an exam the screen did not know about, and what a mission asks", async () => {
+    const { app, ws, open, layout } = setup();
+    await open();
+    app.setProfile("p1");
+    layout.chatToggle.click();
+    const mission = { id: "m1", type: "free_talk", titleVi: "Cuối tuần", goalVi: "" };
+    await app.startLesson(mission);
+    expect(layout.root.dataset.chat).toBe("open");
+    ws().server({
+      type: "lesson.info",
+      exam: false,
+      missionType: "free_talk",
+      turns: 8,
+      rounds: 0,
+    });
+    expect(layout.progressDetail.textContent).toBe("0/8 lượt nói"); // what this mission asks
+    expect(layout.examBadge.hidden).toBe(true);
+    ws().server({ type: "lesson.info", exam: true, missionType: "free_talk", turns: 8, rounds: 0 });
+    expect(layout.root.dataset.chat).toBe("closed");
+    expect(ws().json().at(-1)).toEqual({ type: "ui.chat", open: false });
+    expect(layout.examBadge.hidden).toBe(false);
+    ws().server({ type: "state", state: "listening" });
+    expect(layout.hintFab.hidden).toBe(true);
+    // the next plain lesson has neither the lock nor the mission's goal
+    ws().server({ type: "state", state: "idle" });
+    await flush();
+    await app.startLesson();
+    expect(layout.examBadge.hidden).toBe(true);
+    expect(layout.progressDetail.textContent).toBe("0/5 lượt nói");
+    ws().server({ type: "state", state: "listening" });
+    expect(layout.hintFab.hidden).toBe(false);
   });
 
   it("ignores the call's keyboard shortcuts while another page is open", async () => {
@@ -469,6 +565,56 @@ describe("App with avatar and camera", () => {
     expect(avatar.controls.think).toHaveBeenLastCalledWith(false);
   });
 
+  it("shows how a practice sentence sounded, and no second card for the same repeat", async () => {
+    const { layout, ws, open } = setup({});
+    await open();
+    layout.startButton.click();
+    await flush();
+    const pron = {
+      type: "pron.result",
+      text: "I think so.",
+      percent: 79,
+      words: [{ word: "think", score: 0.75, phones: [{ ipa: "θ", score: 0.02, heard: "t" }] }],
+      tip: { word: "think", ipa: "θ", heard: "t", kind: "swap", tipVi: "Đặt lưỡi giữa hai răng." },
+    };
+    ws().server(pron);
+    const card = layout.root.querySelector('[data-testid="pron-card"]');
+    expect(card?.textContent).toContain("think");
+    expect(card?.textContent).toContain("Đặt lưỡi giữa hai răng.");
+    // the shadowing round for the same repeat still counts, but does not cover the tip
+    const round = {
+      type: "round.result",
+      kind: "shadow",
+      item: "I think so.",
+      points: 8,
+      maxPoints: 10,
+    };
+    ws().server({ ...round, percent: 79 });
+    expect(layout.root.querySelector('[data-testid="pron-card"]')).not.toBeNull();
+    expect(layout.root.querySelector('[data-testid="round-card"]')).toBeNull();
+    // another kind of round is shown as usual
+    ws().server({ ...round, kind: "quick" });
+    expect(layout.root.querySelector('[data-testid="round-card"]')).not.toBeNull();
+  });
+
+  it("tells the server whenever the conversation panel opens or closes", async () => {
+    const { layout, ws, open } = setup({});
+    await open();
+    layout.startButton.click();
+    await flush();
+    ws().server({ type: "state", state: "listening" });
+    const chats = () =>
+      ws()
+        .json()
+        .filter((m) => m.type === "ui.chat");
+    expect(chats()).toEqual([{ type: "ui.chat", open: false }]);
+    layout.chatToggle.click(); // the learner opens the transcript
+    expect(chats().at(-1)).toEqual({ type: "ui.chat", open: true });
+    layout.chatToggle.click();
+    expect(chats().at(-1)).toEqual({ type: "ui.chat", open: false });
+    expect(chats()).toHaveLength(3);
+  });
+
   it("falls back to plain audio when the avatar cannot load", async () => {
     const { app, layout, open } = setup({ avatar: "fails" });
     await flush();
@@ -518,7 +664,9 @@ describe("App with avatar and camera", () => {
     await flush();
     expect(app.store.current.lessonActive).toBe(true);
     expect(app.store.current.error?.code).toBe("camera_denied");
-    expect(ws().json().at(-1)).toEqual({ type: "lesson.start", avatar: "mao" });
+    expect(ws().json().at(-2)).toEqual({ type: "lesson.start", avatar: "mao" });
+    // the panel is closed by default: the server is told, so listening counts in full
+    expect(ws().json().at(-1)).toEqual({ type: "ui.chat", open: false });
   });
 
   it("turns the camera off when the lesson ends", async () => {

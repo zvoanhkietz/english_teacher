@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from tutor.audio.pcm import Audio, pcm16_bytes
+from tutor.audio.pron_engine import spoken_words
+from tutor.audio.pronunciation import PhoneScore, PronResult, WordScore
 from tutor.audio.stt import SttResult, Word
 from tutor.llm.base import LlmDelta, LlmDone, LlmEvent, UserTurn
 from tutor.tts.base import TtsChunk, WordTiming
@@ -40,6 +42,26 @@ class FakeStt:
             Word(w, i * 0.3, i * 0.3 + 0.25, 0.95) for i, w in enumerate(self.text.split())
         )
         return SttResult(self.text, self.language, 0.95, words)
+
+
+@dataclass
+class FakePronScorer:
+    """Hears every word clearly, except the "th" of a word that has one (heard as /t/)."""
+
+    calls: list[tuple[int, str]] = field(default_factory=list)  # (samples, sentence)
+
+    async def score(self, audio: Audio, text: str) -> PronResult | None:
+        self.calls.append((len(audio), text))
+        words = spoken_words(text)
+        if not words:
+            return None
+        return PronResult(text.strip(), tuple(self._word(w) for w in words))
+
+    @staticmethod
+    def _word(word: str) -> WordScore:
+        if word.lower().startswith("th"):
+            return WordScore(word, (PhoneScore("θ", 0.02, "t"), PhoneScore("ɪ", 0.9, "ɪ")))
+        return WordScore(word, (PhoneScore("ə", 0.9, "ə"),))
 
 
 @dataclass
@@ -101,7 +123,7 @@ class FakeLlm:
         for i in range(0, len(reply), 7):
             await asyncio.sleep(self.delta_delay_s)
             yield LlmDelta(reply[i : i + 7])
-        yield LlmDone(interrupted=False, ttft_ms=1)
+        yield LlmDone(interrupted=False, ttft_ms=1, cost_usd=0.002)
 
     async def interrupt(self, turn: UserTurn) -> None:
         self.interrupts += 1
@@ -111,12 +133,13 @@ class FakeLlm:
 
 
 FAKE_REPORT = {
-    "range": 3,
-    "accuracy": 3,
-    "fluency": 3,
-    "interaction": 4,
-    "coherence": 3,
-    "comprehension": 4,
+    "estimates": [
+        {"skill": "listening", "level": "A2", "within": "high", "confidence": 0.8},
+        {"skill": "fluency", "level": "A2", "within": "mid", "confidence": 0.8},
+        {"skill": "grammar", "level": "A2", "within": "mid", "confidence": 0.8},
+        {"skill": "vocabulary", "level": "A2", "within": "mid", "confidence": 0.8},
+        {"skill": "interaction", "level": "A2", "within": "high", "confidence": 0.8},
+    ],
     "cefr": "A2",
     "confidence": 0.7,
     "summary_vi": "Bạn trò chuyện tự tin và trả lời đúng câu hỏi của Emma.",

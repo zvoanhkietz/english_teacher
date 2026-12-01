@@ -34,6 +34,8 @@ class Profile:
     goal_cefr: str | None = None  # the level they want to reach
     goal_months: int = 4
     goal_set_at: str | None = None
+    commit_days: int = 5  # days a week they commit to practise (3..7)
+    owner_email: str | None = None  # the account (Cloudflare login) it belongs to
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +90,22 @@ class Turn:
     mean_p: float | None = None
     latency_ms: int | None = None
     interrupted: bool = False
+    # learner turns: time spent speaking (pauses left out), pauses of 0.4 s or more, and
+    # stretches of speech between them (audio/speech_stats.py); None before these were measured
+    speech_s: float | None = None
+    pauses: int | None = None
+    runs: int | None = None
+    # the transcript was on screen while they listened and answered; None: not recorded
+    saw_text: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PronAttempt:
+    """One practice sentence, scored by the phoneme scorer."""
+
+    text: str
+    percent: int
+    weak: tuple[str, ...] = ()  # the sounds that were off, e.g. "θ→t", "t→∅"
 
 
 @dataclass(frozen=True, slots=True)

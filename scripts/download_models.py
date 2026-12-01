@@ -23,6 +23,13 @@ def main() -> int:
 
     Vieneu(precision="fp32")  # downloads its ONNX weights on first construction
     print("vieneu: ready")
+    if s.pronunciation:
+        from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC
+
+        hf_hub_download(s.pron_repo, "vocab.json")
+        Wav2Vec2FeatureExtractor.from_pretrained(s.pron_repo)
+        Wav2Vec2ForCTC.from_pretrained(s.pron_repo)  # ~1.2 GB
+        print(f"pronunciation: {s.pron_repo} ready")
     return 0
 
 

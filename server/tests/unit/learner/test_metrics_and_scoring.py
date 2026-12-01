@@ -1,7 +1,8 @@
-"""Measured numbers, scores and the level rule (all pure)."""
+"""Measured numbers and lesson scores (all pure)."""
+
+import pytest
 
 from tutor.fakes import FAKE_REPORT
-from tutor.learner.level import apply_level
 from tutor.learner.metrics import LessonMetrics, compute_metrics
 from tutor.learner.models import Turn
 from tutor.learner.report import AiReport
@@ -76,9 +77,10 @@ def test_with_claude_every_part_is_scored():
 
 
 def test_scores_stay_within_0_and_100_and_reward_independence():
-    best = {k: 5 for k in ("range", "accuracy", "fluency", "interaction", "coherence")}
-    top = AiReport.model_validate({**FAKE_REPORT, **best, "comprehension": 5})
-    assert score_lesson(good_metrics(wpm=200, clarity=1.0), top).overall <= 100
+    top = AiReport.model_validate(
+        {**FAKE_REPORT, "estimates": [{"skill": "fluency", "level": "C2", "within": "high"}]}
+    )
+    assert score_lesson(good_metrics(wpm=200, clarity=1.0), top, "A1").overall <= 100
     calm = score_lesson(good_metrics(), None)
     helped = score_lesson(good_metrics(hints=6, vi_turns=4), None)
     assert helped.listening < calm.listening
@@ -90,15 +92,96 @@ def test_same_input_always_gives_the_same_score():
     assert score_lesson(good_metrics(), ai) == score_lesson(good_metrics(), ai)
 
 
-def test_a_new_profile_takes_the_first_confident_estimate():
-    assert apply_level(None, 0.0, (("B1", 0.7),)) == ("B1", 0.7)
-    assert apply_level(None, 0.0, (("B1", 0.3),)) == (None, 0.0)
-    assert apply_level("A2", 0.5, ()) == ("A2", 0.5)
+def estimate(level: str, within: str = "mid") -> AiReport:
+    skills = ("listening", "fluency", "grammar", "vocabulary", "interaction")
+    rows = [{"skill": s, "level": level, "within": within} for s in skills]
+    return AiReport.model_validate({**FAKE_REPORT, "estimates": rows, "cefr": level})
 
 
-def test_the_level_moves_one_step_only_when_two_lessons_agree():
-    assert apply_level("A2", 0.6, (("B2", 0.8),)) == ("A2", 0.6)  # one lesson is not enough
-    assert apply_level("A2", 0.6, (("B2", 0.8), ("B2", 0.7))) == ("B1", 0.8)  # one step
-    assert apply_level("B1", 0.6, (("A2", 0.9), ("A2", 0.9))) == ("A2", 0.9)  # down too
-    assert apply_level("A2", 0.6, (("B1", 0.8), ("B1", 0.4))) == ("A2", 0.6)  # not sure enough
-    assert apply_level("B1", 0.5, (("B1", 0.8),)) == ("B1", 0.8)  # same level: more sure
+def test_a_lesson_score_says_how_the_lesson_was_for_someone_of_that_level():
+    from tutor.learner.scoring import ai_parts, relative_score
+
+    assert relative_score(1.5, "A2", "A1") == 60  # the middle of their own band
+    assert relative_score(2.5, "A2", "A1") == 100  # a whole band above
+    assert relative_score(0.5, "A2", "A1") == 20  # a whole band below
+    assert relative_score(9.0, "A2", "A1") == 100 and relative_score(-3.0, "A2", "A1") == 0
+    assert relative_score(1.5, None, "A2") == 60  # level unknown: the report's own estimate
+    # the same lesson is a good one for an A2 learner and a weak one for a B2 learner
+    as_a2 = ai_parts(estimate("B1"), "A2")
+    as_b2 = ai_parts(estimate("B1"), "B2")
+    assert as_a2["accuracy"] == 100 and as_b2["accuracy"] == 20
+    assert set(as_a2) == {"comprehension", "fluency", "accuracy", "range", "interaction"}
+
+
+def test_being_at_your_level_no_longer_scores_like_being_above_it():
+    at_level = score_lesson(good_metrics(), estimate("A2"), "A2")
+    above = score_lesson(good_metrics(), estimate("B1"), "A2")
+    below = score_lesson(good_metrics(), estimate("A1"), "A2")
+    assert below.overall < at_level.overall < above.overall
+    assert above.overall - below.overall >= 25
+
+
+def test_a_report_from_before_the_competency_scale_is_scored_the_old_way():
+    old = {k: v for k, v in FAKE_REPORT.items() if k != "estimates"}
+    ratings = {"range": 3, "accuracy": 3, "fluency": 3, "interaction": 4, "coherence": 3}
+    report = AiReport.model_validate({**old, **ratings, "comprehension": 4})
+    parts = score_lesson(good_metrics(), report).parts
+    assert parts["accuracy"] == 60 and parts["comprehension"] == 80 and parts["coherence"] == 60
+
+
+def timed_turn(seq, text, seconds, speech_s, pauses, runs, saw_text=None, lang="en"):
+    return Turn(
+        "L",
+        seq,
+        "learner",
+        text,
+        lang,
+        seconds,
+        len(text.split()),
+        0.9,
+        1000,
+        speech_s=speech_s,
+        pauses=pauses,
+        runs=runs,
+        saw_text=saw_text,
+    )
+
+
+def test_fluency_is_measured_from_the_turns_that_have_word_timing():
+    turns = (
+        teacher(1, "What did you do yesterday?"),
+        timed_turn(2, "I went to the market with my wife", 6.0, 4.0, 1, 2),
+        timed_turn(3, "and we bought some fresh fish", 3.0, 3.0, 0, 1),
+        learner(4, "It was good."),  # recorded before timing was kept: left out
+        timed_turn(5, "tôi không hiểu", 2.0, 2.0, 0, 1, lang="vi"),  # not English: left out
+    )
+    m = compute_metrics(turns, (), 120.0)
+    assert m.articulation_wpm == 120.0  # 14 words in 7.0 s of speech
+    assert m.mean_run_words == pytest.approx(14 / 3, abs=0.05)
+    assert m.pause_ratio == pytest.approx(2.0 / 9.0, abs=0.01)  # 2 s of silence in 9 s
+    old = compute_metrics((teacher(1, "Hi"), learner(2, "I went to the market.")), (), 60.0)
+    assert old.articulation_wpm is None and old.mean_run_words is None and old.pause_ratio is None
+
+
+def test_vocabulary_and_the_share_of_turns_answered_with_the_transcript_open():
+    spoken = " ".join(
+        f"I really enjoy negotiating ubiquitous infrastructure number {i}" for i in range(10)
+    )
+    turns = (
+        teacher(1, "Tell me about your work."),
+        timed_turn(2, spoken, 30.0, 25.0, 3, 4, saw_text=True),
+        timed_turn(3, "Yes I do.", 2.0, 2.0, 0, 1, saw_text=False),
+        learner(4, "Okay."),  # not recorded: does not count either way
+    )
+    m = compute_metrics(turns, (), 300.0)
+    assert m.mtld is not None and m.rare_share is not None and m.rare_share > 0.2
+    assert m.saw_text_share == 0.5
+    assert compute_metrics((learner(1, "Hi there."),), (), 30.0).saw_text_share is None
+    assert compute_metrics((learner(1, "Hi there."),), (), 30.0).mtld is None
+
+
+def test_grammar_corrections_per_100_words_need_enough_words():
+    many = tuple(learner(i, "I go to the market with my wife every day") for i in range(1, 7))
+    assert compute_metrics(many, (), 300.0, grammar_mistakes=3).errors_per_100 == pytest.approx(5.0)
+    assert compute_metrics(many, (), 300.0).errors_per_100 == 0.0
+    assert compute_metrics(many[:1], (), 60.0, grammar_mistakes=2).errors_per_100 is None

@@ -290,3 +290,52 @@ async def test_the_word_being_guessed_helps_speech_recognition_until_the_round_e
     await drain(orch, lambda m: m.get("type") == "turn.end")
     assert stt.expected[-1] == ()  # the round is over: nothing is expected any more
     await orch.close()
+
+
+async def test_in_an_exam_the_screen_is_told_and_hint_requests_are_ignored():
+    from tutor.learner.sqlite_competency import SqliteCompetencyRepository
+    from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+
+    db = Database(None)
+    await db.migrate()
+    svc = LearnerService(
+        SqliteProfileRepository(db),
+        SqliteLessonRepository(db),
+        roadmap_repo=SqliteRoadmapRepository(db),
+        competency_repo=SqliteCompetencyRepository(db),
+    )
+    try:
+        kiet = await svc.create_profile("Kiet", "adult")
+        exam = await svc.exams.open(kiet, None)
+        orch, llm = make(svc, [GREETING, "Thanks.", GOODBYE])
+        orch.on_json(LessonStart(type="lesson.start", profile_id=kiet.id, mission_id=exam.id))
+        seen = await drain(orch, lambda m: m.get("type") == "turn.end")
+        info = next(m for m in seen if m.get("type") == "lesson.info")
+        assert info["exam"] is True and info["turns"] == 8 and info["rounds"] == 0
+        assert "mission: EXAM. Placement test." in llm.received[0].text
+        orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+        orch.on_json(HintRequest(type="hint.request"))  # no help in an exam
+        orch.on_binary(*speech("u1"))
+        await drain(orch, lambda m: m.get("type") == "turn.end")
+        orch.on_json(PlaybackIdle(type="playback.idle", turn_id=2))
+        orch.on_json(LessonEnd(type="lesson.end"))
+        await drain(orch, lambda m: m.get("type") == "turn.end")
+        orch.on_json(PlaybackIdle(type="playback.idle", turn_id=3))
+        out = await drain(orch, lambda m: m.get("type") == "lesson.saved")
+        detail = await svc.lesson_detail(out[-1]["lessonId"])
+        assert len(llm.received) == 3  # greeting, the answer to their speech, goodbye
+        assert [t.who for t in detail.turns] == ["teacher", "learner", "teacher", "teacher"]
+        # the chat was never reported open: the exam was taken without reading
+        assert detail.turns[1].saw_text is False
+    finally:
+        await svc.aclose()
+        db.close()
+
+
+async def test_what_claude_cost_is_kept_for_each_lesson(service):
+    kiet = await service.create_profile("Kiet", "adult")
+    orch, _ = make(service, [GREETING, "You could say: I went out.", REPLY, GOODBYE])
+    lesson_id = await run_lesson(orch, kiet.id)
+    lessons, usd = await service.lessons.ai_cost_since("2000-01-01")
+    assert lessons == 1 and usd == pytest.approx(4 * 0.002)  # four turns of Emma's
+    assert lesson_id

@@ -4,6 +4,11 @@ import type { Caption, CorrectionCard } from "../state/store";
 import { renderCaptions, renderCorrections } from "../ui/captions";
 import { el, replaceChildren } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
+import {
+  type MissionResultView,
+  missionResultBlock,
+  missionResultView,
+} from "../ui/mission-result";
 import { ledgerList, ledgerTotal, signed } from "../ui/xp";
 import { badgeMedal } from "./badges";
 import { dateText, durationText } from "./format";
@@ -22,20 +27,9 @@ export interface LessonDetailView {
   readonly report: ReportView | null;
   readonly xp: readonly LedgerEntry[];
   readonly newBadges: readonly Badge[];
-  /** The lesson's mission and how it went. */
-  readonly mission: {
-    readonly title: string;
-    readonly result: string;
-    readonly done: boolean;
-  } | null;
+  /** The lesson's mission and how it was judged. */
+  readonly mission: MissionResultView | null;
 }
-
-const MISSION_RESULT: Readonly<Record<string, string>> = {
-  done: "Đạt",
-  failed: "Chưa đạt — thử lại lần sau nhé",
-  active: "Đang chấm…",
-  suggested: "Buổi quá ngắn để đánh giá",
-};
 
 export function lessonDetailView(
   detail: LessonDetail | null,
@@ -62,7 +56,7 @@ export function lessonDetailView(
   const meta = [
     durationText(lesson.durationS),
     `${lesson.learnerTurns} lượt nói`,
-    lesson.cefr ? `Trình độ ${lesson.cefr}` : "",
+    lesson.cefr ? `Bậc ${lesson.cefr}` : "",
   ];
   return {
     state: "ready",
@@ -76,13 +70,7 @@ export function lessonDetailView(
     report: reportView(detail),
     xp: detail.xp,
     newBadges: detail.badges,
-    mission: detail.mission
-      ? {
-          title: detail.mission.titleVi,
-          result: MISSION_RESULT[detail.mission.status] ?? "",
-          done: detail.mission.status === "done",
-        }
-      : null,
+    mission: missionResultView(detail),
   };
 }
 
@@ -106,7 +94,7 @@ export function renderLessonDetail(
   if (vm.error) children.push(errorBox(vm.error, on.onRetry));
   if (vm.state === "ready") {
     children.push(el("p", { class: "muted", text: vm.meta }));
-    if (vm.mission) children.push(missionBlock(vm.mission, on.onHome));
+    if (vm.mission) children.push(missionResultBlock(vm.mission, on.onHome));
     if (vm.report) children.push(renderReport(vm.report, on.onRegrade));
     if (vm.xp.length > 0 || vm.newBadges.length > 0) children.push(xpBlock(vm));
     if (vm.recap) {
@@ -152,21 +140,6 @@ export function renderLessonDetail(
   }
   replaceChildren(root, [
     el("div", { class: "lesson-detail", "data-testid": "lesson-detail" }, children),
-  ]);
-}
-
-function missionBlock(mission: NonNullable<LessonDetailView["mission"]>, onHome: () => void) {
-  const next = el("button", { class: "ghost", type: "button", text: "Chủ đề tiếp theo" });
-  next.addEventListener("click", onHome);
-  return el("section", { class: "sheet mission-result", "data-testid": "mission-result" }, [
-    el("span", { class: mission.done ? "mission-badge done" : "mission-badge" }, [
-      lineIcon(mission.done ? "check" : "target", 22),
-    ]),
-    el("div", {}, [
-      el("strong", { text: `Nhiệm vụ: ${mission.title}` }),
-      el("p", { class: "muted", text: mission.result }),
-    ]),
-    next,
   ]);
 }
 

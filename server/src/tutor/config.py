@@ -25,6 +25,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:8787",
     )
     fake: bool = False
+    # Reached through Cloudflare Access (e.g. from a phone): its team domain and the
+    # application's AUD tag, used to check the login token Cloudflare sends with each request.
+    cf_team_domain: str | None = None  # "<team>.cloudflareaccess.com"
+    cf_aud: str | None = None
+    # the account that owns the profiles made before accounts existed, and this Mac's own page
+    owner_email: str | None = None
+    max_live_lessons: int = Field(default=2, ge=1, le=8)  # lessons with Emma at the same time
 
     # Claude
     # Measured 2026-11-30 with the teacher prompt: claude-sonnet-5 without thinking = 0.68 s to
@@ -52,6 +59,9 @@ class Settings(BaseSettings):
     voice_en: str = "af_heart"
     voice_en_pitch_semitones: float = 4.0
     voice_vi: str = "Trúc Ly"
+    # pronunciation scoring of practice sentences (a phoneme recogniser, ~1.3 GB of memory)
+    pronunciation: bool = True
+    pron_repo: str = "facebook/wav2vec2-lv-60-espeak-cv-ft"
 
     # local lesson journal (text only, no audio/images) for reviewing and tuning lessons
     journal_dir: Path | None = PROJECT_ROOT / "data" / "logs"

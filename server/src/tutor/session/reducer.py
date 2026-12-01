@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import pairwise
 from typing import Any
 
+from tutor.audio.speech_stats import SpeechStats, speech_stats
 from tutor.llm.message_builder import TurnContext
 from tutor.llm.vision_policy import VisionInputs, should_attach
 from tutor.protocol import BargeConfirm, StateMsg, TurnEnd, TurnPending, VisionRequest
@@ -106,6 +108,8 @@ def _start_teacher_turn(
         learner_seconds=seconds,
         learner_mean_p=mean_p,
         learner_started_at=speech_started,
+        utterance_ids=tuple(u.utterance_id for u in state.utterances) if learner_text else (),
+        learner_speech=_fluency(state.utterances) if learner_text else None,
     )
     state = replace(
         state,
@@ -141,6 +145,19 @@ def _speech_stats(utts: tuple[Utterance, ...]) -> tuple[float, float | None, flo
     mean_p = round(sum(probs) / len(probs), 3) if probs else None
     seconds = round(sum(u.duration_s for u in utts), 2)
     return seconds, mean_p, utts[0].received_at - utts[0].duration_s
+
+
+def _fluency(utts: tuple[Utterance, ...]) -> SpeechStats | None:
+    """Pauses and runs of the turn, from the time of each word and the gaps between recordings."""
+    heard = [u for u in utts if u.stt is not None and not u.stt.is_empty]
+    if not heard:
+        return None
+    recordings = [[(w.start, w.end) for w in u.stt.words] for u in heard if u.stt is not None]
+    gaps = [
+        (after.received_at - after.duration_s) - before.received_at
+        for before, after in pairwise(heard)
+    ]
+    return speech_stats(recordings, gaps)
 
 
 def _turn_text(utts: tuple[Utterance, ...]) -> str:

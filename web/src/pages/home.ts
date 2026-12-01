@@ -1,27 +1,41 @@
 /**
- * Home dashboard: one big "talk now" button, then the learner's day at a glance (level, streak,
- * minutes today, XP this week), where they are on the roadmap, the Speaking / Listening /
- * Vocabulary triangle, three topic ideas and the last seven days. Few words, many pictures.
+ * Home dashboard: one big "talk now" button, then the learner's day at a glance (effort level,
+ * streak, minutes today, XP this week), the day's three missions, and two separate books:
+ * effort (XP, the week's quest) and competency (what they can do). Few words, many pictures.
  */
-import type { Home, Mission } from "../api/schemas";
+import type { Home } from "../api/schemas";
 import { activityChart, type DayBar, dayBars } from "../ui/activity";
+import { type CompetencyShown, competencyBody, SKILL_LOOK } from "../ui/competency";
+import {
+  type CourseActions,
+  type CourseCardView,
+  courseBody,
+  courseCardView,
+  NO_COURSE_ACTIONS,
+} from "../ui/course";
 import { el, replaceChildren } from "../ui/dom";
-import { type LineIcon, lineIcon, missionLook } from "../ui/icons";
-import { MISSION_TYPE_VI } from "../ui/mission-card";
-import { skillTriangle, type TriangleScores } from "../ui/radar";
+import {
+  type EffortView,
+  effortBody,
+  effortView,
+  type TodayView,
+  todaySection,
+  todayView,
+} from "../ui/effort";
+import {
+  type GateView,
+  gateList,
+  gateViews,
+  type PlacementCardView,
+  placementCard,
+  placementCardView,
+} from "../ui/exams";
+import { type LineIcon, lineIcon } from "../ui/icons";
+import { infoTip, TERMS } from "../ui/info-tip";
 import { type XpBarView, xpBarView } from "../ui/xp";
 import { type LessonRow, lessonRow } from "./format";
 import { LEVELS, type LevelInfo, levelInfo } from "./levels";
 import { errorBox } from "./profiles";
-
-export interface TopicCard {
-  readonly id: string;
-  readonly icon: LineIcon;
-  readonly tone: string;
-  readonly kind: string;
-  readonly title: string;
-  readonly why: string;
-}
 
 export interface StatTile {
   readonly key: string;
@@ -88,7 +102,8 @@ export interface HomeViewModel {
   readonly station: Station | null;
   /** The learner's goal and pace; null = none set yet. */
   readonly target: GoalCard | null;
-  readonly triangle: TriangleScores | null;
+  /** What the learner can do (six skills); all "đang đo" before anything is measured. */
+  readonly competency: CompetencyShown;
   readonly bars: readonly DayBar[];
   readonly goal: number;
   readonly lessons: readonly LessonRow[];
@@ -96,8 +111,16 @@ export interface HomeViewModel {
   readonly canSeeAll: boolean;
   readonly error: string | null;
   readonly xp: XpBarView | null;
-  /** Three topic ideas (none before the first lesson: that one is for getting to know Emma). */
-  readonly topics: readonly TopicCard[];
+  /** The day's three missions (none before the first lesson: that one is to meet Emma). */
+  readonly today: TodayView | null;
+  /** Effort: the XP level and this week's quest. */
+  readonly effort: EffortView | null;
+  /** The placement test, for a learner who is not placed yet. */
+  readonly placement: PlacementCardView | null;
+  /** Skills at the top of their band: the exam that opens the next one. */
+  readonly gates: readonly GateView[];
+  /** The course card: none yet (how it works), or the running course. */
+  readonly course: CourseCardView | null;
   /** The newest graded lesson: its score and what to practise next. */
   readonly last: {
     readonly id: string;
@@ -106,17 +129,21 @@ export interface HomeViewModel {
   } | null;
 }
 
-export function topicCard(m: Mission): TopicCard {
-  const look = missionLook(m.type);
-  return {
-    id: m.id,
-    icon: look.icon,
-    tone: look.tone,
-    kind: MISSION_TYPE_VI[m.type] ?? "Trò chuyện",
-    title: m.titleVi,
-    why: m.whyVi || m.skillTitleVi,
-  };
-}
+/** Six skills, none measured yet (a server without competency, or a brand-new learner). */
+export const NOTHING_MEASURED: CompetencyShown = {
+  skills: Object.keys(SKILL_LOOK).map((skill) => ({
+    skill,
+    points: 0,
+    band: "",
+    measured: false,
+    declining: false,
+    atGate: false,
+    lost: 0,
+    lastEvidenceOn: null,
+  })),
+  overall: null,
+  band: null,
+};
 
 export function greetingFor(hour: number): string {
   if (hour < 5) return "Chào bạn";
@@ -136,7 +163,7 @@ function stats(home: Home): StatTile[] {
       icon: "star",
       tone: "sun",
       value: game ? `Cấp ${game.level}` : "Cấp 1",
-      label: game ? `${game.xp}/${game.xpNeeded} XP` : "0 XP",
+      label: "cấp · nỗ lực",
       percent: game ? Math.round((game.xp / Math.max(1, game.xpNeeded)) * 100) : 0,
     },
     {
@@ -176,7 +203,7 @@ function emptyView(error: string | null): HomeViewModel {
     stats: [],
     station: null,
     target: null,
-    triangle: null,
+    competency: NOTHING_MEASURED,
     bars: [],
     goal: 10,
     lessons: [],
@@ -184,7 +211,11 @@ function emptyView(error: string | null): HomeViewModel {
     canSeeAll: false,
     error,
     xp: null,
-    topics: [],
+    today: null,
+    effort: null,
+    placement: null,
+    gates: [],
+    course: null,
     last: null,
   };
 }
@@ -213,7 +244,7 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
           }
         : null,
     target: home.goal ? goalCard(home.goal) : null,
-    triangle: home.triangle,
+    competency: home.competency ?? NOTHING_MEASURED,
     bars: dayBars(home.activity, home.profile.dailyGoalMin),
     goal: home.profile.dailyGoalMin,
     lessons: home.recentLessons.map((x) => lessonRow(x, now)),
@@ -221,7 +252,11 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
     canSeeAll: home.totalLessons > home.recentLessons.length,
     error,
     xp: home.game ? xpBarView(home.game) : null,
-    topics: first ? [] : home.suggestions.slice(0, 3).map(topicCard),
+    today: first || home.suggestions.length === 0 ? null : todayView(home.suggestions),
+    effort: home.game && !first ? effortView(home.game, home.quest) : null,
+    placement: placementCardView(home.exams),
+    gates: gateViews(home.exams),
+    course: home.balance === null ? null : courseCardView(home.course, home.balance),
     last: graded
       ? { id: graded.id, score: Math.round(graded.overall ?? 0), focus: graded.focusVi }
       : null,
@@ -237,6 +272,12 @@ export interface HomeHandlers {
   readonly onRetry: () => void;
   readonly onRoadmap?: () => void;
   readonly onSetGoal?: () => void;
+  /** Take the placement test. */
+  readonly onPlacement?: () => void;
+  /** Take the exam that opens the next band of this skill. */
+  readonly onExam?: (skill: string) => void;
+  /** The course card's buttons. */
+  readonly course?: CourseActions;
 }
 
 export function lessonList(rows: readonly LessonRow[], onOpen: (id: string) => void): HTMLElement {
@@ -260,19 +301,22 @@ export function lessonList(rows: readonly LessonRow[], onOpen: (id: string) => v
   return el("div", { class: "lesson-list", "data-testid": "lesson-list" }, items);
 }
 
-/** A card with a small coloured icon in front of its title. */
+/** A card with a small coloured icon in front of its title (and an ⓘ when it has a hint). */
 export function card(
   title: string,
   icon: LineIcon,
   tone: string,
   body: readonly Node[],
   extra: Record<string, string> = {},
+  hint: readonly string[] = [],
 ): HTMLElement {
+  const head: Node[] = [
+    el("span", { class: `icon-badge ${tone}` }, [lineIcon(icon, 18)]),
+    el("h2", { class: "section-title", text: title }),
+  ];
+  if (hint.length > 0) head.push(infoTip(`${title} là gì?`, hint));
   return el("section", { class: `sheet card-${tone}`, ...extra }, [
-    el("header", { class: "card-head" }, [
-      el("span", { class: `icon-badge ${tone}` }, [lineIcon(icon, 18)]),
-      el("h2", { class: "section-title", text: title }),
-    ]),
+    el("header", { class: "card-head" }, head),
     ...body,
   ]);
 }
@@ -363,7 +407,7 @@ function goalSection(goal: GoalCard | null, onSet?: () => void): HTMLElement {
     ]);
     if (onSet) set.addEventListener("click", onSet);
     return card(
-      "Bạn muốn đạt trình độ nào?",
+      "Bạn muốn đạt bậc nào?",
       "flag",
       "sun",
       [
@@ -392,51 +436,24 @@ function goalSection(goal: GoalCard | null, onSet?: () => void): HTMLElement {
   return card(goal.title, "flag", goal.tone, body, { "data-testid": "goal" });
 }
 
-function triangleCard(t: TriangleScores | null): HTMLElement {
-  const body = t
-    ? [skillTriangle(t, "Điểm kỹ năng trung bình")]
-    : [
-        el("div", { class: "empty-art" }, [lineIcon("chart", 36)]),
-        el("p", { class: "muted card-text", text: "Học một buổi để xem điểm Nói, Nghe, Từ vựng." }),
-      ];
-  return card("Kỹ năng của bạn", "target", "violet", body, { "data-testid": "triangle" });
+function competencyCard(
+  c: CompetencyShown,
+  gates: readonly GateView[],
+  onExam: (skill: string) => void,
+): HTMLElement {
+  const exams = gateList(gates, onExam);
+  const body = exams ? [...competencyBody(c), exams] : competencyBody(c);
+  return card("Năng lực", "target", "violet", body, { "data-testid": "competency" }, TERMS);
 }
 
-function topicSection(topics: readonly TopicCard[], on: HomeHandlers): HTMLElement {
-  const cards = topics.map((t) => {
-    const start = el(
-      "button",
-      {
-        class: "topic-play",
-        type: "button",
-        "data-testid": "topic-start",
-        "aria-label": `Bắt đầu: ${t.title}`,
-      },
-      [lineIcon("play", 18), el("span", { text: "Bắt đầu" })],
-    );
-    start.addEventListener("click", () => on.onStartTopic(t.id));
-    const skip = el("button", {
-      class: "topic-skip ghost",
-      type: "button",
-      "aria-label": `Bỏ qua chủ đề ${t.title}`,
-    });
-    skip.append(lineIcon("close", 16));
-    skip.addEventListener("click", () => on.onSkipTopic(t.id));
-    return el("article", { class: `topic-card ${t.tone}`, "data-topic": t.id }, [
-      el("div", { class: "topic-top" }, [
-        el("span", { class: `topic-icon ${t.tone}` }, [lineIcon(t.icon, 26)]),
-        skip,
-      ]),
-      el("span", { class: "topic-kind", text: t.kind }),
-      el("h3", { class: "topic-title", text: t.title }),
-      el("p", { class: "topic-why", text: t.why }),
-      start,
-    ]);
+function courseCard(vm: CourseCardView, on: HomeHandlers): HTMLElement {
+  return card(vm.title, "flag", vm.tone, courseBody(vm, on.course ?? NO_COURSE_ACTIONS), {
+    "data-testid": "course",
   });
-  return el("section", { class: "topics", "data-testid": "topics" }, [
-    el("h2", { class: "block-title", text: "Hôm nay luyện gì?" }),
-    el("div", { class: "topic-grid h-scroll" }, cards),
-  ]);
+}
+
+function effortCard(vm: EffortView): HTMLElement {
+  return card("Nỗ lực", "zap", "sun", effortBody(vm), { "data-testid": "effort" }, TERMS);
 }
 
 function lastCard(last: NonNullable<HomeViewModel["last"]>, onOpen: (id: string) => void) {
@@ -462,6 +479,26 @@ function lastCard(last: NonNullable<HomeViewModel["last"]>, onOpen: (id: string)
   ]);
 }
 
+/**
+ * The dashboard cards, in reading order: the two books first (what you can do, what you did),
+ * the latest lesson next to them, then the road and the week. The grid stretches the cards of
+ * a row to one height and lets the last one fill the row (styles/report.css .dash-grid).
+ */
+export function dashCards(vm: HomeViewModel, on: HomeHandlers): HTMLElement[] {
+  const cards: HTMLElement[] = [
+    competencyCard(vm.competency, vm.gates, (skill) => on.onExam?.(skill)),
+  ];
+  if (vm.last) cards.push(lastCard(vm.last, on.onOpenLesson));
+  if (vm.effort) cards.push(effortCard(vm.effort));
+  if (vm.station) cards.push(stationCard(vm.station, on.onRoadmap));
+  if (!vm.first) cards.push(goalSection(vm.target, on.onSetGoal));
+  if (vm.course) cards.push(courseCard(vm.course, on));
+  if (!vm.first) {
+    cards.push(card("7 ngày qua", "chart", "teal", [activityChart(vm.bars, vm.goal)]));
+  }
+  return cards;
+}
+
 export function renderHome(root: HTMLElement, vm: HomeViewModel, on: HomeHandlers): void {
   if (vm.state !== "ready") {
     const body = vm.error
@@ -471,17 +508,10 @@ export function renderHome(root: HTMLElement, vm: HomeViewModel, on: HomeHandler
     return;
   }
   const blocks: Node[] = [hero(vm, on)];
+  if (vm.placement) blocks.push(placementCard(vm.placement, () => on.onPlacement?.()));
   if (!vm.first) blocks.push(statRow(vm.stats));
-  if (vm.topics.length > 0) blocks.push(topicSection(vm.topics, on));
-  const grid: Node[] = [];
-  if (!vm.first) grid.push(goalSection(vm.target, on.onSetGoal));
-  if (vm.station) grid.push(stationCard(vm.station, on.onRoadmap));
-  grid.push(triangleCard(vm.triangle));
-  if (!vm.first) {
-    grid.push(card("7 ngày qua", "chart", "teal", [activityChart(vm.bars, vm.goal)]));
-  }
-  if (vm.last) grid.push(lastCard(vm.last, on.onOpenLesson));
-  blocks.push(el("div", { class: "dash-grid" }, grid));
+  if (vm.today) blocks.push(todaySection(vm.today, on));
+  blocks.push(el("div", { class: "dash-grid" }, dashCards(vm, on)));
   const recent: Node[] = [];
   if (vm.emptyText) recent.push(el("p", { class: "muted", text: vm.emptyText }));
   else recent.push(lessonList(vm.lessons, on.onOpenLesson));

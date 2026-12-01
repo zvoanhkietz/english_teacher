@@ -21,6 +21,7 @@ const kiet: Profile = {
   keepAudio: false,
   goalCefr: null,
   goalMonths: 4,
+  commitDays: 5,
 };
 const lesson = (id: string, patch: Partial<Lesson> = {}): Lesson => ({
   id,
@@ -111,8 +112,15 @@ describe("who is learning", () => {
         dailyGoalMin: 10,
         goalCefr: null,
         goalMonths: 4,
+        commitDays: 5,
       },
     });
+    // the commitment is 3 to 7 days a week
+    const days = (commitDays: string) => {
+      const read = readProfileForm({ ...base, name: "Helen", commitDays });
+      return read.ok ? read.input.commitDays : null;
+    };
+    expect([days("3"), days("7"), days("1"), days("12"), days("x")]).toEqual([3, 7, 3, 7, 5]);
   });
 
   it("submits the form, shows problems and can be cancelled", () => {
@@ -158,14 +166,25 @@ describe("home", () => {
     whyVi: "Luyện nghe",
     source: "roadmap",
     status: "suggested",
+    kind: "standard",
+    xp: 70,
+    band: null,
+    dueOn: "2026-12-02",
+    slot: 1,
+    targetSkill: "listening",
   };
   const home: Home = {
     profile: kiet,
     recentLessons: [lesson("l1")],
     totalLessons: 4,
     suggestions: [idea],
-    game: { level: 2, xp: 70, xpNeeded: 140, streak: 3, bestStreak: 3 },
+    game: { level: 2, xp: 70, xpNeeded: 170, streak: 3, bestStreak: 3, totalXp: 220 },
     triangle: null,
+    competency: null,
+    quest: null,
+    exams: null,
+    balance: null,
+    course: null,
     activity: [],
     weekXp: 0,
     roadmap: null,
@@ -190,6 +209,11 @@ describe("home", () => {
         suggestions: [idea],
         game: null,
         triangle: null,
+        competency: null,
+        quest: null,
+        exams: null,
+        balance: null,
+        course: null,
         activity: [],
         weekXp: 0,
         roadmap: null,
@@ -198,7 +222,8 @@ describe("home", () => {
       NOW,
       null,
     );
-    expect(fresh.topics).toEqual([]); // the first lesson is for getting to know Emma
+    expect(fresh.today).toBeNull(); // the first lesson is for getting to know Emma
+    expect(fresh.effort).toBeNull();
     expect(fresh.startLabel).toBe("Gặp Emma lần đầu");
     expect(fresh.emptyText).toContain("Chưa có buổi học");
     const vm = homeView(home, NOW, null);
@@ -206,7 +231,7 @@ describe("home", () => {
     expect(vm.subtitle).toContain("4 buổi");
     expect(vm.canSeeAll).toBe(true);
     expect(vm.lessons[0]).toMatchObject({ durationText: "10 phút", turnsText: "12 lượt nói" });
-    expect(vm.topics).toEqual([
+    expect(vm.today?.cards).toEqual([
       {
         id: "m1",
         icon: "headphones",
@@ -214,8 +239,13 @@ describe("home", () => {
         kind: "Nghe kể chuyện",
         title: "Chuyến đi",
         why: "Luyện nghe",
+        xpText: "+70 XP",
+        state: "todo",
+        stateText: "Chưa làm",
+        canStart: true,
       },
     ]);
+    expect(vm.effort?.bar.title).toBe("Cấp 2");
     expect(vm.startLabel).toBe("Nói tự do");
   });
 
@@ -249,24 +279,26 @@ describe("home", () => {
 });
 
 describe("history", () => {
-  it("pages through lessons", () => {
+  it("loads older lessons with Xem thêm", () => {
     const data = { items: [lesson("l3"), lesson("l2")], meta: { total: 45, page: 2, limit: 20 } };
     const vm = historyView(data, NOW, null);
-    expect(vm).toMatchObject({ pageText: "Trang 2/3", prevPage: 1, nextPage: 3 });
+    expect(vm).toMatchObject({ countText: "2/45 buổi", nextPage: 3 });
     const root = document.createElement("div");
     const on = { onOpenLesson: vi.fn(), onPage: vi.fn(), onRetry: vi.fn() };
     renderHistory(root, vm, on);
-    const [prev, next] = [...root.querySelectorAll(".pager button")] as HTMLButtonElement[];
-    next?.click();
-    prev?.click();
-    expect(on.onPage.mock.calls).toEqual([[3], [1]]);
+    const more = root.querySelector("[data-testid=load-more]") as HTMLButtonElement;
+    more.click();
+    expect(on.onPage.mock.calls).toEqual([[3]]);
+    expect(more.disabled).toBe(true);
+    const all = historyView({ ...data, meta: { total: 2, page: 1, limit: 20 } }, NOW, null);
+    expect(all.nextPage).toBeNull();
     (root.querySelector('[data-lesson="l2"]') as HTMLButtonElement).click();
     expect(on.onOpenLesson).toHaveBeenCalledWith("l2");
   });
 
   it("handles the empty, loading and error states", () => {
     const empty = historyView({ items: [], meta: { total: 0, page: 1, limit: 20 } }, NOW, null);
-    expect(empty).toMatchObject({ emptyText: "Chưa có buổi học nào.", pageText: "" });
+    expect(empty).toMatchObject({ emptyText: "Chưa có buổi học nào.", countText: "" });
     const root = document.createElement("div");
     const on = { onOpenLesson: noop, onPage: noop, onRetry: vi.fn() };
     renderHistory(root, empty, on);
@@ -292,12 +324,13 @@ describe("lesson detail", () => {
     mission: null,
     xp: [],
     badges: [],
+    evidence: [],
   };
 
   it("shows the recap, the corrections and the transcript as plain text", () => {
     const vm = lessonDetailView(detail, NOW, null);
     expect(vm.title).toBe("Buổi học Hôm nay 09:05");
-    expect(vm.meta).toBe("10 phút · 12 lượt nói · Trình độ B1");
+    expect(vm.meta).toBe("10 phút · 12 lượt nói · Bậc B1");
     const root = document.createElement("div");
     const on = {
       onBack: vi.fn(),
@@ -327,6 +360,7 @@ describe("lesson detail", () => {
       mission: null,
       xp: [],
       badges: [],
+      evidence: [],
     };
     const vm = lessonDetailView(bare, NOW, null);
     expect(vm.emptyText).toContain("chưa có lời thoại");
@@ -356,7 +390,14 @@ describe("shell", () => {
       profileInitial: "K",
       profileHue: 120,
       lessonActive: false,
-      xp: { levelText: "Cấp 2", xpText: "10/140 XP", percent: 7, streakText: "", streakDays: "0" },
+      xp: {
+        levelText: "Cấp 2",
+        title: "Cấp 2",
+        xpText: "10/170 XP",
+        percent: 6,
+        streakText: "",
+        streakDays: "0",
+      },
     };
     renderShell(ui, { ...base, route: "home" });
     expect(call.hidden).toBe(true);

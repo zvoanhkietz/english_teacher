@@ -209,6 +209,180 @@ _V7_GOAL: tuple[str, ...] = (
     "ALTER TABLE profiles ADD COLUMN goal_set_at TEXT",
 )
 
+# P8: competency. What the learner can do, per skill, on one absolute scale; and the evidence
+# every change came from (append-only, so a number can always be explained)
+_V8_COMPETENCY: tuple[str, ...] = (
+    """
+    CREATE TABLE skill_state (
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        skill TEXT NOT NULL,
+        ability REAL NOT NULL,
+        peak REAL NOT NULL,
+        confidence REAL NOT NULL,
+        evidence_count INTEGER NOT NULL,
+        last_evidence_on TEXT,
+        secured_band INTEGER,
+        PRIMARY KEY (profile_id, skill)
+    )
+    """,
+    """
+    CREATE TABLE skill_evidence (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        lesson_id TEXT REFERENCES lessons(id) ON DELETE SET NULL,
+        skill TEXT NOT NULL,
+        value REAL NOT NULL,
+        weight REAL NOT NULL,
+        source TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        ability_before REAL NOT NULL,
+        ability_after REAL NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX skill_evidence_by_profile ON skill_evidence (profile_id, skill, id DESC)",
+    "CREATE INDEX skill_evidence_by_lesson ON skill_evidence (lesson_id)",
+)
+
+# P9: better measurements. How fluently each learner turn was spoken (from word timestamps),
+# whether the transcript was on screen while they listened, and every scored practice sentence
+_V9_MEASURES: tuple[str, ...] = (
+    "ALTER TABLE turns ADD COLUMN speech_s REAL",
+    "ALTER TABLE turns ADD COLUMN pauses INTEGER",
+    "ALTER TABLE turns ADD COLUMN runs INTEGER",
+    "ALTER TABLE turns ADD COLUMN saw_text INTEGER",
+    """
+    CREATE TABLE pron_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        percent INTEGER NOT NULL,
+        weak TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX pron_attempts_by_lesson ON pron_attempts (lesson_id, id)",
+)
+
+# P10: effort. A mission knows how big it is, what band it was pitched at and what it pays;
+# the day's three missions have a date; XP has a lifetime total and the weekly quest a memory;
+# a profile commits to a number of days a week
+_V10_EFFORT: tuple[str, ...] = (
+    "ALTER TABLE missions ADD COLUMN kind TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE missions ADD COLUMN band INTEGER",
+    "ALTER TABLE missions ADD COLUMN xp INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE missions ADD COLUMN due_on TEXT",
+    "ALTER TABLE missions ADD COLUMN slot INTEGER",
+    "ALTER TABLE missions ADD COLUMN target_skill TEXT NOT NULL DEFAULT ''",
+    "CREATE INDEX missions_by_day ON missions (profile_id, due_on)",
+    "ALTER TABLE game_state ADD COLUMN total_xp INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE game_state ADD COLUMN week_awarded TEXT",
+    "ALTER TABLE game_state ADD COLUMN week_settled TEXT",
+    "ALTER TABLE profiles ADD COLUMN commit_days INTEGER NOT NULL DEFAULT 5",
+    # weeks before this upgrade were played under the old rules: never charged under the new
+    "UPDATE game_state SET week_settled = date('now', 'localtime', '-6 days', 'weekday 1',"
+    " '-7 days')",
+)
+
+# P11: a ledger that can be checked. A commitment (reach a level in some months at some days a
+# week) is the period a refund would be worked out over; every XP line says which mission it
+# came from and what was measured, so a total can be rebuilt from the lines alone.
+_V11_STAKE: tuple[str, ...] = (
+    """
+    CREATE TABLE commitments (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        goal_cefr TEXT NOT NULL,
+        months INTEGER NOT NULL,
+        days_per_week INTEGER NOT NULL,
+        start_band INTEGER NOT NULL DEFAULT 0,
+        started_on TEXT NOT NULL,
+        ends_on TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'finished', 'cancelled')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX commitments_by_profile ON commitments (profile_id, status)",
+    "ALTER TABLE xp_events ADD COLUMN mission_id TEXT",
+    "ALTER TABLE xp_events ADD COLUMN evidence TEXT",
+)
+
+# P12: credit. A wallet per profile (1 credit = 1 000 đ), the course a learner pays into, and
+# what the course's fund paid for. Commitments (V11) are replaced by courses.
+_V12_CREDIT: tuple[str, ...] = (
+    "DROP TABLE commitments",
+    """
+    CREATE TABLE wallets (
+        profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+        balance INTEGER NOT NULL CHECK (balance >= 0)
+    )
+    """,
+    """
+    CREATE TABLE wallet_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        course_id TEXT,
+        lesson_id TEXT REFERENCES lessons(id) ON DELETE SET NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX wallet_events_by_profile ON wallet_events (profile_id, id DESC)",
+    "CREATE UNIQUE INDEX wallet_ai_fee_once ON wallet_events (lesson_id, kind)"
+    " WHERE lesson_id IS NOT NULL",
+    """
+    CREATE TABLE courses (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        goal_cefr TEXT NOT NULL,
+        months INTEGER NOT NULL,
+        days_per_week INTEGER NOT NULL,
+        start_band INTEGER NOT NULL,
+        tuition INTEGER NOT NULL CHECK (tuition > 0),
+        started_on TEXT NOT NULL,
+        ends_on TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'passed', 'failed', 'abandoned')),
+        extended INTEGER NOT NULL DEFAULT 0,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        best_score INTEGER,
+        last_exam_on TEXT,
+        statement TEXT,
+        settled_at TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX courses_by_profile ON courses (profile_id, status)",
+    "CREATE UNIQUE INDEX one_active_course ON courses (profile_id) WHERE status = 'active'",
+    """
+    CREATE TABLE course_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        lesson_id TEXT REFERENCES lessons(id) ON DELETE SET NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX course_events_by_course ON course_events (course_id, id)",
+    "CREATE UNIQUE INDEX course_ai_fee_once ON course_events (lesson_id, kind)"
+    " WHERE lesson_id IS NOT NULL",
+    # what Claude really cost for each lesson (USD): to set the AI fee from facts
+    "ALTER TABLE lessons ADD COLUMN ai_cost_usd REAL NOT NULL DEFAULT 0",
+)
+
+# P13: accounts. Each profile belongs to the account (Cloudflare login email) that made it;
+# profiles made before this have none and belong to the owner of this Mac.
+_V13_ACCOUNTS: tuple[str, ...] = (
+    "ALTER TABLE profiles ADD COLUMN owner_email TEXT",
+    "CREATE INDEX profiles_by_owner ON profiles (owner_email)",
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -217,4 +391,10 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V5_SETTINGS,
     _V6_ROUNDS,
     _V7_GOAL,
+    _V8_COMPETENCY,
+    _V9_MEASURES,
+    _V10_EFFORT,
+    _V11_STAKE,
+    _V12_CREDIT,
+    _V13_ACCOUNTS,
 )

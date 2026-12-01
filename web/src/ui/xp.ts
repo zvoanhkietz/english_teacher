@@ -1,10 +1,15 @@
-/** XP bar, level, streak and the XP ledger (pure view functions + small renderers). */
+/**
+ * Effort: the XP bar, the effort level, the streak and the XP ledger (pure view functions +
+ * small renderers). XP says what the learner did, never what they can do (ui/competency.ts).
+ */
 import type { GameSummary, LedgerEntry } from "../api/schemas";
 import { el } from "./dom";
 import { lineIcon } from "./icons";
 
 export interface XpBarView {
   readonly levelText: string;
+  /** The long name, where there is room (the effort level: "Cấp 3"). */
+  readonly title: string;
   readonly xpText: string;
   readonly percent: number;
   readonly streakText: string;
@@ -15,6 +20,7 @@ export function xpBarView(g: GameSummary): XpBarView {
   const needed = Math.max(1, g.xpNeeded);
   return {
     levelText: `Cấp ${g.level}`,
+    title: `Cấp ${g.level}`,
     xpText: `${g.xp}/${needed} XP`,
     percent: Math.max(0, Math.min(100, Math.round((g.xp / needed) * 100))),
     streakText: g.streak > 0 ? `Chuỗi ${g.streak} ngày` : "",
@@ -32,7 +38,7 @@ export function xpBar(vm: XpBarView, compact = false): HTMLElement {
       {
         class: "xp-track",
         role: "progressbar",
-        "aria-label": `${vm.levelText}: ${vm.xpText}`,
+        "aria-label": `${vm.title}: ${vm.xpText}`,
         "aria-valuemin": "0",
         "aria-valuemax": "100",
         "aria-valuenow": String(vm.percent),
@@ -52,10 +58,26 @@ export function xpBar(vm: XpBarView, compact = false): HTMLElement {
 }
 
 const REASONS: Readonly<Record<string, (d: string) => string>> = {
+  // effort rules (server: learner/effort.py)
+  mission_done: () => "Đạt nhiệm vụ",
+  mission_excellent: () => "Đạt nhiệm vụ xuất sắc",
+  mission_failed: () => "Chưa đạt nhiệm vụ",
+  mission_abandoned: () => "Bỏ dở nhiệm vụ",
+  free_practice: (d) => (d ? `Nói tự do ${d} phút` : "Nói tự do"),
+  daily_set: () => "Đủ ba nhiệm vụ trong ngày",
+  weekly_quest: () => "Hoàn thành nhiệm vụ tuần",
+  weekly_missed: () => "Tuần trước chưa xong nhiệm vụ tuần",
+  missed_days: (d) => `Tuần trước thiếu ${d || "vài"} ngày học đã cam kết`,
+  migrated: (d) => (d ? `Chuyển sang thang cấp mới (cấp ${d})` : "Chuyển sang thang cấp mới"),
+  checkpoint_passed: () => "Qua bài kiểm tra lên bậc",
+  checkpoint_failed: () => "Chưa qua bài kiểm tra lên bậc",
+  placement_done: () => "Hoàn thành bài xếp lớp",
+  final_passed: () => "Đạt bài thi cuối khoá",
+  final_failed: () => "Chưa đạt bài thi cuối khoá",
+  // rules of the old ledger: still shown for lessons from before
   lesson_done: () => "Hoàn thành buổi học",
   spoken_minutes: (d) => `Bạn nói ${d} phút`,
   score: (d) => `Điểm buổi học ${d}`,
-  mission_done: () => "Hoàn thành nhiệm vụ",
   challenge: (d) => `Điểm thử thách ${d}`,
   first_of_day: () => "Buổi đầu tiên trong ngày",
   streak: (d) => `Chuỗi ${d} ngày liên tiếp`,
@@ -63,9 +85,10 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   vi_turns: (d) => `Nói tiếng Việt ${d} lượt`,
   old_mistakes: (d) => `Lặp lại lỗi cũ ${d} lần`,
   abandoned: () => "Buổi học chưa đủ 3 phút hoặc 5 lượt nói",
-  mission_failed: () => "Chưa đạt nhiệm vụ",
   missed_day: () => "Bỏ lỡ một ngày học",
 };
+/** A reason this app does not know (a newer server): still a sentence, never a code. */
+const OTHER_REASON = "Thay đổi XP khác";
 
 export interface LedgerLine {
   readonly text: string;
@@ -86,10 +109,10 @@ export function ledgerLine(entry: LedgerEntry): LedgerLine {
   const kind = entry.applied > 0 ? "gain" : entry.applied < 0 ? "loss" : "none";
   const capped = entry.delta < 0 && entry.applied !== entry.delta;
   return {
-    text: explain ? explain(entry.detail) : entry.reason,
+    text: explain ? explain(entry.detail) : OTHER_REASON,
     deltaText: signed(entry.applied),
     kind,
-    note: capped ? `(luật trừ ${signed(entry.delta)}, XP đã về 0)` : "",
+    note: capped ? `(luật trừ ${signed(entry.delta)}, XP đã chạm mốc giữ)` : "",
   };
 }
 

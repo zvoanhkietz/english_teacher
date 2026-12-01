@@ -49,18 +49,28 @@ export const LEVELS: readonly LevelInfo[] = [
     vehicle: "car",
     vehicleName: "Ô tô",
   },
+  {
+    code: "C1",
+    name: "Thành thạo",
+    meaning: "Nói tự nhiên, linh hoạt như trong công việc thật.",
+    icon: "star",
+    tone: "sun",
+    vehicle: "plane",
+    vehicleName: "Máy bay",
+  },
 ];
 
+/** Past the last station: the roadmap is done (C2 is not trained here). */
 export const FINISH: LevelInfo = {
-  code: "C1",
+  code: "C2",
   name: "Đích đến",
-  meaning: "Nói tự nhiên, linh hoạt như trong công việc thật.",
+  meaning: "Đã đi hết lộ trình: giữ phong độ bằng các buổi trò chuyện.",
   icon: "finish",
   tone: "sun",
-  vehicle: "plane",
-  vehicleName: "Máy bay",
+  vehicle: "rocket",
+  vehicleName: "Tên lửa",
 };
 
 export function levelInfo(code: string | null | undefined): LevelInfo | null {
-  return LEVELS.find((l) => l.code === code) ?? (code === "C1" || code === "C2" ? FINISH : null);
+  return LEVELS.find((l) => l.code === code) ?? (code === "C2" ? FINISH : null);
 }

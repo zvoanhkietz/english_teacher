@@ -97,8 +97,8 @@ describe("TutorSocket", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(sockets).toHaveLength(2);
-    sockets[1]?.onclose?.({ code: 4409 });
-    expect(handlers.onClose).toHaveBeenLastCalledWith(4409, false);
+    sockets[1]?.onclose?.({ code: 4403 });
+    expect(handlers.onClose).toHaveBeenLastCalledWith(4403, false);
     expect(scheduled).toHaveLength(0);
     await socket.connect(false);
     socket.close();
@@ -141,9 +141,9 @@ describe("rendering", () => {
   it("renders level and metrics", () => {
     const level = document.createElement("div");
     renderLevel(level, null);
-    expect(level.textContent).toBe("Trình độ: …");
+    expect(level.textContent).toBe("Bậc: …");
     renderLevel(level, { cefr: "A2", confidence: 0.5 });
-    expect(level.textContent).toBe("Trình độ: A2");
+    expect(level.textContent).toBe("Bậc: A2");
     const metrics = document.createElement("div");
     renderMetrics(metrics, state({ showMetrics: true, lastE2eMs: 900, e2eHistory: [900, 1100] }));
     expect(metrics.hidden).toBe(false);

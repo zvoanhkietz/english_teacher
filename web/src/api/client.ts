@@ -3,9 +3,23 @@
  * checked with zod before the app sees it (the network is a system boundary).
  */
 import { z } from "zod";
+import { LOCAL_ME, type Me, meSchema, SESSION_EXPIRED } from "./account-schema";
+import {
+  type Course,
+  type CourseChoice,
+  type Courses,
+  courseSchema,
+  coursesSchema,
+  type Quote,
+  quoteSchema,
+  type Wallet,
+  walletSchema,
+} from "./course-schemas";
 import {
   type Checkin,
   checkinSchema,
+  type Exams,
+  examsSchema,
   type Game,
   gameSchema,
   type Home,
@@ -32,6 +46,9 @@ import {
 } from "./schemas";
 
 const TOKEN_HEADER = "X-Tutor-Token";
+export const NOTEBOOK_PAGE = 20;
+export const LEDGER_PAGE = 20;
+export const WALLET_PAGE = 20;
 const GENERIC_ERROR = "Không tải được dữ liệu. Bạn thử lại nhé.";
 
 const envelope = z.object({
@@ -54,6 +71,8 @@ export class ApiError extends Error {
 export interface ApiDeps {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   readonly fetchToken: () => Promise<string>;
+  /** The login in front of the app (Cloudflare Access) ran out: the page must be reloaded. */
+  readonly onSessionExpired?: () => void;
 }
 
 interface Reply {
@@ -65,6 +84,16 @@ export class ApiClient {
   private token: string | null = null;
 
   constructor(private readonly deps: ApiDeps) {}
+
+  /** Who is signed in; an older server without this endpoint means "this Mac". */
+  async me(): Promise<Me> {
+    try {
+      return meSchema.parse((await this.request("GET", "/api/me")).data);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return LOCAL_ME;
+      throw error;
+    }
+  }
 
   async listProfiles(): Promise<Profile[]> {
     return z.array(profileSchema).parse((await this.request("GET", "/api/profiles")).data);
@@ -121,8 +150,9 @@ export class ApiClient {
     return missionSchema.parse(reply.data);
   }
 
-  async notebook(profileId: string): Promise<Notebook> {
-    const reply = await this.request("GET", `/api/profiles/${profileId}/notebook`);
+  /** The first `limit` mistakes and words ("Xem thêm" asks again with a bigger limit). */
+  async notebook(profileId: string, limit = NOTEBOOK_PAGE): Promise<Notebook> {
+    const reply = await this.request("GET", `/api/profiles/${profileId}/notebook?limit=${limit}`);
     return notebookSchema.parse(reply.data);
   }
 
@@ -154,17 +184,91 @@ export class ApiClient {
   }
 
   /** How a challenge is played and how XP is won and lost, before starting it. */
-  async rules(profileId: string, type: string): Promise<Rules> {
-    const path = `/api/profiles/${profileId}/rules?type=${encodeURIComponent(type)}`;
+  /** The rules of one kind of mission, or of that exact mission (an exam has its own). */
+  async rules(profileId: string, type: string, missionId?: string): Promise<Rules> {
+    const query = missionId
+      ? `mission=${encodeURIComponent(missionId)}`
+      : `type=${encodeURIComponent(type)}`;
+    const path = `/api/profiles/${profileId}/rules?${query}`;
     return rulesSchema.parse((await this.request("GET", path)).data);
   }
 
-  async game(profileId: string): Promise<Game> {
-    const reply = await this.request("GET", `/api/profiles/${profileId}/game`);
+  async exams(profileId: string): Promise<Exams> {
+    const reply = await this.request("GET", `/api/profiles/${profileId}/exams`);
+    return examsSchema.parse(reply.data);
+  }
+
+  /** Open an exam as a mission to start a lesson with. No skill: the placement test. */
+  async openExam(profileId: string, skill: string | null): Promise<Mission> {
+    const body = skill === null ? {} : { skill };
+    const reply = await this.request("POST", `/api/profiles/${profileId}/exams`, body);
+    return missionSchema.parse(reply.data);
+  }
+
+  async wallet(profileId: string, before?: number): Promise<Wallet> {
+    const query =
+      before === undefined ? `limit=${WALLET_PAGE}` : `limit=${WALLET_PAGE}&before=${before}`;
+    const reply = await this.request("GET", `/api/profiles/${profileId}/wallet?${query}`);
+    return walletSchema.parse(reply.data);
+  }
+
+  /** What a course would cost, before paying for it. */
+  async quote(profileId: string, choice: CourseChoice): Promise<Quote> {
+    const q = `goal=${choice.goalCefr}&months=${choice.months}&days=${choice.daysPerWeek}`;
+    const reply = await this.request("GET", `/api/profiles/${profileId}/course/quote?${q}`);
+    return quoteSchema.parse(reply.data);
+  }
+
+  /** The running course and the settled ones before it. */
+  async courses(profileId: string): Promise<Courses> {
+    const reply = await this.request("GET", `/api/profiles/${profileId}/course`);
+    return coursesSchema.parse(reply.data);
+  }
+
+  /** Pay the tuition from the wallet and start the course. */
+  async startCourse(profileId: string, choice: CourseChoice): Promise<Course> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/course`, choice);
+    return courseSchema.parse(reply.data);
+  }
+
+  /** Three more days, once, for 10% of the tuition. */
+  async extendCourse(profileId: string): Promise<Course> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/course/extend`);
+    return courseSchema.parse(reply.data);
+  }
+
+  /** The final exam as a mission to start a lesson with. */
+  async courseExam(profileId: string): Promise<Mission> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/course/exam`);
+    return missionSchema.parse(reply.data);
+  }
+
+  /** Give the course up: it is settled now, nothing is refunded. */
+  async abandonCourse(profileId: string): Promise<Course> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/course/abandon`);
+    return courseSchema.parse(reply.data);
+  }
+
+  /** The game with `limit` ledger lines after the `offset` newest ones. */
+  async game(profileId: string, limit = LEDGER_PAGE, offset = 0): Promise<Game> {
+    const query = `?limit=${limit}&offset=${offset}`;
+    const reply = await this.request("GET", `/api/profiles/${profileId}/game${query}`);
     return gameSchema.parse(reply.data);
   }
 
-  /** Opening the app: days without a lesson cost XP once. */
+  /** A word or sentence read aloud with Emma's English voice (WAV). */
+  async speak(text: string): Promise<Blob> {
+    this.token ??= await this.deps.fetchToken();
+    const path = `/api/speak?text=${encodeURIComponent(text)}`;
+    const res = await this.deps.fetch(path, {
+      method: "GET",
+      headers: { [TOKEN_HEADER]: this.token },
+    });
+    if (!res.ok) throw new ApiError("speak_failed", GENERIC_ERROR, res.status);
+    return res.blob();
+  }
+
+  /** Opening the app: last week is closed once; a week short of the commitment costs XP. */
   async checkin(profileId: string): Promise<Checkin> {
     const reply = await this.request("POST", `/api/profiles/${profileId}/checkin`);
     return checkinSchema.parse(reply.data);
@@ -184,12 +288,17 @@ export class ApiClient {
     this.token ??= await this.deps.fetchToken();
     const headers: Record<string, string> = { [TOKEN_HEADER]: this.token };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const init: RequestInit = { method, headers };
+    // a login that ran out answers with a redirect to the login page: never follow it
+    const init: RequestInit = { method, headers, redirect: "manual" };
     if (body !== undefined) init.body = JSON.stringify(body);
     const res = await this.deps.fetch(path, init);
     if (res.status === 403 && retry) {
       this.token = null; // the server restarted: its token changed
       return this.request(method, path, body, false);
+    }
+    if (res.type === "opaqueredirect" || res.status === 403) {
+      this.deps.onSessionExpired?.();
+      throw new ApiError("session_expired", SESSION_EXPIRED, res.status || 401);
     }
     const parsed = envelope.safeParse(await res.json().catch(() => null));
     if (!parsed.success) throw new ApiError("bad_response", GENERIC_ERROR, res.status);

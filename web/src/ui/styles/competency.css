@@ -1,0 +1,126 @@
+/* ---------- competency: six skills, one scale ---------- */
+.radar {
+  display: block;
+  width: min(300px, 100%);
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.radar-ring {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.tri-dot.pending {
+  fill: var(--panel);
+  stroke: var(--tone);
+  stroke-dasharray: 3 2;
+}
+
+.competency-overall {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin: 0 0 4px;
+}
+
+.competency-overall strong {
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.competency-overall strong.pending,
+.skill-value.pending {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.skill-rows {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.icon-badge.small {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+
+.skill-name {
+  flex: 1;
+  min-width: 72px;
+  font-weight: 700;
+}
+
+.skill-value {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.skill-band {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tone-soft, var(--line));
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.skill-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.skill-note.declining {
+  color: var(--coral);
+  font-weight: 700;
+}
+
+.skill-note.gate {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.skill-delta {
+  min-width: 36px;
+  font-weight: 800;
+  text-align: right;
+}
+
+.skill-delta.up {
+  color: var(--good);
+}
+
+.skill-delta.down {
+  color: var(--coral);
+}
+
+.skill-detail {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+
+.competency-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.skill-changes {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--panel);
+}

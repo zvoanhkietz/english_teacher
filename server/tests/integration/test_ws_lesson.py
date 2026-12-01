@@ -7,7 +7,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from tutor.config import Settings
 from tutor.fakes import FAKE_RATE, FakeEvaluator, FakeLlm, FakeStt, FakeTts, FakeTurnDetector
-from tutor.main import CLOSE_BUSY, CLOSE_FORBIDDEN, create_app
+from tutor.main import CLOSE_FORBIDDEN, create_app
 from tutor.protocol import decode_binary, encode_binary
 from tutor.session.orchestrator import Engines
 from tutor.tts.router import TtsRouter
@@ -111,14 +111,28 @@ def test_ws_rejects_bad_token(client):
         assert_closed(ws, CLOSE_FORBIDDEN)
 
 
-def test_second_connection_rejected(client):
+def test_a_second_device_connects_but_cannot_start_a_second_lesson(client):
     tok = token(client)
     with connect(client) as ws1:
         hello(ws1, tok)
-        until(ws1, lambda m: m["type"] == "ready")
-        with connect(client) as ws2:
+        until(ws1, lambda m: m["type"] == "state" and m["state"] == "idle")
+        with connect(client) as ws2:  # the phone, while the Mac is open: both connect
             hello(ws2, tok)
-            assert_closed(ws2, CLOSE_BUSY)
+            until(ws2, lambda m: m["type"] == "state" and m["state"] == "idle")
+            ws1.send_text(json.dumps({"type": "lesson.start"}))
+            until(ws1, lambda m: m["type"] == "turn.end")
+            ws2.send_text(json.dumps({"type": "lesson.start"}))
+            refused = until(ws2, lambda m: m["type"] == "error")[-1]
+            assert refused["code"] == "lesson_busy" and refused["recoverable"] is True
+            assert "thiết bị khác" in refused["messageVi"]
+
+
+def test_a_cloudflare_request_without_a_checkable_login_is_refused(client):
+    tok = token(client)
+    headers = {**ORIGIN, "cf-ray": "abc", "cf-access-jwt-assertion": "x.y.z"}
+    with client.websocket_connect("/ws", headers=headers) as ws:
+        hello(ws, tok)
+        assert_closed(ws, CLOSE_FORBIDDEN)
 
 
 def test_full_lesson_flow(client, fakes):

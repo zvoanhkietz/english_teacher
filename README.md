@@ -8,7 +8,7 @@ Plan chương trình luyện nghe–nói: [.claude/PRPs/plans/completed/speaking
 ## Chạy
 
 ```bash
-make setup     # lần đầu: cài thư viện, tải model (~3 GB)
+make setup     # lần đầu: cài thư viện, tải model (~4,5 GB)
 make start     # build giao diện, mở Chrome ở http://127.0.0.1:8787
 make dev       # như trên nhưng giao diện ở http://localhost:5173 (sửa code là thấy ngay)
 ```
@@ -20,14 +20,14 @@ Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Clau
 | Màn hình | Có gì |
 |---|---|
 | Chọn hồ sơ | Mỗi người (ví dụ bố và con) một hồ sơ trên máy, không mật khẩu |
-| Trang chủ | Cấp độ, thanh XP, chuỗi ngày; thẻ mục tiêu (đích, hạn, còn bao nhiêu kỹ năng, cần mấy buổi/tuần, có kịp không); 3 chủ đề gợi ý hoặc "Nói tự do"; tam giác Nói–Nghe–Từ vựng; 7 ngày gần nhất; buổi gần nhất |
-| Buổi học | Cuộc gọi với Emma; thẻ nhiệm vụ phía trên nhân vật (ẩn được); thanh tiến độ buổi (thời gian, lượt nói, số vòng) cho biết còn thiếu gì để được tính; nút Gợi ý luôn hiện; kết thúc sớm thì app hỏi lại và nói rõ sẽ mất gì |
-| Báo cáo buổi | Vòng điểm tổng, tam giác kỹ năng, điểm nổi bật và việc cần luyện; kết quả thử thách; sổ XP của buổi; huy hiệu mới; chi tiết và lời thoại gập lại |
+| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung) và thẻ **Nỗ lực** (cấp, thanh XP, nhiệm vụ tuần) tách riêng; ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; nút "Thi lên B1" khi một kỹ năng chạm đỉnh bậc; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
+| Buổi học | Cuộc gọi với Emma; thẻ nhiệm vụ phía trên nhân vật (ẩn được); thanh tiến độ buổi; nút Gợi ý; kết thúc sớm thì app hỏi lại và nói rõ sẽ mất gì. Khi **thi**: khung chat bị khoá ở trạng thái đóng và không có gợi ý |
+| Báo cáo buổi | Vòng điểm tổng; nhiệm vụ ĐẠT hay CHƯA ĐẠT so với ngưỡng; từng kỹ năng thay đổi bao nhiêu điểm và vì bằng chứng nào; điểm nổi bật và việc cần luyện; sổ XP của buổi; huy hiệu mới; chi tiết và lời thoại gập lại |
 | Lộ trình | Con đường zigzag từ trên xuống, 32 trạm kỹ năng nghe–nói từ A1 đến B2; mỗi cấp có tên, ý nghĩa và một phương tiện (xe đạp → xe máy → mô tô → ô tô → máy bay); trạm đầy dần theo điểm, đạt 70 là xong; bấm một trạm để chọn kiểu luyện |
 | Sổ tay | Lỗi hay mắc (kèm câu đúng) và từ mới gom từ mọi buổi; nút "Ôn từ mới" (trò Đoán từ) và "Sửa lỗi hay mắc" (Phản xạ nhanh) |
 | Lịch sử | Mọi buổi kèm điểm, biểu đồ 20 buổi gần nhất |
 | Huy hiệu | Huy hiệu đã có và chưa có, sổ cộng/trừ XP |
-| Cài đặt | Sửa hồ sơ và mục tiêu, đổi nhân vật và phòng, bật/tắt lưu ghi âm gỡ lỗi, tải dữ liệu về (JSON), xoá hồ sơ (gõ lại tên để xác nhận) |
+| Cài đặt | Sửa hồ sơ, mục tiêu và số ngày học mỗi tuần; đổi nhân vật và phòng; bật/tắt lưu ghi âm gỡ lỗi; tải dữ liệu về (JSON, gồm sổ XP có bằng chứng); xoá hồ sơ (gõ lại tên để xác nhận) |
 
 Buổi đầu tiên của hồ sơ mới là buổi làm quen; từ buổi sau mới có chủ đề gợi ý.
 
@@ -35,14 +35,83 @@ Buổi đầu tiên của hồ sơ mới là buổi làm quen; từ buổi sau m
 
 ## Cài như app
 
-Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài đặt ở cuối thanh địa chỉ (hoặc menu ⋮ › "Cài đặt Emma"). App mở trong cửa sổ riêng, có biểu tượng trên Dock. Giao diện tự chuyển sang dạng điện thoại (thanh tab dưới đáy) khi cửa sổ hẹp. Muốn dùng trên điện thoại thật thì server phải mở ra mạng LAN và có HTTPS (để dùng micro); hiện app chỉ nghe trên máy này.
+Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài đặt ở cuối thanh địa chỉ (hoặc menu ⋮ › "Cài đặt Emma"). App mở trong cửa sổ riêng, có biểu tượng trên Dock. Giao diện tự chuyển sang dạng điện thoại (thanh tab dưới đáy) khi cửa sổ hẹp. Trên điện thoại: mở tên miền Cloudflare (xem mục dưới) rồi "Thêm vào màn hình chính"; kéo trang xuống từ trên cùng để tải lại.
+
+## Dùng từ điện thoại (Cloudflare)
+
+`compose.tunnel.yaml` chạy Cloudflare Tunnel tới app đang chạy trên Mac (`make start`). Ai vào tên miền phải đăng nhập qua Cloudflare Access trước.
+
+- **Tài khoản = email đăng nhập Cloudflare.** Server kiểm tra chữ ký token đăng nhập Cloudflare gửi kèm mỗi request (`TUTOR_CF_TEAM_DOMAIN`, `TUTOR_CF_AUD` trong `.env`). Mỗi tài khoản chỉ thấy hồ sơ của mình. Mở trên chính máy Mac thì không cần đăng nhập và thấy mọi hồ sơ.
+- **Hồ sơ tạo trước khi có tài khoản** thuộc về chủ máy: đặt `TUTOR_OWNER_EMAIL` là email bạn dùng để đăng nhập Cloudflare thì mở từ điện thoại sẽ thấy chúng.
+- **Nhiều thiết bị cùng lúc:** mọi trang dùng bình thường; riêng học live với Emma thì mỗi tài khoản chỉ một buổi tại một thời điểm, và cả máy tối đa `TUTOR_MAX_LIVE_LESSONS` buổi (mặc định 2).
+- **Đăng xuất** ở menu tài khoản (về trang đăng xuất của Cloudflare).
 
 ## Trí nhớ, chấm điểm, game
 
 - **Trí nhớ.** Emma nhớ tên, nghề, sở thích, những điều bạn kể (tự ghi chú), nhận xét buổi trước và lỗi hay lặp lại. Đầu buổi Emma nhắc một điều cần luyện từ buổi trước.
-- **Chấm điểm.** Sau mỗi buổi (từ 3 lượt nói và 1,5 phút trở lên) app gọi Claude **thêm một lần** để chấm theo tiêu chí nói CEFR; một nửa điểm đến từ số đo trên máy (tốc độ nói, độ rõ theo Whisper, phản xạ, số lần nhờ gợi ý hoặc nói tiếng Việt). Claude chấm **so với trình độ hiện tại** của hồ sơ: 3/5 là đúng mức mong đợi (60 điểm), 5/5 là vượt hẳn. Claude chỉ đọc chữ nên không chấm phát âm; "độ rõ" là ước lượng từ độ tự tin của Whisper. Chấm lỗi thì vẫn có điểm đo trên máy và nút "Chấm lại"; khi mở lại app, buổi chưa chấm sẽ được chấm bù. Trình độ CEFR chỉ đổi khi hai buổi liên tiếp cùng đề xuất, mỗi lần một bậc.
-- **Thử thách.** Trước mỗi thử thách app hiện cách chơi và luật XP; bấm "Bắt đầu" mới vào học. Tám loại: Trò chuyện, Đóng vai, Nghe kể chuyện (3 câu hỏi, mỗi câu 10 điểm), Nói theo (máy chấm % từ nói đúng và rõ, điểm là trung bình các câu), Đoán từ (đúng ngay 10 điểm, mỗi gợi ý trừ dần 8/6/4/3/2, sau 5 gợi ý Emma nói đáp án và được 1 điểm), Phản xạ nhanh (đúng trong 3 giây 10 điểm, trong 6 giây 7, chậm hơn 4), Kể theo tranh (Emma tả một cảnh, bạn kể tiếp; mỗi đoạn từ 15 từ 10 điểm, từ 8 từ 7, từ 4 từ 4, lạc truyện chỉ được nửa), Hỏi lại cho rõ (Emma cố ý nói mập mờ; hỏi đúng chỗ 10 điểm, hỏi chưa đúng chỗ 4). Emma báo kết quả từng vòng, app tự tính điểm và hiện thẻ điểm ngay. Đạt thử thách khi có ít nhất 4 vòng và 60 điểm; chơi từ 3 vòng là buổi đã được tính và chấm. Trong trò có câu trả lời ngắn (Đoán từ, Phản xạ nhanh…), app báo trước cho bộ nhận dạng giọng nói từ đang chờ, để một tiếng "Went!" không bị coi là tạp âm.
-- **Game** (nghiêm với mọi hồ sơ). Mỗi cấp có thanh XP riêng (cấp n cần 100 + 40·(n−1) XP, tối đa 500). Được cộng khi học đủ chuẩn (≥ 3 phút và ≥ 5 lượt, hoặc ≥ 3 vòng thử thách), theo thời gian **chính bạn nói** (cứ 10 giây +1 XP, tối đa 60), theo điểm, khi xong nhiệm vụ, buổi đầu trong ngày và chuỗi ngày. Thử thách có điểm được cộng thêm điểm÷4. Bị trừ khi bấm gợi ý (trừ trò Đoán từ, vì gợi ý đã trừ vào điểm vòng), nói tiếng Việt, lặp lỗi cũ, bỏ dở buổi, không đạt nhiệm vụ, và mỗi ngày không học: 10% thanh XP của cấp hiện tại (tính khi mở app, tối đa 3 ngày). XP không xuống dưới 0 và không bao giờ tụt cấp. Lên cấp có huy hiệu. Con số nằm trong `server/src/tutor/learner/game.py`.
+- **Chấm điểm một buổi.** Sau mỗi buổi (từ 3 lượt nói và 1,5 phút trở lên) app gọi Claude **thêm một lần**. Claude ước lượng **bậc tuyệt đối** của từng kỹ năng trong buổi đó (không còn chấm "so với trình độ hiện tại"), kèm một câu bằng chứng. Phần còn lại là số đo trên máy. Chấm lỗi thì vẫn có số đo và nút "Chấm lại"; khi mở lại app, buổi chưa chấm sẽ được chấm bù.
+- **Nhiệm vụ.** Tám loại: Trò chuyện, Đóng vai, Nghe kể chuyện, Nói theo, Đoán từ, Phản xạ nhanh, Kể theo tranh, Hỏi lại cho rõ. Trước mỗi nhiệm vụ app hiện cách chơi, **điều kiện đạt ở bậc của bạn** và XP được, mất; bấm "Bắt đầu" mới vào học. Emma báo kết quả từng vòng, app tự tính điểm. Trong trò có câu trả lời ngắn, app báo trước cho bộ nhận dạng giọng nói từ đang chờ, để một tiếng "Went!" không bị coi là tạp âm.
+- **Chấm phát âm.** Khi Emma nhờ bạn đọc một từ hay một câu (mọi câu "Say: …" trong bài Nói theo, hoặc khi Emma mở một lượt luyện trong lúc trò chuyện, ví dụ bạn nói "giúp tôi luyện từ thirty-three"), một model nhận dạng âm vị chạy trên máy so từng âm bạn phát ra với câu đó. Trên màn hình gọi hiện thẻ kết quả: câu được tô theo từng từ, % âm rõ, một âm nên luyện lại và mẹo đặt lưỡi, môi. Emma nhận cùng kết quả trước khi trả lời nên sửa đúng âm đó, cho thử lại tối đa hai lần rồi đi tiếp. Cần phần này vì Whisper chép theo nghĩa: bạn nói "lefreshing" nó vẫn ghi "refreshing". Kết quả là gợi ý để thử lại, không phải phán quyết: bộ chấm bắt tốt các lỗi sh→s, r→l, th→t, mất âm cuối, i ngắn/dài, nhưng hay sót th→s và có lúc báo nhầm. Lời nói tự do không được chấm âm. Tắt bằng `TUTOR_PRONUNCIATION=false` (đỡ ~1,3 GB bộ nhớ). Code: `server/src/tutor/audio/pronunciation.py`, `pron_feedback.py`, `pron_engine.py`.
+- **Hai sổ.** Điểm số chia làm hai sổ không bao giờ trộn vào nhau: **Năng lực** (bạn làm được gì) và **Nỗ lực** (bạn đã làm bao nhiêu). Xem mục dưới.
+
+## Năng lực và nỗ lực
+
+**Năng lực** là sáu kỹ năng, mỗi kỹ năng một điểm 0–600 (mỗi 100 điểm là một bậc CEFR, 250 = giữa B1), và một mức chung.
+
+| Kỹ năng | Đo bằng gì |
+|---|---|
+| Nghe | Câu hỏi sau truyện, ước lượng của Claude; giảm trọng số nếu khung chat đang mở |
+| Nói lưu loát | Tốc độ khi đang nói, độ dài mỗi mạch nói giữa hai chỗ ngừng (từ mốc thời gian của Whisper) |
+| Ngữ pháp | Ước lượng của Claude trên lời bạn nói; trò Phản xạ nhanh |
+| Phát âm | % âm rõ do máy chấm trên câu đọc theo (Claude không nghe được nên không chấm) |
+| Từ vựng | Độ đa dạng từ (MTLD), tỉ lệ từ ít gặp, trò Đoán từ |
+| Tương tác | Ước lượng của Claude; trò Hỏi lại cho rõ |
+
+- Mỗi lần đo là một **bằng chứng** có trọng số (bài kiểm tra 1,0 · thử thách 0,8 · Claude chấm buổi có nhiệm vụ 0,6 · số đo 0,5 · Claude chấm buổi tự do 0,4). Điểm chỉ dịch một phần về phía bằng chứng, nên một buổi hay không đủ để lên bậc. Kỹ năng chưa đủ bằng chứng thì chưa hiện số.
+- **Suy giảm.** Sau 7 ngày không luyện một kỹ năng, điểm của nó giảm dần, nhiều nhất một bậc; luyện càng nhiều thì quên càng chậm (chu kỳ bán rã 21–111 ngày). Khi có kỹ năng đang giảm, nhiệm vụ đầu tiên trong ngày là bài ôn giữ kỹ năng đó.
+- **Kiểm tra lên bậc.** Điểm một kỹ năng dừng ở x99 cho đến khi qua bài kiểm tra của bậc kế tiếp: chính dạng luyện của kỹ năng đó với yêu cầu của bậc trên, đề cố định, chat khoá, không gợi ý, Emma chỉ nói tiếng Anh. Đạt: mở bậc, +400 XP. Trượt hoặc bỏ dở: −100 XP và chờ 3 ngày.
+- **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP): không có đạt hay trượt, đo xong thì mỗi kỹ năng có bậc khởi đầu. Không làm thì app vẫn tự xếp sau vài buổi.
+- Mức chung là trung bình có trọng số, không vượt quá kỹ năng yếu nhất 100 điểm. Trình độ CEFR của hồ sơ đi theo mức chung.
+
+**Nỗ lực** là XP và cấp nỗ lực. XP chỉ đến từ nhiệm vụ được chấm đạt.
+
+| Việc | XP |
+|---|---|
+| Luyện ngắn (Nói theo, Đoán từ, Phản xạ nhanh, Hỏi lại) | +40 |
+| Nhiệm vụ chuẩn (Trò chuyện, Nghe kể chuyện, Kể theo tranh) | +70 |
+| Nhiệm vụ dài (Đóng vai) | +100 |
+| Vượt ngưỡng đạt từ 20 điểm | × 1,25 |
+| Đủ ba nhiệm vụ "Hôm nay" | +30 |
+| Nhiệm vụ tuần (đủ số ngày cam kết, 2 nhiệm vụ đạt và 4 phút nói cho mỗi ngày đó) | +200 |
+| Nói tự do không có nhiệm vụ | 1 XP mỗi 20 giây bạn nói, tối đa 30 mỗi ngày |
+| Nhiệm vụ không đạt / bỏ dở | −30% / −50% XP của nhiệm vụ đó |
+| Tuần học thiếu so với cam kết | −40 mỗi ngày thiếu, −100 vì hụt nhiệm vụ tuần |
+
+- **Càng giỏi càng khó.** Điều kiện đạt lấy theo bậc của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
+- Lần thứ ba trong ngày của cùng một loại nhiệm vụ chỉ còn nửa XP. Nghe kể chuyện từ A2 trở lên mà mở khung chat thì còn nửa XP.
+- Cấp n cần 150 × 1,12^(n−1) XP (150, 170, 190 … 420 ở cấp 10), không có trần. XP mất có thể làm tụt cấp, nhưng không dưới mốc 5, 10, 15…
+- XP kiếm theo luật cũ được giữ nguyên tổng và xếp lại lên đường cong mới (một dòng "chuyển đổi" trong sổ).
+- Con số nằm trong `server/src/tutor/learner/effort.py`; chạy thử bốn kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`.
+
+## Credit và khoá học
+
+1 credit = 1 000 đ. Trong giai đoạn dùng thử, mỗi hồ sơ được tặng **20 000 credit**. Không có tiền thật nào đi qua app.
+
+- **Đăng ký khoá học:** chọn bậc đích, số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
+- **Trong khoá:** mỗi buổi có nói trừ 10 credit phí dùng AI (tối đa 4 buổi tính phí mỗi ngày). Không có khoá thì phí này trừ thẳng vào ví.
+- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn thêm 3 ngày được một lần, mất 10% học phí.
+- **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
+- Con số nằm trong `server/src/tutor/learner/tuition.py`.
+
+### Trước khi nhận tiền thật
+
+Những thứ dưới đây **chưa có**, và phải có trước khi con số trên gắn với tiền:
+
+- **Máy chủ tin cậy.** Điểm đang được tính và lưu trên máy học viên, trong một file SQLite mà ai cũng sửa được.
+- **Chống gian lận.** Chưa có nhận diện giọng nói (người khác nói hộ), chưa phát hiện tiếng phát lại từ loa, và việc khoá chat khi thi do chính trình duyệt của học viên thực hiện.
+- **Độ tin cậy của phép đo.** Bộ chấm âm có sót và có báo nhầm; Whisper đôi khi sửa hộ ngữ pháp; Claude chấm có dao động giữa các lần. Cần quy trình khiếu nại và chấm lại do người thật quyết định.
+- **Pháp lý.** Nhận cọc, hoàn tiền và điều khoản mất tiền cần luật sư ở nơi bạn kinh doanh xem xét.
+- **Tài khoản Claude.** App đang chạy bằng gói Claude cá nhân, chỉ hợp để dùng thử trong gia đình. Bán cho người khác thì phải chuyển sang API key trả theo lượng dùng.
 
 ## Dữ liệu
 
@@ -99,6 +168,7 @@ Mic đi qua ba lớp: khử vọng + lọc ồn của Chrome → RNNoise (ô "L�
 | VieNeu v3 Turbo fp32 (giọng Việt) | khung đầu ~84 ms, nhanh gấp 6–7 lần thời gian thực |
 | Cả lượt: câu nói đến server → tiếng đầu của Emma | 2,4 s (cộng ~0,6 s chờ im lặng của VAD) |
 | Chấm điểm sau buổi (một lần gọi Claude, chạy nền) | 9–23 s |
+| Chấm phát âm một câu (wav2vec2 trên GPU của máy) | 0,1–0,5 s, cộng vào độ trễ của lượt đó |
 
 ## Kiểm tra
 
@@ -112,7 +182,8 @@ cd web && pnpm e2e # Chrome + micro giả, engine giả
 ## Giới hạn đã biết
 
 - Whisper có xu hướng "sửa hộ" ngữ pháp: bạn nói "I go yesterday" đôi khi được ghi thành "I went yesterday", nên Emma không thấy lỗi để sửa.
-- Điểm phát âm ở trò Nói theo là ước lượng (từ nghe được × độ tự tin của Whisper), không phải chấm âm vị.
+- Chấm phát âm chỉ hoạt động trên câu đã biết trước (Emma nhờ đọc); lỗi phát âm trong lời nói tự do vẫn không được phát hiện. Bộ chấm được huấn luyện trên giọng bản ngữ nên có sót và có báo nhầm.
+- **Trọng âm và ngữ điệu chưa được chấm.** Khảo sát trên giọng máy (2026-12-01): đoán trọng âm từ (REcord / reCORD) đúng 51–87% tuỳ giọng và cách đo, câu hỏi lên giọng đúng 95% với giọng macOS nhưng 50% với Kokoro. Chưa đạt ngưỡng 80% ổn định nên kỹ năng Phát âm hiện chỉ dựa trên âm đúng hay sai.
 
 ## Chưa kiểm chứng
 
@@ -122,4 +193,4 @@ Khử tiếng vọng khi dùng **loa ngoài** cần người thật thử: nói 
 
 ## Giấy phép thành phần
 
-Kokoro-82M và VieNeu-TTS v3 Turbo: Apache-2.0. Smart Turn: BSD-2. Whisper: MIT. HeadAudio, web-noise-suppressor: MIT. MediaPipe: Apache-2.0. Live2D: nhân vật mẫu Mao/Haru/Hiyori và ảnh lớp học theo Live2D Free Material License, khung Cubism Web theo Live2D Open Software License, lõi Cubism là "Redistributable Code" theo Live2D Proprietary Software License; miễn phí cho cá nhân và doanh nghiệp nhỏ (doanh thu dưới 10 triệu yên/năm), khi đăng nội dung lên mạng cần ghi "This content uses sample data owned and copyrighted by Live2D Inc.". Ảnh `web/public/emma.jpg` là ảnh chụp nhân vật mẫu Mao: This content uses sample data owned and copyrighted by Live2D Inc. untitled-pixi-live2d-engine, PixiJS: MIT. Ảnh nền dựng từ ảnh 360° CC0 của Poly Haven (`scripts/make_background.py`). Dùng cá nhân, không phân phối lại.
+Kokoro-82M và VieNeu-TTS v3 Turbo: Apache-2.0. wav2vec2-lv-60-espeak-cv-ft (chấm phát âm): Apache-2.0; espeak-ng và phonemizer (chuyển chữ thành âm vị): GPL-3.0. Smart Turn: BSD-2. Whisper: MIT. HeadAudio, web-noise-suppressor: MIT. MediaPipe: Apache-2.0. Live2D: nhân vật mẫu Mao/Haru/Hiyori và ảnh lớp học theo Live2D Free Material License, khung Cubism Web theo Live2D Open Software License, lõi Cubism là "Redistributable Code" theo Live2D Proprietary Software License; miễn phí cho cá nhân và doanh nghiệp nhỏ (doanh thu dưới 10 triệu yên/năm), khi đăng nội dung lên mạng cần ghi "This content uses sample data owned and copyrighted by Live2D Inc.". Ảnh `web/public/emma.jpg` là ảnh chụp nhân vật mẫu Mao: This content uses sample data owned and copyrighted by Live2D Inc. untitled-pixi-live2d-engine, PixiJS: MIT. Ảnh nền dựng từ ảnh 360° CC0 của Poly Haven (`scripts/make_background.py`). Dùng cá nhân, không phân phối lại.

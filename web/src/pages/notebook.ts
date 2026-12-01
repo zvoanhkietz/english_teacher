@@ -5,6 +5,8 @@
 import type { Notebook } from "../api/schemas";
 import { el, replaceChildren } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
+import { loadMoreButton } from "../ui/load-more";
+import { type FetchVoice, speakerButton } from "../ui/speaker";
 import { errorBox } from "./profiles";
 
 export interface NotebookView {
@@ -19,6 +21,9 @@ export interface NotebookView {
   readonly words: readonly { readonly en: string; readonly vi: string }[];
   readonly mistakesTitle: string;
   readonly wordsTitle: string;
+  /** Older items are waiting behind "Xem thêm". */
+  readonly moreMistakes: boolean;
+  readonly moreWords: boolean;
   readonly error: string | null;
 }
 
@@ -30,9 +35,13 @@ export function notebookView(book: Notebook | null, error: string | null): Noteb
       words: [],
       mistakesTitle: "Lỗi hay mắc",
       wordsTitle: "Từ mới",
+      moreMistakes: false,
+      moreWords: false,
       error,
     };
   }
+  const mistakes = book.mistakesTotal ?? book.mistakes.length;
+  const words = book.wordsTotal ?? book.words.length;
   return {
     state: "ready",
     mistakes: book.mistakes.map((m) => ({
@@ -43,8 +52,10 @@ export function notebookView(book: Notebook | null, error: string | null): Noteb
       repeated: m.count > 1,
     })),
     words: book.words.map((w) => ({ en: w.en, vi: w.vi })),
-    mistakesTitle: `Lỗi hay mắc (${book.mistakes.length})`,
-    wordsTitle: `Từ mới (${book.words.length})`,
+    mistakesTitle: `Lỗi hay mắc (${mistakes})`,
+    wordsTitle: `Từ mới (${words})`,
+    moreMistakes: mistakes > book.mistakes.length,
+    moreWords: words > book.words.length,
     error,
   };
 }
@@ -52,7 +63,13 @@ export function notebookView(book: Notebook | null, error: string | null): Noteb
 export interface NotebookHandlers {
   readonly onReview: (what: "words" | "mistakes") => void;
   readonly onRetry: () => void;
+  /** Show more of both lists. */
+  readonly onMore?: () => void;
+  /** Emma's English voice; without it the browser's voice reads. */
+  readonly voice?: FetchVoice;
 }
+
+const NO_VOICE: FetchVoice = () => Promise.reject(new Error("no voice"));
 
 function reviewButton(label: string, testid: string, run: () => void): HTMLElement {
   const button = el("button", { class: "primary", type: "button", "data-testid": testid }, [
@@ -89,7 +106,10 @@ export function renderNotebook(root: HTMLElement, vm: NotebookView, on: Notebook
             vm.mistakes.map((m) =>
               el("li", { class: m.repeated ? "note repeated" : "note" }, [
                 el("span", { class: "note-said", text: m.said }),
-                el("strong", { class: "note-better", lang: "en", text: m.better }),
+                el("span", { class: "note-say" }, [
+                  el("strong", { class: "note-better", lang: "en", text: m.better }),
+                  speakerButton(m.better, on.voice ?? NO_VOICE),
+                ]),
                 el("span", { class: "muted", text: m.why }),
                 ...(m.timesText ? [el("span", { class: "note-times", text: m.timesText })] : []),
               ]),
@@ -107,6 +127,7 @@ export function renderNotebook(root: HTMLElement, vm: NotebookView, on: Notebook
             : null,
         ),
         fixes,
+        ...(vm.moreMistakes && on.onMore ? [loadMoreButton(on.onMore)] : []),
       ]),
     );
     const words =
@@ -116,7 +137,10 @@ export function renderNotebook(root: HTMLElement, vm: NotebookView, on: Notebook
             { class: "word-grid", "data-testid": "note-words" },
             vm.words.map((w) =>
               el("li", { class: "word" }, [
-                el("strong", { lang: "en", text: w.en }),
+                el("span", { class: "note-say" }, [
+                  el("strong", { lang: "en", text: w.en }),
+                  speakerButton(w.en, on.voice ?? NO_VOICE),
+                ]),
                 el("span", { class: "muted", text: w.vi }),
               ]),
             ),
@@ -136,6 +160,7 @@ export function renderNotebook(root: HTMLElement, vm: NotebookView, on: Notebook
             : null,
         ),
         words,
+        ...(vm.moreWords && on.onMore ? [loadMoreButton(on.onMore)] : []),
       ]),
     );
   }

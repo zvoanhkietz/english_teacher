@@ -71,9 +71,12 @@ async def test_a_short_vocabulary_game_is_scored_rewarded_and_hints_cost_no_xp(e
     challenge = detail.lesson.report["challenge"]
     assert challenge["score"] == 57 and challenge["rounds"] == 3 and not challenge["passed"]
     assert detail.lesson.status == "evaluated" and detail.mission.status == "failed"
-    reasons = {r.reason: r.delta_applied for r in detail.xp}
-    assert "hints" not in reasons and reasons["lesson_done"] == 20 and "challenge" in reasons
-    assert "abandoned" not in reasons and "mission_failed" in reasons
+    # an A2 word game asks for six words: three were played, so it is not passed
+    judged = detail.lesson.report["mission"]
+    assert judged["passed"] is False and "3/6 vòng" in judged["why_vi"]
+    assert (detail.mission.kind, detail.mission.band, detail.mission.xp) == ("drill", 1, 40)
+    # XP only moves for the mission itself: 30% of its 40 XP is lost, hints cost nothing extra
+    assert [(r.reason, r.delta_requested) for r in detail.xp] == [("mission_failed", -12)]
 
 
 async def test_shadowing_is_scored_when_emma_answers_and_a_merged_turn_counts_once(env):
@@ -96,6 +99,98 @@ async def test_shadowing_is_scored_when_emma_answers_and_a_merged_turn_counts_on
         ("I watched a movie.", 100),
         ("She likes green tea.", 50),
     ]
+
+
+async def test_shadowing_takes_its_clarity_from_the_measured_sounds(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    rec.pronounced(40)  # nothing was asked yet: ignored
+    rec.teacher_turn("Say: I think so.", interrupted=False)
+    rec.learner_turn("I think so", LearnerTurnStats("en", 1.0, 0.99, 900))
+    rec.pronounced(70)  # every word was heard, but the th was not a th
+    rec.teacher_turn("Almost! Say: I think so.", interrupted=False)
+    rec.learner_turn("I think so", LearnerTurnStats("en", 1.0, 0.99, 900))
+    rec.retract_learner_turn()  # they kept talking: the measurement goes with the turn
+    rec.learner_turn("I think so yes", LearnerTurnStats("en", 1.5, 0.99, 900))
+    await rec.finish()
+    await settle(service)
+    assert [(r.item, r.percent) for r in shown] == [("I think so.", 70), ("I think so.", 100)]
+
+
+async def test_a_question_instead_of_a_repeat_is_not_scored_as_a_failed_repeat(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    rec.teacher_turn("Hi! What is your favourite kind of coffee?", interrupted=False)
+    rec.learner_turn("I like black coffee", LearnerTurnStats("en", 1.0, 0.9, 900))  # an answer
+    rec.teacher_turn("Nice! Say: I don't like sweet coffee.", interrupted=False)
+    rec.learner_turn("Can I practice the word thirty three?", LearnerTurnStats("en", 2.0, 0.9, 900))
+    rec.teacher_turn("Of course! Say: thirty-three.", interrupted=False)
+    rec.learner_turn("33", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.pronounced(82)  # the words did not match, the sounds did
+    rec.teacher_turn("One more time!", interrupted=False)  # the same sentence again
+    rec.learner_turn("thirty three", LearnerTurnStats("en", 1.0, 0.9, 900))
+    await rec.finish()
+    await settle(service)
+    assert [(r.item, r.percent) for r in shown] == [("thirty-three.", 82), ("thirty-three.", 100)]
+
+
+async def test_a_sentence_she_was_cut_off_in_is_not_the_sentence_to_repeat(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    shown = []
+    rec.on_round(shown.append)
+    await rec.begin(kiet.id, m.id)
+    rec.teacher_turn("Say: I like green tea.", interrupted=False)
+    rec.learner_turn("I like green tea", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.teacher_turn("Good! Now say: I like", interrupted=True)  # cut off mid-sentence
+    rec.learner_turn("I like green tea", LearnerTurnStats("en", 1.0, 0.9, 900))
+    await rec.finish()
+    await settle(service)
+    assert [(r.item, r.percent) for r in shown] == [
+        ("I like green tea.", 100),
+        ("I like green tea.", 100),
+    ]
+
+
+async def test_measured_practice_sentences_are_kept_once_the_turn_stands(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "shadowing")
+    rec = service.recorder()
+    await rec.begin(kiet.id, m.id)
+    rec.teacher_turn("Say: I think so.", interrupted=False)
+    rec.learner_turn("I think", LearnerTurnStats("en", 1.0, 0.9, 900))
+    rec.pronounced(40, "I think so.", ("s→∅", "oʊ→∅"))
+    rec.retract_learner_turn()  # they kept talking: that measurement is not the final one
+    stats = LearnerTurnStats("en", 2.0, 0.9, 900, speech_s=1.6, pauses=1, runs=2, saw_text=False)
+    rec.learner_turn("I think so", stats)
+    rec.pronounced(75, "I think so.", ("θ→t",))
+    rec.teacher_turn("Almost! Say: I think so.", interrupted=False)
+    rec.learner_turn("I think so", LearnerTurnStats("en", 1.5, 0.9, 900))
+    rec.pronounced(95, "I think so.", ())
+    lesson_id = await rec.finish()  # the last one is kept at the end
+    await settle(service)
+    attempts = await service.lessons.find_pron_attempts(lesson_id)
+    assert [(a.text, a.percent, a.weak) for a in attempts] == [
+        ("I think so.", 75, ("θ→t",)),
+        ("I think so.", 95, ()),
+    ]
+    turns = [t for t in await service.lessons.find_turns(lesson_id) if t.who == "learner"]
+    assert (turns[0].speech_s, turns[0].pauses, turns[0].runs, turns[0].saw_text) == (
+        1.6,
+        1,
+        2,
+        False,
+    )
+    assert turns[1].speech_s is None and turns[1].saw_text is None
 
 
 async def test_quick_fire_uses_how_fast_they_answered(env):
@@ -147,8 +242,8 @@ async def test_story_parts_are_scored_on_what_the_learner_said(env):
     await rec.finish()
     await settle(service)
     assert [(r.kind, r.points) for r in shown] == [
-        ("story", 10),  # 15 words
-        ("story", 2),
+        ("story", 10),  # 14 words: an A2 part scores in full from 12
+        ("story", 4),  # three words
         ("story", 4),
         ("clarify", 10),
     ]

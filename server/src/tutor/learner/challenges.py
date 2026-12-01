@@ -6,7 +6,8 @@ computed here, never by the model. Shadowing is scored on this Mac from speech r
 - vocab_guess: Emma defines a word, the learner guesses. 10 at once, then 8/6/4/3/2 after
   1..5 hints; still not found after 5 hints: the word is shown, 1 point.
 - shadowing: Emma says a sentence, the learner repeats. % of her words heard right, times
-  how clearly they were said (Whisper's confidence); the score is the average.
+  how clearly their sounds were said (the phoneme scorer; Whisper's confidence without it);
+  the score is the average.
 - quick_fire: a quick question. Right: 10 within 3 s, 7 within 6 s, 4 later; wrong: 0.
 - listen_story: a question about the story. Right 10, wrong 0.
 - story_build: Emma paints a scene, the learner tells what happens next, part by part. Each
@@ -28,11 +29,15 @@ QUICK_FAST_MS = 3000
 QUICK_OK_MS = 6000
 QUICK_POINTS = (10, 7, 4)  # fast, ok, slow (right answers only)
 QUESTION_POINTS = 10
-STORY_POINTS = ((15, 10), (8, 7), (4, 4))  # (at least this many words, points)
+STORY_FULL_WORDS = 15  # words for a part to score 10 (the default; higher bands ask more)
+STORY_GOOD_SHARE = 0.55  # this share of them scores 7
+STORY_SOME_SHARE = 0.27  # and this share 4
 STORY_TOO_SHORT = 2
 CLARIFY_POINTS = {"yes": 10, "partly": 4, "no": 0}
 ROUND_MAX = 10
 SHADOW_CLARITY_FULL = 0.9  # Whisper word confidence counted as perfectly clear
+SHADOW_MIN_COVERAGE = 0.5  # this share of the sentence's words heard: they tried to say it
+SHADOW_MIN_PRON = 50  # or this much of its sounds
 MIN_ROUNDS = 4  # fewer rounds: the challenge was not played far enough to pass
 PASS_SCORE = 60  # a challenge scored at least this counts as done
 
@@ -47,7 +52,10 @@ ROUND_KIND = {
 }
 
 _WORD = re.compile(r"[\w']+", re.UNICODE)
-_SENTENCE_BREAK = re.compile(r"(?<=[.!?:])\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])[\"”']?\s+")
+_SAY_CUE = re.compile(
+    r"\brepeat after me[.:,!]?\s*|\b(?:say|repeat)\b[^.!?:]{0,30}:\s*", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,22 +78,31 @@ class ChallengeResult:
     passed: bool
 
 
-def vocab_points(hints: int, solved: bool) -> int:
-    if not solved:
+def vocab_points(hints: int, solved: bool, max_hints: int = VOCAB_MAX_HINTS) -> int:
+    """`max_hints`: how many hints this learner's band allows before the word is given away."""
+    if not solved or hints > max_hints:
         return VOCAB_REVEALED
     return VOCAB_POINTS[min(max(0, hints), VOCAB_MAX_HINTS)]
 
 
-def quick_points(correct: bool, latency_ms: int | None) -> int:
+def quick_points(correct: bool, latency_ms: int | None, fast_ms: int = QUICK_FAST_MS) -> int:
+    """`fast_ms`: an answer this fast scores in full; up to twice as long scores 7."""
     if not correct:
         return 0
-    if latency_ms is None or latency_ms <= QUICK_FAST_MS:
+    if latency_ms is None or latency_ms <= fast_ms:
         return QUICK_POINTS[0]
-    return QUICK_POINTS[1] if latency_ms <= QUICK_OK_MS else QUICK_POINTS[2]
+    return QUICK_POINTS[1] if latency_ms <= 2 * fast_ms else QUICK_POINTS[2]
 
 
-def story_points(word_count: int, on_topic: bool) -> int:
-    points = next((p for least, p in STORY_POINTS if word_count >= least), STORY_TOO_SHORT)
+def story_points(word_count: int, on_topic: bool, full_words: int = STORY_FULL_WORDS) -> int:
+    """`full_words`: words for a part to score in full; about half of that scores 7, a
+    quarter 4."""
+    steps = (
+        (full_words, 10),
+        (round(full_words * STORY_GOOD_SHARE), 7),
+        (round(full_words * STORY_SOME_SHARE), 4),
+    )
+    points = next((p for least, p in steps if word_count >= least), STORY_TOO_SHORT)
     return points if on_topic else round(points / 2)
 
 
@@ -98,27 +115,58 @@ def words(text: str) -> list[str]:
 
 
 def model_sentence(teacher_text: str) -> str:
-    """Emma's sentence to repeat: the last one of her turn ("Great! Now say: I like tea.")."""
-    last = _SENTENCE_BREAK.split(teacher_text.strip())[-1]
-    return last.split(":", 1)[1].strip() if ":" in last else last
+    """Emma's sentence to repeat: what follows her last "Say:" ("Great! Now say: I like tea.").
+
+    "" when she asked for no repeat in this turn: a question or a comment is not a model.
+    """
+    cues = list(_SAY_CUE.finditer(teacher_text))
+    if not cues:
+        return ""
+    rest = teacher_text[cues[-1].end() :].strip()
+    first = _SENTENCE_END.split(rest, maxsplit=1)[0]  # "Say: I like tea. Ready?" -> one sentence
+    return first.strip().strip("\"“”'")
 
 
-def shadow_percent(model: str, heard: str, mean_p: float | None) -> int:
-    """Share of the model's words that were heard, times how clearly they were said."""
+def attempted(model: str, heard: str, pron_percent: int | None = None) -> bool:
+    """Did the learner try to say `model`? Either the words match (speech recognition), or
+    the sounds do (it writes "33" for "thirty-three" and "Turdy Tree" for a th said as t)."""
+    if not model:
+        return False
+    return coverage(model, heard) >= SHADOW_MIN_COVERAGE or (pron_percent or 0) >= SHADOW_MIN_PRON
+
+
+def coverage(model: str, heard: str) -> float:
+    """Share of the model's words that were heard (0..1)."""
     target = words(model)
     if not target:
-        return 0
+        return 0.0
     said = set(words(heard))
-    coverage = sum(1 for w in target if w in said) / len(target)
+    return sum(1 for w in target if w in said) / len(target)
+
+
+def shadow_percent(
+    model: str, heard: str, mean_p: float | None, pron_percent: int | None = None
+) -> int:
+    """Share of the model's words that were heard, times how clearly they were said.
+
+    With a measurement of the sounds themselves (`pron_percent`) that is the score: a word
+    left out already scores nothing there. Without one it is the words speech recognition
+    heard, times its confidence in them.
+    """
+    if pron_percent is not None:
+        return pron_percent
     clarity = 1.0 if mean_p is None else min(1.0, mean_p / SHADOW_CLARITY_FULL)
-    return round(100 * coverage * clarity)
+    return round(100 * coverage(model, heard) * clarity)
 
 
-def result(rounds: tuple[Round, ...]) -> ChallengeResult | None:
+def result(
+    rounds: tuple[Round, ...], min_rounds: int = MIN_ROUNDS, pass_score: int = PASS_SCORE
+) -> ChallengeResult | None:
+    """`min_rounds` and `pass_score` come from the mission's criteria (learner/criteria.py)."""
     if not rounds:
         return None
     if all(r.percent is not None for r in rounds):
         score = round(sum(r.percent or 0 for r in rounds) / len(rounds))
     else:
         score = round(100 * sum(r.points for r in rounds) / sum(r.max_points for r in rounds))
-    return ChallengeResult(score, len(rounds), len(rounds) >= MIN_ROUNDS and score >= PASS_SCORE)
+    return ChallengeResult(score, len(rounds), len(rounds) >= min_rounds and score >= pass_score)

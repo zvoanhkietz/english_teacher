@@ -1,0 +1,238 @@
+/* ---------- balanced dashboard, theme button, info tips, speakers, "Xem thêm" ---------- */
+:root {
+  --card-min: 340px; /* a card is never narrower than this on a wide screen */
+}
+
+/* the dashboard: as many columns as fit (1 on phones, 2 on laptops, 3 on wide screens); every
+   card of a row is as tall as the tallest, and the last card stretches over the empty cells */
+.dash-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.dash-grid > .sheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash-grid > .sheet > :last-child:is(button, .ghost) {
+  margin-top: auto; /* a card's button sits on its bottom edge, level with its neighbours' */
+  align-self: flex-start;
+}
+
+.dash-grid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1360px) {
+  .dash-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dash-grid > :last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+
+  .dash-grid > :last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+
+  .dash-grid > :last-child:nth-child(3n + 2) {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* the competency card holds the big radar: it gets a little more room when side by side */
+.dash-grid [data-testid="competency"] .radar {
+  width: min(340px, 100%);
+}
+
+/* the report: the score ring and the six-skill radar side by side */
+.lesson-radar {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin: 0;
+}
+
+.lesson-radar figcaption {
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- light / dark ---------- */
+button.icon-link {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+button.icon-link:hover {
+  background: var(--panel-2);
+}
+
+/* ---------- ⓘ tips ---------- */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  margin-left: auto;
+}
+
+.card-head .info-tip,
+.badge-title .info-tip {
+  margin-left: 4px;
+}
+
+.card-head .info-tip {
+  margin-left: auto;
+}
+
+.info-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.info-btn:hover,
+.info-btn[aria-expanded="true"] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.info-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 15;
+  width: min(300px, 80vw);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-lift);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.info-pop p {
+  margin: 0 0 6px;
+}
+
+.info-pop p:last-child {
+  margin-bottom: 0;
+}
+
+.badge-title {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  justify-content: center;
+}
+
+.badge-title .info-pop {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* ---------- speaker buttons (notebook) ---------- */
+.note-say {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.speak-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--sky);
+  cursor: pointer;
+}
+
+.speak-btn:hover {
+  background: var(--sky-soft);
+}
+
+.speak-btn.playing {
+  background: var(--sky);
+  color: #fff;
+  animation: speak-pulse 1s ease-in-out infinite;
+}
+
+@keyframes speak-pulse {
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--sky) 25%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speak-btn.playing {
+    animation: none;
+  }
+}
+
+/* ---------- "Xem thêm" ---------- */
+.load-more {
+  justify-self: center;
+  margin: 12px auto 0;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.pager .load-more {
+  margin: 0;
+}
+
+/* a badge not earned yet is dimmed, but its ⓘ tip stays fully readable */
+.badge-tile:not(.earned) {
+  opacity: 1;
+}
+
+.badge-tile:not(.earned) > :not(.badge-title),
+.badge-tile:not(.earned) .badge-title strong {
+  opacity: 0.55;
+}
+
+/* five stations (A1 → C1) still fit a phone: the jump bar wraps, its buttons shrink */
+.road-jump {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 480px) {
+  .road-jump .jump {
+    padding: 6px 10px;
+    gap: 4px;
+  }
+}

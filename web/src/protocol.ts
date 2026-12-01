@@ -15,6 +15,14 @@ const serverJson = z.discriminatedUnion("type", [
       .nullable()
       .default(null),
   }),
+  // sent when a lesson with a profile begins: what it asks, and whether it is an exam
+  z.object({
+    type: z.literal("lesson.info"),
+    exam: z.boolean().default(false),
+    missionType: z.string().nullable().default(null),
+    turns: z.number().default(0),
+    rounds: z.number().default(0),
+  }),
   z.object({ type: z.literal("state"), state: phase }),
   z.object({
     type: z.literal("stt.result"),
@@ -61,6 +69,28 @@ const serverJson = z.discriminatedUnion("type", [
     said: z.string().default(""),
   }),
   z.object({
+    type: z.literal("pron.result"),
+    text: z.string(),
+    percent: z.number(),
+    words: z.array(
+      z.object({
+        word: z.string(),
+        score: z.number(),
+        phones: z.array(z.object({ ipa: z.string(), score: z.number(), heard: z.string() })),
+      }),
+    ),
+    tip: z
+      .object({
+        word: z.string(),
+        ipa: z.string(),
+        heard: z.string(),
+        kind: z.string(),
+        tipVi: z.string(),
+      })
+      .nullable()
+      .default(null),
+  }),
+  z.object({
     type: z.literal("metrics"),
     turnId: z.number().int(),
     sttMs: z.number().nullable().optional(),
@@ -105,6 +135,8 @@ export type ClientJson =
   | { type: "barge_in"; turnId: number; segmentId: number; playedMs: number }
   | { type: "turn.force_end" }
   | { type: "hint.request" }
+  // the conversation panel is open: the learner can read what Emma says instead of listening
+  | { type: "ui.chat"; open: boolean }
   | { type: "vision.off" }
   | { type: "playback.segment_end"; turnId: number; segmentId: number }
   | { type: "playback.idle"; turnId: number }

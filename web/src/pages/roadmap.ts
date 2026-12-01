@@ -112,7 +112,7 @@ function blocks(roadmap: Roadmap): LevelBlock[] {
       lv.state === "locked"
         ? CAPTION.locked
         : lv.state === "done" && lv.mastered < 6
-          ? "Đã qua theo trình độ của bạn"
+          ? "Đã qua theo bậc của bạn"
           : `${CAPTION[lv.state]} · ${lv.mastered}/8`,
     current: lv.level === roadmap.current,
     mastered: lv.mastered,
@@ -401,7 +401,7 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
         road.append(place(s, node.x, node.y, w));
       } else {
         const finish = el("div", { class: "finish" }, [
-          el("span", { class: "station-badge sun", title: "Máy bay" }, [
+          el("span", { class: "station-badge sun", title: FINISH.vehicleName }, [
             lineIcon(FINISH.vehicle, 32),
           ]),
           el("strong", { text: `${FINISH.code} · ${FINISH.name}` }),

@@ -1,21 +1,36 @@
+import { SESSION_EXPIRED } from "./api/account-schema";
 import { ApiClient } from "./api/client";
 import { MicVad } from "./audio/mic-vad";
 import { PcmPlayer } from "./audio/pcm-player";
 import { startCamera } from "./camera/camera";
 import { Coach } from "./coach";
+import { paintAccountLine } from "./pages/profiles";
+import { account, onAccount, setAccount } from "./state/account";
 import { loadPreferences, savePreferences } from "./state/preferences";
 import { loadProfileId, saveProfileId } from "./state/session";
+import { AccountMenu, accountMenuView } from "./ui/account-menu";
 import { App } from "./ui/app";
+import { busyTitle, ConnectionBanner, paintBanner, showNotice } from "./ui/connection";
 import { buildLayout } from "./ui/layout";
-import { buildShell, renderConnection } from "./ui/shell";
+import { attachPullToRefresh } from "./ui/pull-refresh";
+import { buildShell } from "./ui/shell";
+import { applyStoredTheme } from "./ui/theme";
 import "./ui/styles/tokens.css";
 import "./ui/styles/call.css";
 import "./ui/styles/chat.css";
 import "./ui/styles/shell.css";
 import "./ui/styles/pages.css";
 import "./ui/styles/report.css";
+import "./ui/styles/pron.css";
+import "./ui/styles/competency.css";
+import "./ui/styles/effort.css";
+import "./ui/styles/exams.css";
+import "./ui/styles/course.css";
+import "./ui/styles/layout.css";
+import "./ui/styles/mobile.css";
 
 const layout = buildLayout();
+applyStoredTheme();
 const shell = buildShell(layout.root);
 document.getElementById("app")?.replaceChildren(shell.root);
 
@@ -27,8 +42,20 @@ function storage(): Storage | null {
   }
 }
 
+let expiredShown = false;
+/** The login in front of the app (Cloudflare Access) ran out: say so once, offer a reload. */
+function sessionExpired(): void {
+  if (expiredShown) return;
+  expiredShown = true;
+  showNotice(shell.root, "Cần đăng nhập lại", SESSION_EXPIRED, {
+    label: "Tải lại trang",
+    run: () => location.reload(),
+  });
+}
+
 async function fetchToken(): Promise<string> {
-  const res = await fetch("/token");
+  const res = await fetch("/token", { redirect: "manual" });
+  if (res.type === "opaqueredirect" || res.status === 403) sessionExpired();
   if (!res.ok) throw new Error(`token: ${res.status}`);
   const body: unknown = await res.json();
   if (typeof body !== "object" || body === null || !("token" in body)) {
@@ -61,11 +88,21 @@ const app = new App({
   onLessonSaved: (lessonId) => coach.lessonSaved(lessonId),
   onReportReady: (lessonId) => coach.reportReady(lessonId),
   onExit: () => coach.goHome(),
+  onBusy: (code, text) => {
+    if (location.hash === "#/lesson") history.back(); // back to where the learner was
+    showNotice(shell.root, busyTitle(code), text);
+  },
+});
+
+const api = new ApiClient({
+  fetch: (url, init) => fetch(url, init),
+  fetchToken,
+  onSessionExpired: sessionExpired,
 });
 
 const coach = new Coach({
   shell,
-  api: new ApiClient({ fetch: (url, init) => fetch(url, init), fetchToken }),
+  api,
   lesson: {
     setProfile: (id) => app.setProfile(id),
     start: (mission) => void app.startLesson(mission ?? null),
@@ -84,14 +121,33 @@ const coach = new Coach({
   },
   now: () => new Date(),
   wide: () => window.matchMedia("(min-width: 900px)").matches,
+  store: storage(),
   looks: { get: () => app.looks(), set: (kind, id) => app.setLook(kind, id) },
 });
 
+new AccountMenu(shell.profileButton, {
+  go: (hash) => {
+    location.hash = hash;
+  },
+  leave: (url) => location.assign(url),
+  confirm: (text) => window.confirm(text),
+  view: () => accountMenuView(account(), shell.profileName.textContent || null),
+});
+onAccount(() => paintAccountLine(shell.page));
+api
+  .me()
+  .then(setAccount)
+  .catch(() => undefined); // an older server: this Mac, nobody signed in
+
+attachPullToRefresh(shell.page, {
+  enabled: () => location.hash !== "#/lesson" && !app.store.current.lessonActive,
+  onRefresh: () => location.reload(),
+});
+
+const banner = new ConnectionBanner((state) => paintBanner(shell.banner, state));
 let lessonActive = false;
-let everConnected = false;
 app.store.subscribe((state) => {
-  everConnected ||= state.connection === "connected";
-  renderConnection(shell, state.connection === "connected", everConnected);
+  banner.update(state.connection === "connected");
   if (state.lessonActive === lessonActive) return;
   lessonActive = state.lessonActive;
   coach.lessonActiveChanged();

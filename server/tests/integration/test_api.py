@@ -173,11 +173,19 @@ def test_roadmap_topics_and_missions(client, auth):
     pid = kiet["id"]
     home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
     ideas = home["suggestions"]
+    # the day's three missions: a short drill, the next station of the roadmap, a review
     assert len(ideas) == 3 and ideas[0]["skillTitleVi"] == "Giới thiệu bản thân"
-    assert {i["type"] for i in ideas} == {"free_talk", "role_play", "listen_story"}
+    assert [(i["slot"], i["kind"], i["xp"]) for i in ideas] == [
+        (0, "drill", 40),
+        (1, "standard", 70),
+        (2, "standard", 70),
+    ]
+    assert ideas[0]["type"] == "shadowing" and ideas[0]["targetSkill"] == "pronunciation"
+    assert {i["dueOn"] for i in ideas} == {"2026-12-01"} and ideas[0]["band"] is None
     road = client.get(f"/api/profiles/{pid}/roadmap", headers=auth).json()["data"]
     assert road["current"] == "A1" and [lv["state"] for lv in road["levels"]] == [
         "open",
+        "locked",
         "locked",
         "locked",
         "locked",
@@ -193,6 +201,8 @@ def test_roadmap_topics_and_missions(client, auth):
     assert skip.json()["success"] is True
     again = client.post(f"/api/profiles/{pid}/missions/{ideas[0]['id']}/skip", headers=auth)
     assert again.status_code == 422
+    left = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]["suggestions"]
+    assert [i["slot"] for i in left] == [1, 2]  # a skipped mission of the day is not replaced
     assert client.get("/api/profiles/ghost/roadmap", headers=auth).status_code == 404
 
 
@@ -200,13 +210,28 @@ def test_game_badges_and_checkin(client, auth):
     kiet = make_profile(client, auth)
     pid = kiet["id"]
     game = client.get(f"/api/profiles/{pid}/game", headers=auth).json()["data"]
-    assert game["summary"] == {"level": 1, "xp": 0, "xpNeeded": 100, "streak": 0, "bestStreak": 0}
+    assert game["summary"] == {
+        "level": 1,
+        "xp": 0,
+        "xpNeeded": 150,
+        "streak": 0,
+        "bestStreak": 0,
+        "totalXp": 0,
+    }
+    assert game["quest"] == {
+        "days": [0, 5],
+        "missions": [0, 10],
+        "minutes": [0, 20],
+        "done": False,
+        "reward": 200,
+        "commitDays": 5,
+    }
     assert game["ledger"] == [] and all(b["earnedAt"] is None for b in game["badges"])
     assert any(b["id"] == "level_2" for b in game["badges"])
     done = client.post(f"/api/profiles/{pid}/checkin", headers=auth).json()["data"]
     assert done["changes"] == [] and done["game"]["level"] == 1
     home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
-    assert home["game"]["xpNeeded"] == 100
+    assert home["game"]["xpNeeded"] == 150 and home["quest"]["days"] == [0, 5]
     assert home["triangle"] is None and len(home["activity"]) == 7 and home["weekXp"] == 0
     assert home["roadmap"] == {"level": "A1", "mastered": 0, "total": 8}
     assert client.get(f"/api/profiles/{pid}/game?limit=99", headers=auth).status_code == 422
@@ -248,12 +273,91 @@ def test_rules_before_a_challenge(client, auth):
     kiet = make_profile(client, auth)
     pid = kiet["id"]
     res = client.get(f"/api/profiles/{pid}/rules?type=vocab_guess", headers=auth).json()["data"]
-    assert res["scored"] is True and len(res["howTo"]) == 3
-    assert {"text": "Điểm thử thách", "delta": "+điểm÷4"} in res["xp"]
+    assert res["scored"] is True and res["howTo"][-1] == "Để đạt: Chơi đủ 6 vòng và đạt từ 65 điểm."
+    assert {"text": "Đạt nhiệm vụ", "delta": "+40"} in res["xp"]
+    assert {"text": "Bỏ dở giữa chừng", "delta": "−20"} in res["xp"]
     assert "tụt cấp" in res["note"]
+    story = client.get(f"/api/profiles/{pid}/rules?type=listen_story", headers=auth).json()["data"]
+    assert {"text": "Đạt nhưng có mở khung chat", "delta": "+35"} in story["xp"]
+    free = client.get(f"/api/profiles/{pid}/rules?type=free", headers=auth).json()["data"]
+    assert free["scored"] is False and [r["delta"] for r in free["xp"]] == ["+1", "0"]
     road = client.get(f"/api/profiles/{pid}/roadmap", headers=auth).json()["data"]
     assert "vocab_guess" in road["levels"][0]["skills"][1]["missionTypes"]
     assert client.get(f"/api/profiles/{pid}/rules?type=DROP", headers=auth).status_code == 422
+
+
+def test_exams_are_listed_opened_and_explained(client, auth):
+    kiet = make_profile(client, auth)
+    pid = kiet["id"]
+    home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
+    assert home["exams"] == {"placement": True, "gates": []}
+    assert client.get(f"/api/profiles/{pid}/exams", headers=auth).json()["data"] == home["exams"]
+    made = client.post(f"/api/profiles/{pid}/exams", json={}, headers=auth)
+    assert made.status_code == 201
+    exam = made.json()["data"]
+    assert (exam["kind"], exam["xp"], exam["source"]) == ("placement", 100, "exam")
+    rules = client.get(f"/api/profiles/{pid}/rules?mission={exam['id']}", headers=auth).json()
+    assert rules["data"]["exam"] is True and rules["data"]["scored"] is False
+    assert [r["delta"] for r in rules["data"]["xp"]] == ["+100", "−50"]
+    assert "khung chat đóng" in " ".join(rules["data"]["howTo"])
+    # no skill is at the top of its band yet, and a made-up skill is refused
+    early = client.post(f"/api/profiles/{pid}/exams", json={"skill": "listening"}, headers=auth)
+    assert early.status_code == 422
+    bogus = client.post(f"/api/profiles/{pid}/exams", json={"skill": "luck"}, headers=auth)
+    assert bogus.status_code == 422
+    other = make_profile(client, auth, name="Lan")
+    theirs = client.get(f"/api/profiles/{other['id']}/rules?mission={exam['id']}", headers=auth)
+    assert theirs.status_code == 404
+    opened = client.post(f"/api/profiles/{pid}/checkin", headers=auth).json()["data"]
+    assert opened["declining"] == []
+
+
+def test_wallet_course_quote_start_extend_and_abandon(client, auth):
+    kiet = make_profile(client, auth)
+    pid = kiet["id"]
+    wallet = client.get(f"/api/profiles/{pid}/wallet", headers=auth).json()["data"]
+    assert wallet["balance"] == 20000 and wallet["creditVnd"] == 1000
+    assert [e["kind"] for e in wallet["events"]] == ["grant"] and wallet["more"] is False
+    home = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]
+    assert home["balance"] == 20000 and home["course"] is None
+    q = client.get(f"/api/profiles/{pid}/course/quote?goal=B1&months=4&days=5", headers=auth)
+    quote = q.json()["data"]
+    assert (quote["monthly"], quote["tuition"], quote["enough"]) == (1500, 6000, True)
+    bad = client.get(f"/api/profiles/{pid}/course/quote?goal=A1&months=4", headers=auth)
+    assert bad.status_code == 422
+    made = client.post(
+        f"/api/profiles/{pid}/course",
+        json={"goalCefr": "B1", "months": 4, "daysPerWeek": 5},
+        headers=auth,
+    )
+    assert made.status_code == 201
+    course = made.json()["data"]
+    assert (course["tuition"], course["fundLeft"], course["status"]) == (6000, 6000, "active")
+    assert course["examOpen"] is False and course["canExtend"] is True
+    again = client.post(
+        f"/api/profiles/{pid}/course", json={"goalCefr": "A2", "months": 1}, headers=auth
+    )
+    assert again.status_code == 422  # one course at a time
+    locked = client.patch(f"/api/profiles/{pid}", json={"goalCefr": "C1"}, headers=auth)
+    assert locked.status_code == 422  # the course sets the goal
+    profile = client.get(f"/api/profiles/{pid}/home", headers=auth).json()["data"]["profile"]
+    assert (profile["goalCefr"], profile["goalMonths"]) == ("B1", 4)
+    assert (
+        client.get(f"/api/profiles/{pid}/wallet", headers=auth).json()["data"]["balance"] == 14000
+    )
+    longer = client.post(f"/api/profiles/{pid}/course/extend", headers=auth).json()["data"]
+    assert longer["extended"] is True and longer["fundLeft"] == 5400
+    assert client.post(f"/api/profiles/{pid}/course/extend", headers=auth).status_code == 422
+    assert client.post(f"/api/profiles/{pid}/course/exam", headers=auth).status_code == 422
+    gave_up = client.post(f"/api/profiles/{pid}/course/abandon", headers=auth).json()["data"]
+    assert gave_up["status"] == "abandoned" and gave_up["statement"]["refund"] == 0
+    assert "bỏ cuộc" in gave_up["statement"]["reasonVi"]
+    after = client.get(f"/api/profiles/{pid}/course", headers=auth).json()["data"]
+    assert after["current"] is None and after["history"][0]["id"] == course["id"]
+    poor = client.post(
+        f"/api/profiles/{pid}/course", json={"goalCefr": "C1", "months": 12}, headers=auth
+    )
+    assert poor.status_code == 422  # 26 400 credit: more than the wallet holds
 
 
 def test_a_goal_is_set_changed_and_shown_on_home(client, auth):
@@ -279,7 +383,7 @@ def test_notebook_review_lessons_and_undoing_a_skip(client, auth):
     pid = kiet["id"]
     lessons = client.app.state.learner.lessons
     empty = client.get(f"/api/profiles/{pid}/notebook", headers=auth).json()["data"]
-    assert empty == {"mistakes": [], "words": []}
+    assert empty == {"mistakes": [], "words": [], "mistakesTotal": 0, "wordsTotal": 0}
     nothing = client.post(f"/api/profiles/{pid}/missions", json={"review": "words"}, headers=auth)
     assert nothing.status_code == 422
 
@@ -315,3 +419,122 @@ def test_notebook_review_lessons_and_undoing_a_skip(client, auth):
     ]
     again = client.post(f"/api/profiles/{pid}/missions/{mid}/skip", headers=auth)
     assert again.status_code == 200  # suggested again, so it can be skipped again
+
+
+def test_competency_is_its_own_resource_and_part_of_home(client, auth):
+    kiet = make_profile(client, auth)
+    body = client.get(f"/api/profiles/{kiet['id']}/competency", headers=auth).json()
+    assert body["success"] is True
+    data = body["data"]
+    assert [s["skill"] for s in data["skills"]] == [
+        "listening",
+        "fluency",
+        "grammar",
+        "pronunciation",
+        "vocabulary",
+        "interaction",
+    ]
+    assert data["overall"] is None and data["band"] is None
+    first = data["skills"][0]
+    assert first == {
+        "skill": "listening",
+        "points": 0,
+        "band": "A1",
+        "measured": False,
+        "declining": False,
+        "atGate": False,
+        "lost": 0,
+        "lastEvidenceOn": None,
+    }
+    home = client.get(f"/api/profiles/{kiet['id']}/home", headers=auth).json()["data"]
+    assert home["competency"] == data
+    assert client.get("/api/profiles/nobody/competency", headers=auth).status_code == 404
+
+
+def test_lists_come_in_pages(client, auth):
+    kiet = make_profile(client, auth)
+    pid = kiet["id"]
+    lessons = client.app.state.learner.lessons
+
+    async def seed():
+        started = "2026-12-01T10:00:00+00:00"
+        await lessons.create(Lesson(id="p1", profile_id=pid, started_at=started))
+        for i in range(5):
+            await lessons.append_mistake(
+                Mistake("p1", pid, "grammar", f"I went {i}", started, "I go", "vì")
+            )
+
+    client.portal.call(seed)
+    first = client.get(f"/api/profiles/{pid}/notebook?limit=2", headers=auth).json()["data"]
+    assert len(first["mistakes"]) == 2 and first["mistakesTotal"] == 5
+    more = client.get(f"/api/profiles/{pid}/notebook?limit=4", headers=auth).json()["data"]
+    assert [m["better"] for m in more["mistakes"]][:2] == [m["better"] for m in first["mistakes"]]
+    assert client.get(f"/api/profiles/{pid}/notebook?limit=0", headers=auth).status_code == 422
+    game = client.get(f"/api/profiles/{pid}/game?limit=5&offset=5", headers=auth)
+    assert game.status_code == 200 and game.json()["data"]["ledger"] == []
+    assert client.get(f"/api/profiles/{pid}/game?offset=-1", headers=auth).status_code == 422
+
+
+def test_a_word_is_read_aloud_with_the_english_voice(client, auth):
+    res = client.get("/api/speak?text=I went to the market.", headers=auth)
+    assert res.status_code == 200 and res.headers["content-type"] == "audio/wav"
+    assert res.content[:4] == b"RIFF" and len(res.content) > 1000
+    assert client.get("/api/speak?text=hi", headers={}).status_code == 403
+    for bad in ("", "<script>", "x" * 201, "123"):
+        assert client.get("/api/speak", params={"text": bad}, headers=auth).status_code == 422
+
+
+def test_the_real_ai_cost_per_lesson_is_reported(client, auth):
+    data = client.get("/api/stats/ai-cost?days=7", headers=auth).json()["data"]
+    assert data == {
+        "days": 7,
+        "lessons": 0,
+        "costUsd": 0.0,
+        "perLessonUsd": 0.0,
+        "perLessonCredit": 0.0,
+        "aiFeeCredit": 10,
+    }
+    assert client.get("/api/stats/ai-cost?days=0", headers=auth).status_code == 422
+
+
+class FakeVerifier:
+    """Stands in for Cloudflare's key check: the token is the email."""
+
+    async def email(self, token):
+        if not token.endswith("@example.com"):
+            raise ValueError("bad token")
+        return token
+
+
+def as_user(auth, email):
+    return {**auth, "cf-ray": "1", "cf-access-jwt-assertion": email}
+
+
+def test_each_cloudflare_account_sees_only_its_own_profiles(client, auth):
+    client.app.state.verifier = FakeVerifier()
+    mine = make_profile(client, auth, name="Owner")  # made on the Mac: the owner's
+    lan = as_user(auth, "lan@example.com")
+    made = client.post("/api/profiles", json={"name": "Lan"}, headers=lan)
+    assert made.status_code == 201
+    lan_id = made.json()["data"]["id"]
+    seen = client.get("/api/profiles", headers=lan).json()["data"]
+    assert [p["name"] for p in seen] == ["Lan"]
+    assert client.get(f"/api/profiles/{mine['id']}/home", headers=lan).status_code == 404
+    me = client.get("/api/me", headers=lan).json()["data"]
+    assert me == {
+        "email": "lan@example.com",
+        "local": False,
+        "logoutUrl": "/cdn-cgi/access/logout",
+    }
+    local = client.get("/api/me", headers=auth).json()["data"]
+    assert local["local"] is True and local["logoutUrl"] is None
+    assert {p["name"] for p in client.get("/api/profiles", headers=auth).json()["data"]} == {
+        "Owner",
+        "Lan",
+    }  # this Mac, with no owner email set, sees every profile
+    other = as_user(auth, "minh@example.com")
+    assert client.get(f"/api/profiles/{lan_id}/home", headers=other).status_code == 404
+    assert client.get("/api/stats/ai-cost", headers=other).status_code == 404
+    assert client.get("/api/profiles", headers=as_user(auth, "forged")).status_code == 403
+    no_login = {**auth, "cf-ray": "1"}
+    assert client.get("/api/profiles", headers=no_login).status_code == 403

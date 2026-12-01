@@ -141,3 +141,29 @@ async def test_a_lesson_cut_off_by_a_crash_gets_its_counts_and_an_estimated_leng
     assert (stale.status, stale.learner_turns, stale.learner_seconds) == ("recorded", 1, 3.0)
     assert stale.duration_s == 2.0 + 3.0 + 1.0
     db.close()
+
+
+async def test_the_upgrade_to_effort_rules_closes_the_weeks_before_it():
+    """V10: weeks played under the old rules are never charged under the new ones."""
+    import sqlite3
+    import tempfile
+    from pathlib import Path
+
+    from tutor.store.migrations import MIGRATIONS
+
+    path = Path(tempfile.mkdtemp()) / "old.db"
+    db = Database(path)
+    await db.migrate(MIGRATIONS[:9])
+    await db.call(
+        lambda c: c.execute(
+            "INSERT INTO profiles (id, name, kind, created_at) VALUES ('p', 'K', 'adult', 't')"
+        )
+    )
+    await db.call(lambda c: c.execute("INSERT INTO game_state (profile_id) VALUES ('p')"))
+    await db.migrate()
+    db.close()
+    row = sqlite3.connect(path).execute("SELECT week_settled FROM game_state").fetchone()
+    from datetime import date, timedelta
+
+    today = date.today()
+    assert row[0] == (today - timedelta(days=today.weekday() + 7)).isoformat()

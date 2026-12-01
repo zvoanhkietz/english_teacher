@@ -1,10 +1,16 @@
-/** Badges (earned ones bright, the rest dimmed with how to get them) and the XP ledger. */
-import type { Game, LedgerEntry } from "../api/schemas";
+/** Effort: the XP level, badges (earned ones bright, the rest dimmed) and the XP ledger. */
+import type { Game, GameSummary, LedgerEntry } from "../api/schemas";
 import { el, replaceChildren } from "../ui/dom";
 import { badgeLook, lineIcon } from "../ui/icons";
+import { infoTip } from "../ui/info-tip";
+import { loadMoreButton } from "../ui/load-more";
 import { ledgerList, type XpBarView, xpBar, xpBarView } from "../ui/xp";
 import { dateText } from "./format";
 import { errorBox } from "./profiles";
+
+export const LEDGER_NOTE =
+  "XP là điểm nỗ lực: có khi đạt nhiệm vụ, mất khi trượt, bỏ dở hoặc học thiếu ngày đã cam kết. " +
+  "Mất XP có thể tụt cấp, nhưng không xuống dưới mốc 5, 10, 15…";
 
 export interface BadgeTile {
   readonly id: string;
@@ -13,6 +19,29 @@ export interface BadgeTile {
   readonly description: string;
   readonly earned: boolean;
   readonly when: string;
+  /** How to earn it, and how far along the learner is (when the app knows). */
+  readonly howTo: readonly string[];
+}
+
+const STREAK_BADGES: Readonly<Record<string, number>> = { streak_3: 3, streak_7: 7, streak_30: 30 };
+
+/** How to earn a badge: its description, then the progress the app can count. */
+export function howToEarn(
+  id: string,
+  description: string,
+  summary: GameSummary,
+  earned: boolean,
+): readonly string[] {
+  const lines = [description];
+  if (earned) return [...lines, "Bạn đã có huy hiệu này."];
+  const streak = STREAK_BADGES[id];
+  if (streak !== undefined) {
+    lines.push(`Chuỗi hiện tại: ${summary.streak}/${streak} ngày liên tiếp có buổi học được tính.`);
+  }
+  const level = /^level_(\d+)$/.exec(id);
+  if (level?.[1]) lines.push(`Bạn đang ở cấp ${summary.level}/${level[1]}.`);
+  if (id.startsWith("roadmap_")) lines.push("Xem tiến độ từng trạm ở trang Lộ trình.");
+  return lines;
 }
 
 export interface BadgesViewModel {
@@ -22,10 +51,18 @@ export interface BadgesViewModel {
   readonly tiles: readonly BadgeTile[];
   readonly ledger: readonly LedgerEntry[];
   readonly bestStreakText: string;
+  readonly totalText: string;
+  /** Older ledger lines are waiting behind "Xem thêm". */
+  readonly moreLedger: boolean;
   readonly error: string | null;
 }
 
-export function badgesView(game: Game | null, now: Date, error: string | null): BadgesViewModel {
+export function badgesView(
+  game: Game | null,
+  now: Date,
+  error: string | null,
+  moreLedger = false,
+): BadgesViewModel {
   if (game === null) {
     return {
       state: error ? "error" : "loading",
@@ -34,6 +71,8 @@ export function badgesView(game: Game | null, now: Date, error: string | null): 
       tiles: [],
       ledger: [],
       bestStreakText: "",
+      totalText: "",
+      moreLedger: false,
       error,
     };
   }
@@ -44,6 +83,7 @@ export function badgesView(game: Game | null, now: Date, error: string | null): 
     description: b.descriptionVi,
     earned: b.earnedAt !== null,
     when: b.earnedAt ? dateText(b.earnedAt, now) : "",
+    howTo: howToEarn(b.id, b.descriptionVi, game.summary, b.earnedAt !== null),
   }));
   const earned = tiles.filter((t) => t.earned);
   return {
@@ -55,6 +95,8 @@ export function badgesView(game: Game | null, now: Date, error: string | null): 
     ledger: game.ledger,
     bestStreakText:
       game.summary.bestStreak > 0 ? `Chuỗi dài nhất: ${game.summary.bestStreak} ngày` : "",
+    totalText: `Tổng cộng ${game.summary.totalXp} XP`,
+    moreLedger: moreLedger && game.ledger.length > 0,
     error,
   };
 }
@@ -69,7 +111,10 @@ function tile(t: BadgeTile): HTMLElement {
     },
     [
       badgeMedal(t.id),
-      el("strong", { text: t.title }),
+      el("span", { class: "badge-title" }, [
+        el("strong", { text: t.title }),
+        infoTip(`Cách đạt huy hiệu ${t.title}`, t.howTo),
+      ]),
       el("span", { class: "muted", text: t.earned ? t.when : t.description }),
     ],
   );
@@ -78,7 +123,7 @@ function tile(t: BadgeTile): HTMLElement {
 export function renderBadges(
   root: HTMLElement,
   vm: BadgesViewModel,
-  on: { onRetry: () => void },
+  on: { onRetry: () => void; onMore?: () => void },
 ): void {
   const children: Node[] = [el("h1", { class: "page-title", text: "Huy hiệu và điểm" })];
   if (vm.state === "loading") children.push(el("p", { class: "muted", text: "Đang tải…" }));
@@ -89,7 +134,7 @@ export function renderBadges(
         xpBar(vm.xp),
         el("p", {
           class: "muted",
-          text: [vm.countText, vm.bestStreakText].filter(Boolean).join(" · "),
+          text: [vm.totalText, vm.countText, vm.bestStreakText].filter(Boolean).join(" · "),
         }),
       ]),
     );
@@ -107,9 +152,10 @@ export function renderBadges(
         el("h2", { class: "section-title", text: "Sổ điểm" }),
         el("p", {
           class: "muted",
-          text: "Mỗi cấp có thanh XP riêng: bị trừ thì XP giảm nhưng không xuống dưới 0 và không tụt cấp.",
+          text: LEDGER_NOTE,
         }),
         ledger,
+        ...(vm.moreLedger && on.onMore ? [loadMoreButton(on.onMore)] : []),
       ]),
     );
   }

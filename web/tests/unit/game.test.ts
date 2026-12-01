@@ -17,20 +17,24 @@ const entry = (patch: Partial<LedgerEntry>): LedgerEntry => ({
   ...patch,
 });
 
+const none = { level: 1, xp: 0, xpNeeded: 150, streak: 0, bestStreak: 0, totalXp: 0 };
+
 describe("XP", () => {
   it("shows the level bar, the streak and signed numbers", () => {
-    const vm = xpBarView({ level: 4, xp: 55, xpNeeded: 220, streak: 5, bestStreak: 6 });
+    const vm = xpBarView({ ...none, level: 4, xp: 55, xpNeeded: 220, streak: 5, bestStreak: 6 });
     expect(vm).toEqual({
       levelText: "Cấp 4",
+      title: "Cấp 4",
       xpText: "55/220 XP",
       percent: 25,
       streakText: "Chuỗi 5 ngày",
       streakDays: "5",
     });
-    expect(xpBarView({ level: 1, xp: 0, xpNeeded: 100, streak: 0, bestStreak: 0 }).streakText).toBe(
-      "",
-    );
+    expect(xpBarView(none).streakText).toBe("");
     const bar = xpBar(vm);
+    expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe(
+      "Cấp 4: 55/220 XP",
+    );
     expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("25");
     expect(xpBar(vm, true).querySelector(".xp-text")).toBeNull();
     expect([signed(5), signed(-3), signed(0)]).toEqual(["+5", "−3", "0"]);
@@ -44,25 +48,63 @@ describe("XP", () => {
       note: "",
     });
     const floored = ledgerLine(entry({ reason: "missed_day", delta: -15, applied: -4 }));
-    expect(floored.note).toBe("(luật trừ −15, XP đã về 0)");
+    expect(floored.note).toBe("(luật trừ −15, XP đã chạm mốc giữ)");
     expect(ledgerLine(entry({ reason: "abandoned", delta: -10, applied: 0 })).kind).toBe("none");
-    expect(ledgerLine(entry({ reason: "new_rule" })).text).toBe("new_rule");
+    // a reason from a newer server is still a sentence, never a code
+    expect(ledgerLine(entry({ reason: "new_rule" })).text).toBe("Thay đổi XP khác");
     const list = ledgerList([entry({}), entry({ reason: "streak", detail: "4", delta: 20 })]);
     expect(list.textContent).toContain("Chuỗi 4 ngày liên tiếp");
     expect(ledgerTotal([entry({}), entry({ applied: -5 })])).toBe(15);
   });
 
-  it("tells the learner what missed days cost", () => {
-    const game = { level: 1, xp: 0, xpNeeded: 100, streak: 0, bestStreak: 2 };
+  it("names every rule of the effort ledger", () => {
+    const text = (reason: string, detail = "") => ledgerLine(entry({ reason, detail })).text;
+    expect([
+      text("mission_done", "72/65"),
+      text("mission_excellent"),
+      text("mission_failed"),
+      text("mission_abandoned"),
+      text("free_practice", "2,5"),
+      text("daily_set"),
+      text("weekly_quest"),
+      text("weekly_missed"),
+      text("missed_days", "3"),
+      text("migrated", "3→2"),
+    ]).toEqual([
+      "Đạt nhiệm vụ",
+      "Đạt nhiệm vụ xuất sắc",
+      "Chưa đạt nhiệm vụ",
+      "Bỏ dở nhiệm vụ",
+      "Nói tự do 2,5 phút",
+      "Đủ ba nhiệm vụ trong ngày",
+      "Hoàn thành nhiệm vụ tuần",
+      "Tuần trước chưa xong nhiệm vụ tuần",
+      "Tuần trước thiếu 3 ngày học đã cam kết",
+      "Chuyển sang thang cấp mới (cấp 3→2)",
+    ]);
+    const lost = ledgerLine(entry({ reason: "mission_abandoned", delta: -35, applied: -35 }));
+    expect([lost.deltaText, lost.kind]).toEqual(["−35", "loss"]);
+  });
+
+  it("tells the learner what a week short of the commitment cost", () => {
+    const game = { ...none, bestStreak: 2 };
     expect(checkinMessage({ changes: [], game })).toBeNull();
-    const zero = entry({ reason: "missed_day", delta: -15, applied: 0 });
-    expect(checkinMessage({ changes: [zero], game })).toContain("XP của cấp này đã ở 0");
+    const days = entry({ reason: "missed_days", detail: "4", delta: -160, applied: -140 });
+    const quest = entry({ reason: "weekly_missed", delta: -100, applied: 0 });
+    expect(checkinMessage({ changes: [days, quest], game })).toBe(
+      "Tuần trước bạn học thiếu 4 ngày so với cam kết: −140 XP. " +
+        "Tuần này làm đủ nhiệm vụ để lấy lại nhé!",
+    );
+    const zero = checkinMessage({ changes: [{ ...quest }], game });
+    expect(zero).toContain("Tuần trước bạn chưa xong nhiệm vụ tuần");
+    expect(zero).toContain("XP đã ở mốc giữ");
   });
 });
 
 describe("badges page and lesson XP", () => {
   const game: Game = {
-    summary: { level: 2, xp: 30, xpNeeded: 140, streak: 1, bestStreak: 3 },
+    summary: { level: 2, xp: 30, xpNeeded: 170, streak: 1, bestStreak: 3, totalXp: 180 },
+    quest: null,
     badges: [
       {
         id: "streak_3",
@@ -124,6 +166,7 @@ describe("badges page and lesson XP", () => {
       mission: null,
       xp: [entry({}), entry({ reason: "hints", detail: "1", delta: -3, applied: -3 })],
       badges: [game.badges[1] as Game["badges"][number]],
+      evidence: [],
     };
     const root = document.createElement("div");
     const noop = () => undefined;
