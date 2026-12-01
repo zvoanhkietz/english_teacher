@@ -14,9 +14,17 @@ export interface WakeableAudio {
 
 let shared: AudioContext | null = null;
 
-/** The teacher's audio context, made once (it may start suspended until a tap). */
+/**
+ * The teacher's audio context, made once, when a lesson first needs it: after the microphone
+ * is open (on Android, a context made before that stalls once the phone is in call mode).
+ */
 export function speechContext(): AudioContext {
   shared ??= new AudioContext();
+  return shared;
+}
+
+/** The teacher's audio context if it was made already (nothing to wake before that). */
+export function madeSpeechContext(): AudioContext | null {
   return shared;
 }
 

@@ -39,8 +39,6 @@ class TurnRules:
     patience_margin_s: float = 0.4
     # after "Go on." for a half-finished sentence, this much more time to carry on
     cue_wait_s: float = 2.0
-    # Smart Turn this unsure (or a dangling last word) and still quiet: a short cue, not a reply
-    cue_below_score: float = 0.3
     # the learner starts talking this soon after her reply was first heard: she stops and
     # answers the whole message instead (they had not finished)
     yield_window_s: float = 1.5
@@ -78,6 +76,8 @@ class SessionState:
     holding: bool = False
     # a game where one-word answers are normal: no "Go on." after a one-word answer
     short_answers: bool = False
+    # she asked the learner to say a given sentence or word: saying just that is a whole answer
+    practicing: bool = False
     teacher_audio_at: float | None = None  # when her current reply was first heard
     look: str | None = None
     profile: str | None = None

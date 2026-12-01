@@ -249,7 +249,8 @@ def ends_unfinished(text: str) -> bool:
     stripped = text.strip()
     if not stripped:
         return False
-    if stripped.endswith(("...", "…")) or ends_on_filler(stripped):
+    # "And two,": a comma (as the transcript writes it) means the sentence goes on
+    if stripped.endswith(("...", "…", ",")) or ends_on_filler(stripped):
         return True
     if stripped[-1] in ".?!":
         return False
@@ -598,6 +599,10 @@ def _hold(state: SessionState, e: ev.HoldChanged) -> Result:
     return state, (fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s),)
 
 
+def _practice(state: SessionState, e: ev.PracticeChanged) -> Result:
+    return replace(state, practicing=e.on), ()
+
+
 def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
     if (
         state.holding
@@ -684,6 +689,7 @@ _HANDLERS: dict[type[Any], Callable[[SessionState, Any], Result]] = {
     ev.BargeIn: _barge_in,
     ev.SilenceTimeout: _silence,
     ev.HoldChanged: _hold,
+    ev.PracticeChanged: _practice,
     ev.FrameReceived: _frame,
     ev.FaceObserved: _face,
     ev.FaceAwayTimeout: _face_away,

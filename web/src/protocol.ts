@@ -138,6 +138,8 @@ export type ClientJson =
   | { type: "turn.force_end" }
   // "wait, I'm thinking": no reply and no nudge until the learner speaks or releases it
   | { type: "turn.hold"; on: boolean }
+  // what the device did with the microphone: written to the local lesson journal (debugging)
+  | { type: "diag"; what: string; detail?: string }
   | { type: "hint.request" }
   // the conversation panel is open: the learner can read what Emma says instead of listening
   | { type: "ui.chat"; open: boolean }

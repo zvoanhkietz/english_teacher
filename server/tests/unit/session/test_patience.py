@@ -79,6 +79,7 @@ def test_hesitation_sounds_mean_unfinished():
     assert ends_on_filler("I have, um") and ends_on_filler("Tôi thì ờ")
     assert ends_unfinished("My favourite food is uh...") and ends_unfinished("I like, hmm")
     assert not ends_unfinished("I like pho.")
+    assert ends_unfinished("And two,")
 
 
 def test_no_answer_while_the_learner_is_talking_again():
@@ -116,10 +117,11 @@ def test_carrying_on_after_the_cue_is_a_normal_turn():
     assert turn.learner_text == "I have experience in Python and Go." and not turn.ctx.cut_short
 
 
-def test_a_sure_finished_answer_gets_no_cue():
-    state, _ = said(started(), "u1", "I work in a bank", 110.0, 0.5)  # unsure, but not low
-    _, effects = run(state, ev.ForceEnd())
-    assert of(effects, fx.RunTeacherTurn) and not of(effects, fx.SpeakCue)
+def test_a_finished_sentence_gets_no_cue_however_unsure_smart_turn_is():
+    for score in (0.5, 0.006):  # Smart Turn scores long learner sentences very low too
+        state, _ = said(started(), "u1", "I deployed them on AWS.", 110.0, score)
+        _, effects = run(state, ev.ForceEnd())
+        assert of(effects, fx.RunTeacherTurn) and not of(effects, fx.SpeakCue)
 
 
 def test_one_word_games_get_no_cue():
@@ -201,3 +203,13 @@ def test_silence_is_noticed_again_after_a_lost_speech():
     assert run(state, ev.SpeechStale(now=121.0))[1] == []  # only once
     _, effects = run(started(), ev.SpeechStarted(), ev.SpeechEnded())
     assert fx.CancelTimer(fx.SPEECH_TIMER) in effects
+
+
+def test_saying_the_sentence_she_gave_gets_no_cue():
+    state, _ = run(started(), ev.PracticeChanged(True))
+    state, _ = said(state, "u1", "security and", 110.0, 0.008)  # the word she asked for
+    _, effects = run(state, ev.ForceEnd())
+    assert of(effects, fx.RunTeacherTurn) and not of(effects, fx.SpeakCue)
+    state, _ = run(state, ev.PracticeChanged(False))
+    _, effects = run(state, ev.ForceEnd())
+    assert of(effects, fx.SpeakCue)  # outside practice: "Go on." as before

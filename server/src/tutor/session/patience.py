@@ -49,11 +49,14 @@ def ends_on_filler(text: str) -> bool:
 
 
 def wants_cue(state: SessionState, unfinished: bool) -> bool:
-    """Still quiet after the wait: "Go on." instead of an answer to half a sentence?"""
-    if state.cued or state.short_answers:
-        return False
-    low = state.score is not None and state.score < state.rules.cue_below_score
-    return unfinished or low
+    """Still quiet after the wait: "Go on." instead of an answer to half a sentence?
+
+    Only for a sentence that visibly stops in the middle ("and", "because", "um", "..."): Smart
+    Turn scores a learner's long, finished sentences low too, and a cue after those only made
+    her answer two seconds later (journals 2026-12-01: 5 of 7 cues followed a full stop)."""
+    if state.cued or state.short_answers or state.practicing:
+        return False  # one word, or the sentence she gave, is a whole answer there
+    return unfinished
 
 
 def cue_text(turn_id: int) -> str:

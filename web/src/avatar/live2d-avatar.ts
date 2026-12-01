@@ -285,5 +285,11 @@ export async function createLive2DAvatar(
   };
   if (probe) probe.controls = controls;
 
-  return { out: lips.player, controls, start: () => lips.start() };
+  return {
+    get out() {
+      return lips.player; // made on start(), after the microphone is open
+    },
+    controls,
+    start: () => lips.start(),
+  };
 }

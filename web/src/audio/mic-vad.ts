@@ -11,15 +11,11 @@ import {
   VENDOR_VAD_PATH,
 } from "../config";
 import { type DenoisedStream, denoise } from "./denoise";
+import { EndOfSpeech, rms } from "./end-of-speech";
 
 export interface MicOptions {
   /** Remove background noise with RNNoise before voice detection. */
   readonly denoise: boolean;
-  /**
-   * Where the voice detector runs. The teacher's audio context, so that a phone that suspends
-   * it (made after a tap, screen locked) gets it back with every tap; its own otherwise.
-   */
-  readonly audioContext?: AudioContext;
 }
 
 export interface MicCallbacks {
@@ -37,6 +33,7 @@ export class MicVad {
     /** false when denoising was requested but could not start (raw mic is used). */
     readonly denoiseActive: () => boolean,
     private readonly cleanup: () => void,
+    private readonly ending: EndOfSpeech,
   ) {}
 
   static async create(callbacks: MicCallbacks, options: MicOptions): Promise<MicVad> {
@@ -46,12 +43,13 @@ export class MicVad {
       denoised?.close();
       denoised = null;
     };
+    let vadRef: MicVAD | null = null;
+    const ending = new EndOfSpeech(VAD_LISTENING, (t) => vadRef?.setOptions({ ...t }));
     const vad = await MicVAD.new({
       model: "v6",
       baseAssetPath: VENDOR_VAD_PATH,
       onnxWASMBasePath: VENDOR_ORT_PATH,
       startOnLoad: false,
-      ...(options.audioContext ? { audioContext: options.audioContext } : {}),
       ...VAD_LISTENING,
       ...VAD_TIMING,
       getStream: async () => {
@@ -77,12 +75,15 @@ export class MicVad {
       onSpeechRealStart: callbacks.onSpeechRealStart,
       onVADMisfire: callbacks.onMisfire,
       onSpeechEnd: callbacks.onSpeechEnd,
+      onFrameProcessed: (probs, frame) => ending.frame(probs.isSpeech, rms(frame)),
     });
+    vadRef = vad;
     return new MicVad(
       vad,
       () => echoCancellation,
       () => denoised !== null,
       release,
+      ending,
     );
   }
 
@@ -95,7 +96,7 @@ export class MicVad {
   }
 
   setThresholds(t: VadThresholds): void {
-    this.vad.setOptions({ ...t });
+    this.ending.setBase(t);
   }
 
   async destroy(): Promise<void> {

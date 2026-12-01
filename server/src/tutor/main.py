@@ -367,6 +367,8 @@ async def _reader(socket: WebSocket, orch: Orchestrator, gate: LessonGate) -> No
         except TutorError as exc:
             log.warning("ws.bad_message", code=exc.code, detail=str(exc)[:120])
             orch.send_error(exc)
+        except Exception:  # a bug handling one message must not drop the learner's lesson
+            log.exception("ws.message_failed")
 
 
 async def _writer(socket: WebSocket, orch: Orchestrator) -> None:

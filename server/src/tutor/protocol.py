@@ -89,6 +89,15 @@ class HintRequest(_Msg):
     type: Literal["hint.request"]
 
 
+class ClientDiag(_Msg):
+    """What the learner's device did with the microphone (kept in the local lesson journal
+    only), to see why a phone loses or delays speech."""
+
+    type: Literal["diag"]
+    what: str = Field(max_length=40)
+    detail: str = Field(default="", max_length=200)
+
+
 class UiChat(_Msg):
     """The conversation panel was opened or closed: with it open the learner can read what
     Emma says, so listening is not what answers her."""
@@ -131,6 +140,7 @@ ClientJson = Annotated[
     | BargeIn
     | TurnForceEnd
     | TurnHold
+    | ClientDiag
     | HintRequest
     | UiChat
     | VisionOff

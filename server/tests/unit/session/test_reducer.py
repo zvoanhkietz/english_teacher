@@ -415,10 +415,10 @@ def test_discarded_noise_resumes_waiting_for_a_pending_turn():
     # much later (noise kept coming): no more waiting than the minimum
     _, late = run(state, ev.SpeechDiscarded(now=125.0))
     assert late == [fx.StartTimer(fx.FORCE_COMMIT_TIMER, 0.3)]
-    state, effects = run(state, ev.ForceEnd())  # quiet after an unsure turn: "Go on." first
-    assert of(effects, fx.SpeakCue) and not of(effects, fx.RunTeacherTurn)
+    # a finished sentence that Smart Turn doubts: answered, no "Go on." first
     _, effects = run(state, ev.ForceEnd())
     assert of(effects, fx.RunTeacherTurn)[0].learner_text == "I'm a software engineer"
+    assert not of(effects, fx.SpeakCue)
 
 
 def test_discarded_noise_while_idle_listening_restarts_silence_timer():

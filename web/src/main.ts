@@ -2,7 +2,7 @@ import { SESSION_EXPIRED } from "./api/account-schema";
 import { ApiClient } from "./api/client";
 import { MicVad } from "./audio/mic-vad";
 import { PcmPlayer } from "./audio/pcm-player";
-import { keepAwake, speechContext, whenSpeechBlocked } from "./audio/unlock";
+import { keepAwake, madeSpeechContext, speechContext, whenSpeechBlocked } from "./audio/unlock";
 import { startCamera } from "./camera/camera";
 import { Coach } from "./coach";
 import { AdminPage } from "./pages/admin";
@@ -70,10 +70,9 @@ async function fetchToken(): Promise<string> {
   return String(body.token);
 }
 
-// the teacher's audio: made now, resumed by any tap (starting a lesson waits for the connection
-// and the character before it plays: by then the tap that allowed audio is over)
-const speech = speechContext();
-keepAwake(document, () => speech);
+// the teacher's audio is made when a lesson opens the microphone; from then on any tap resumes
+// it (starting a lesson waits for the connection and the character: the first tap is over)
+keepAwake(document, madeSpeechContext);
 whenSpeechBlocked(() =>
   showNotice(
     shell.root,
@@ -95,7 +94,8 @@ const app = new App({
     await ctx.resume();
     return new PcmPlayer(ctx);
   },
-  createMic: (callbacks, options) => MicVad.create(callbacks, { ...options, audioContext: speech }),
+  // the voice detector makes its own audio context after the microphone opens (it keeps working)
+  createMic: (callbacks, options) => MicVad.create(callbacks, options),
   newId: () => crypto.randomUUID(),
   nowMs: () => performance.now(),
   createAvatar: async (node, preset) =>

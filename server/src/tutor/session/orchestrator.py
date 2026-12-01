@@ -29,6 +29,7 @@ from tutor.llm.tutor_script import Control
 from tutor.llm.vision_policy import VisionBudget
 from tutor.protocol import (
     BargeIn,
+    ClientDiag,
     ErrorMsg,
     HintRequest,
     LessonEnd,
@@ -222,6 +223,8 @@ class Orchestrator:
             case VisionOff():
                 self._frame = None  # never send a stale photo after the camera is off
                 self.dispatch(ev.CameraOff())
+            case ClientDiag(what=what, detail=detail):
+                self._journal.write("client", what=what, detail=detail)
             case UiChat(open=is_open):
                 self._chat_open = is_open
                 self._saw_text = self._saw_text or is_open
@@ -700,6 +703,8 @@ class Orchestrator:
         keep = self._practice if (nudge or self._shadowing) else ""
         self._practice = (drill or said or keep)[:MAX_PRACTICE_CHARS]
         self._practice_audio.clear()
+        if bool(self._practice) != self.state.practicing:
+            self.dispatch(ev.PracticeChanged(bool(self._practice)))
 
     def _latency_ms(self, effect: fx.RunTeacherTurn) -> int | None:
         """How long the learner took to start answering after the teacher stopped talking."""

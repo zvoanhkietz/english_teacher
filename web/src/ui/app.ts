@@ -502,7 +502,13 @@ export class App {
     if (this.store.current.lessonActive) this.socket.sendJson({ type: "turn.force_end" });
   }
 
+  /**
+   * The microphone opens first, then her audio is made: on Android audio made before the
+   * microphone switches the phone to call mode stalls (Emma silent, the voice detector late).
+   */
   private async ensureAudio(): Promise<void> {
+    await this.ensureMic();
+    await this.mic?.start();
     if (!this.out) {
       const avatar = await this.avatarReady;
       if (avatar) await avatar.start(); // inside the click: audio may start
@@ -525,18 +531,25 @@ export class App {
         headphones: () => this.store.current.headphones,
       });
     }
+  }
+
+  private async ensureMic(): Promise<void> {
     if (!this.mic) {
-      const bargeIn = this.bargeIn;
       this.mic = await this.deps.createMic(
         {
           onSpeechStart: () => {
-            bargeIn?.onSpeechStart();
+            this.diag("vad.start", `playing=${this.queue?.playing ?? false}`);
+            this.bargeIn?.onSpeechStart();
             // hold still and listen, unless she is talking (that sound may be her own echo)
             if (!this.queue?.playing) this.setLearnerTalking(true);
           },
-          onSpeechRealStart: () => bargeIn?.onSpeechRealStart(),
+          onSpeechRealStart: () => {
+            this.diag("vad.real", `playing=${this.queue?.playing ?? false}`);
+            this.bargeIn?.onSpeechRealStart();
+          },
           onMisfire: () => {
-            bargeIn?.onMisfire();
+            this.diag("vad.misfire");
+            this.bargeIn?.onMisfire();
             this.setLearnerTalking(false);
           },
           onSpeechEnd: (audio) => this.onUtterance(audio),
@@ -602,9 +615,16 @@ export class App {
     this.avatar?.controls.think(this.store.current.phase === "thinking");
   }
 
+  /** A line in the local lesson journal about the microphone (see ClientDiag on the server). */
+  private diag(what: string, detail = ""): void {
+    if (this.store.current.lessonActive) this.socket.sendJson({ type: "diag", what, detail });
+  }
+
   private onUtterance(audio: Float32Array): void {
     this.setLearnerTalking(false);
     const keep = this.bargeIn?.onSpeechEnd() ?? true;
+    const open = this.socket.isOpen;
+    this.diag("vad.end", `s=${(audio.length / 16000).toFixed(2)} keep=${keep} open=${open}`);
     if (!keep || !this.store.current.lessonActive) return;
     const overlap = this.bargeIn?.lastOverlap ?? false;
     this.socket.sendBinary(utteranceFrame(this.deps.newId(), audio, overlap));
@@ -690,6 +710,7 @@ export class App {
       if (document.hidden || !this.visible) this.avatar?.controls.pause();
       else this.avatar?.controls.resume();
       if (!this.store.current.lessonActive) return;
+      this.diag(document.hidden ? "page.hidden" : "page.visible");
       if (document.hidden) void this.mic?.pause();
       else void this.mic?.start();
     });

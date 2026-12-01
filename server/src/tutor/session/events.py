@@ -114,6 +114,13 @@ class HoldChanged:
 
 
 @dataclass(frozen=True, slots=True)
+class PracticeChanged:
+    """She asked the learner to say a given sentence (on), or that is over (off)."""
+
+    on: bool
+
+
+@dataclass(frozen=True, slots=True)
 class CameraOff:
     pass
 
@@ -159,6 +166,7 @@ Event = (
     | BargeIn
     | SilenceTimeout
     | HoldChanged
+    | PracticeChanged
     | FrameReceived
     | FaceObserved
     | FaceAwayTimeout
