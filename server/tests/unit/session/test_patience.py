@@ -56,10 +56,10 @@ def force_wait(effects):
 # ---------- 1. the wait follows the learner's own pauses ----------
 def test_the_wait_grows_with_the_pauses_this_learner_makes():
     assert usual_pause((1.0, 2.0)) is None  # too little to tell
-    pauses = with_pause(with_pause(with_pause((), 2.5), 3.0), 2.8)
+    pauses = with_pause(with_pause(with_pause((), 1.5), 1.8), 1.6)
     assert with_pause(pauses, 30.0) == pauses and with_pause(pauses, -1.0) == pauses
     assert patience(RULES, (), 1.2) == 1.2
-    assert patience(RULES, pauses, 1.2) == 3.4  # 3.0 usual + 0.4
+    assert patience(RULES, pauses, 1.2) == 2.2  # 1.8 usual + 0.4
     assert patience(RULES, (5.0, 6.0, 7.0), 1.2) == RULES.max_wait_s
     assert patience(RULES, (0.2, 0.3, 0.4), 1.2) == 1.2  # never shorter than before
 
@@ -72,7 +72,7 @@ def test_pauses_inside_a_turn_are_learned_and_used():
     assert len(state.pauses) == 2
     state, effects = said(state, "u9", "and then", 125.0, 0.05)
     assert state.pauses[-1] == 3.0
-    assert force_wait(effects) == [3.4]
+    assert force_wait(effects) == [RULES.max_wait_s]  # 3 s pauses: capped
 
 
 def test_hesitation_sounds_mean_unfinished():

@@ -13,8 +13,11 @@ import type { VadThresholds } from "../config";
 export const FRAME_MS = 32;
 /** No clear voice for this long: what remains is room noise. */
 export const NOISE_AFTER_MS = 700;
-/** Voice is at least this many times louder (RMS) than the room: about 8 dB. */
-export const VOICE_OVER_FLOOR = 2.5;
+/**
+ * Voice is at least this many times louder (RMS) than the room: about 5 dB. 8 dB cut a quiet
+ * child into fragments when family talked nearby (journal 2026-12-02).
+ */
+export const VOICE_OVER_FLOOR = 1.8;
 /** The room's noise floor: the quieter fifth of the last ~5 s of frames. */
 const FLOOR_FRAMES = 150;
 const FLOOR_PERCENTILE = 0.2;

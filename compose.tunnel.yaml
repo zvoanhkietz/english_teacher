@@ -13,7 +13,9 @@ name: emma-tunnel
 services:
   cloudflared:
     image: cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate run
+    # http2 (TCP) instead of the default QUIC (UDP): through Docker Desktop's network the QUIC
+    # connections all timed out together ("no recent network activity"), cutting every lesson
+    command: tunnel --no-autoupdate --protocol http2 run
     environment:
       TUNNEL_TOKEN: ${CF_DOMAIN_TOKEN:?CF_DOMAIN_TOKEN is missing in .env}
     depends_on: [web]

@@ -33,8 +33,9 @@ class TurnRules:
     short_turn_wait_s: float = 1.5
     # a turn ending on "and", "the", "because"... is a mid-sentence pause, whatever Smart Turn says
     unfinished_wait_s: float = 2.5
-    # the longest she waits in silence for a learner who usually pauses long mid-thought
-    max_wait_s: float = 4.0
+    # the longest she waits in silence for a learner who usually pauses long mid-thought (4 s
+    # felt slow: with family talking in between, every learned pause reached it, 2026-12-02)
+    max_wait_s: float = 2.5
     # added to the learner's own usual mid-turn pause (their 75th percentile)
     patience_margin_s: float = 0.4
     # after "Go on." for a half-finished sentence, this much more time to carry on
@@ -44,7 +45,8 @@ class TurnRules:
     yield_window_s: float = 1.5
     # "speech started" with no recording after this long: the microphone stopped mid-word (a
     # phone suspended it): stop waiting for that speech
-    speech_open_max_s: float = 15.0
+    # (15 s cut into a real 19 s answer, 2026-12-02; the phone now ends recordings itself)
+    speech_open_max_s: float = 30.0
 
 
 @dataclass(frozen=True, slots=True)

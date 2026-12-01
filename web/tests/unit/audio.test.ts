@@ -188,7 +188,7 @@ describe("BargeInController", () => {
     c.onSpeechStart();
     c.onSpeechRealStart();
     expect(deps.send).toHaveBeenCalledWith({ type: "speech.started" });
-    expect(c.onSpeechEnd()).toBe(true);
+    c.onSpeechEnd();
     expect(deps.bargeIn).not.toHaveBeenCalled();
   });
 
@@ -212,7 +212,7 @@ describe("BargeInController", () => {
     expect(deps.setGain).toHaveBeenLastCalledWith(DUCK_GAIN);
     c.onSpeechRealStart();
     expect(deps.bargeIn).not.toHaveBeenCalled(); // may be her own echo
-    expect(c.onSpeechEnd()).toBe(true);
+    c.onSpeechEnd();
     expect(c.lastOverlap).toBe(true);
     c.confirm();
     expect(deps.bargeIn).toHaveBeenCalledOnce();
@@ -222,7 +222,7 @@ describe("BargeInController", () => {
     const { c } = controller();
     c.onSpeechStart();
     c.onSpeechRealStart();
-    expect(c.onSpeechEnd()).toBe(true);
+    c.onSpeechEnd();
     expect(c.lastOverlap).toBe(false);
   });
 
@@ -234,18 +234,20 @@ describe("BargeInController", () => {
     expect(deps.bargeIn).not.toHaveBeenCalled();
   });
 
-  it("drops speech that starts right after the teacher stopped (echo tail)", () => {
+  it("sends speech that starts right after the teacher stopped, marked for the echo check", () => {
     const { c, deps, setPlaying, advance } = controller();
     setPlaying(true);
     setPlaying(false);
     advance(POST_PLAYBACK_GUARD_MS - 100);
     c.onSpeechStart();
     c.onSpeechRealStart();
-    expect(deps.send).not.toHaveBeenCalled();
-    expect(c.onSpeechEnd()).toBe(false);
+    expect(deps.send).toHaveBeenCalledWith({ type: "speech.started" });
+    c.onSpeechEnd(); // an answer given at once is sent, not lost
+    expect(c.lastOverlap).toBe(true); // the server compares it with her words
     advance(1000);
     c.onSpeechStart();
     c.onSpeechRealStart();
-    expect(c.onSpeechEnd()).toBe(true);
+    c.onSpeechEnd();
+    expect(c.lastOverlap).toBe(false);
   });
 });

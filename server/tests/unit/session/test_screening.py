@@ -24,8 +24,10 @@ def test_drop_reason_names_the_filter():
     assert drop_reason(raw(""), 0.6, 2.4) == "empty"
     assert drop_reason(raw("hello", no_speech=0.9, logprob=-1.5), 0.6, 2.4) == "no_speech"
     assert drop_reason(raw("la la la", compression=3.0), 0.6, 2.4) == "repetitive"
-    assert drop_reason(raw("Thank you."), 0.6, 2.4) == "hallucination"
-    assert drop_reason(raw("me", words=(RawWord("me", 0, 0.2, 0.1),)), 0.6, 2.4) == "noise"
+    assert drop_reason(raw("Thank you.", logprob=-0.8), 0.6, 2.4) == "hallucination"
+    assert drop_reason(raw("Thank you."), 0.6, 2.4) == ""  # clearly said (a child thanking)
+    me = (RawWord("me", 0, 0.2, 0.1),)
+    assert drop_reason(raw("me", words=me, logprob=-1.2), 0.6, 2.4) == "noise"
     assert drop_reason(raw("I like tea"), 0.6, 2.4) == ""
 
 

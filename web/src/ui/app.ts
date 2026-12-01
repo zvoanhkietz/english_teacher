@@ -622,10 +622,10 @@ export class App {
 
   private onUtterance(audio: Float32Array): void {
     this.setLearnerTalking(false);
-    const keep = this.bargeIn?.onSpeechEnd() ?? true;
+    this.bargeIn?.onSpeechEnd();
     const open = this.socket.isOpen;
-    this.diag("vad.end", `s=${(audio.length / 16000).toFixed(2)} keep=${keep} open=${open}`);
-    if (!keep || !this.store.current.lessonActive) return;
+    this.diag("vad.end", `s=${(audio.length / 16000).toFixed(2)} open=${open}`);
+    if (!this.store.current.lessonActive) return;
     const overlap = this.bargeIn?.lastOverlap ?? false;
     this.socket.sendBinary(utteranceFrame(this.deps.newId(), audio, overlap));
     void this.vision?.sendFrame(); // fresh view in case the teacher needs to look

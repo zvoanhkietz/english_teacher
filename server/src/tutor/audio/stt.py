@@ -123,15 +123,37 @@ def has_hallucination_marker(text: str) -> bool:
     return any(marker in lowered for marker in HALLUCINATION_MARKERS)
 
 
-# Whisper turns noise, coughs and "uh" into short low-confidence words ("me", "no").
+# Whisper turns noise, coughs and "uh" into short low-confidence words ("me", "no"). Both the
+# words and the whole decode must be unsure: real short answers from a child or next to a fan
+# ("Yeah.", "Right.", "We're telling.") have unsure words but a decode above -0.9 (journals
+# 2026-12-02), and were being dropped.
 NOISE_MAX_WORDS = 2
 NOISE_MEAN_PROBABILITY = 0.35
+NOISE_MAX_LOGPROB = -0.9
+# "Thank you." is Whisper's favourite invention on silence, but children say it too: it is kept
+# when Whisper is sure of it (a confident decode, real speech in the recording).
+HALLUCINATION_SURE_LOGPROB = -0.5
+HALLUCINATION_SURE_NO_SPEECH = 0.3
 
 
-def looks_like_noise(words: tuple[RawWord, ...]) -> bool:
-    if not words or len(words) > NOISE_MAX_WORDS:
+def looks_like_noise(words: tuple[RawWord, ...], avg_logprob: float = -10.0) -> bool:
+    if not words or len(words) > NOISE_MAX_WORDS or avg_logprob > NOISE_MAX_LOGPROB:
         return False
     return sum(w.probability for w in words) / len(words) < NOISE_MEAN_PROBABILITY
+
+
+def invented(raw: RawTranscript) -> bool:
+    """A phrase Whisper makes up from silence, unless it was clearly said."""
+    text = raw.text.strip()
+    if has_hallucination_marker(text):
+        return True
+    if text.lower() not in HALLUCINATIONS or len(raw.words) > 4:
+        return False
+    sure = (
+        raw.avg_logprob > HALLUCINATION_SURE_LOGPROB
+        and raw.no_speech_prob < HALLUCINATION_SURE_NO_SPEECH
+    )
+    return not sure
 
 
 # Share of words that must carry Vietnamese diacritics for a turn to count as Vietnamese, so
@@ -182,9 +204,9 @@ def drop_reason(
         return "no_speech"
     if raw.compression_ratio > compression_drop:
         return "repetitive"
-    if (text.lower() in HALLUCINATIONS and len(raw.words) <= 4) or has_hallucination_marker(text):
+    if invented(raw):
         return "hallucination"
-    if looks_like_noise(raw.words) and not short_answers:
+    if looks_like_noise(raw.words, raw.avg_logprob) and not short_answers:
         return "noise"
     return ""
 

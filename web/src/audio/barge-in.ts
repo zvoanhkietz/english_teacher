@@ -4,7 +4,8 @@
  * - teacher silent: speech is a normal turn (`speech.started`, then the utterance is sent)
  * - teacher talking: duck on first sound and send the utterance marked `overlap`; the teacher
  *   stops only when the server confirms real words that are not her own echo (`confirm`)
- * - just after the teacher stopped: speech is treated as echo tail and dropped
+ * - just after the teacher stopped: speech may be her echo tail, or the learner answering at
+ *   once: it is sent marked `overlap`, and the server compares its words with hers
  * - on laptop speakers the VAD needs louder speech while the teacher talks (echo guard)
  */
 import {
@@ -28,7 +29,6 @@ export interface BargeInDeps {
 
 export class BargeInController {
   private stoppedAt = Number.NEGATIVE_INFINITY;
-  private dropCurrent = false;
   private ducked = false;
   private overlapCurrent = false;
   /** Whether the last finished utterance started while the teacher was talking. */
@@ -47,7 +47,6 @@ export class BargeInController {
   }
 
   onSpeechStart(): void {
-    this.dropCurrent = false;
     this.overlapCurrent = false;
     if (this.deps.isPlaying()) {
       this.deps.setGain(DUCK_GAIN);
@@ -63,15 +62,14 @@ export class BargeInController {
       return;
     }
     if (this.deps.now() - this.stoppedAt < POST_PLAYBACK_GUARD_MS) {
-      this.dropCurrent = true;
-      return;
+      // dropping it lost whole answers given the moment she stopped (journal 2026-12-02: 5 s)
+      this.overlapCurrent = true;
     }
     this.deps.send({ type: "speech.started" });
   }
 
   onMisfire(): void {
     this.restoreGain();
-    this.dropCurrent = false;
     this.overlapCurrent = false;
   }
 
@@ -81,14 +79,11 @@ export class BargeInController {
     if (this.deps.isPlaying()) this.deps.bargeIn();
   }
 
-  /** Returns true when the finished utterance should be sent to the server. */
-  onSpeechEnd(): boolean {
+  /** The utterance is over (it is always sent: the server screens it, see `lastOverlap`). */
+  onSpeechEnd(): void {
     this.restoreGain();
-    const drop = this.dropCurrent;
-    this.dropCurrent = false;
     this.lastOverlap = this.overlapCurrent;
     this.overlapCurrent = false;
-    return !drop;
   }
 
   private restoreGain(): void {

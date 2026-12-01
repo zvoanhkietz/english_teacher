@@ -143,7 +143,7 @@ def test_stt_postprocess_filters():
     assert postprocess(raw(""), 0.6, 2.4) == EMPTY
     assert postprocess(raw("hello", no_speech=0.9, logprob=-1.5), 0.6, 2.4) == EMPTY
     assert postprocess(raw("la la la", compression=3.0), 0.6, 2.4) == EMPTY
-    assert postprocess(raw("Thank you."), 0.6, 2.4) == EMPTY
+    assert postprocess(raw("Thank you.", logprob=-0.8), 0.6, 2.4) == EMPTY
     ok = postprocess(raw(" Xin chào bạn ", words=(RawWord(" Xin", 0, 0.2, 0.9),)), 0.6, 2.4)
     assert ok.text == "Xin chào bạn" and ok.language == "vi" and ok.words[0].w == "Xin"
     assert postprocess(raw("Hello there"), 0.6, 2.4).language == "en"
@@ -151,9 +151,12 @@ def test_stt_postprocess_filters():
 
 def test_noise_gate_drops_short_low_confidence_fragments():
     noise = (RawWord(" me", 0.0, 0.2, 0.05),)
-    assert postprocess(raw("me", words=noise), 0.6, 2.4) == EMPTY
+    assert postprocess(raw("me", words=noise, logprob=-1.2), 0.6, 2.4) == EMPTY
     two = (RawWord(" no", 0.0, 0.2, 0.06), RawWord(" no", 0.2, 0.4, 0.2))
-    assert postprocess(raw("no no", words=two), 0.6, 2.4) == EMPTY
+    assert postprocess(raw("no no", words=two, logprob=-1.0), 0.6, 2.4) == EMPTY
+    # unsure words, but a confident decode: a real short answer ("Yeah." from a child)
+    yeah = (RawWord(" Yeah.", 0.0, 0.3, 0.3),)
+    assert postprocess(raw("Yeah.", words=yeah, logprob=-0.66), 0.6, 2.4).text == "Yeah."
     sure = (RawWord(" Yes.", 0.0, 0.3, 0.9),)
     assert postprocess(raw("Yes.", words=sure), 0.6, 2.4).text == "Yes."
     # longer speech is kept even when unsure: accented learners score low
@@ -269,7 +272,7 @@ async def test_stream_from_thread_surfaces_errors():
 def test_short_answers_are_kept_in_games_and_expected_words_are_recognised():
     from tutor.audio.stt import drop_reason, expected_prompt, says_expected
 
-    unsure = raw("Wind.", words=(RawWord(" Wind.", 0, 0.3, 0.28),))
+    unsure = raw("Wind.", words=(RawWord(" Wind.", 0, 0.3, 0.28),), logprob=-1.1)
     assert drop_reason(unsure, 0.6, 2.4) == "noise"
     assert drop_reason(unsure, 0.6, 2.4, short_answers=True) == ""
     assert not postprocess(unsure, 0.6, 2.4, True).is_empty
