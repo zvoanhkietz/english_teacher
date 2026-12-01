@@ -132,7 +132,7 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await expect(today.locator(".today-xp").first()).toHaveText(/^\+\d+ XP$/);
   await expect(page.getByTestId("daily-bonus")).toContainText("Đủ cả ba: +30 XP");
   // effort (XP, the week's quest) and competency are two separate cards
-  await expect(page.getByTestId("effort")).toContainText(/Tầng 1\/10/);
+  await expect(page.getByTestId("effort")).toContainText(/Lv 1\/10/);
   await expect(page.getByTestId("quest")).toContainText("Tuần này");
   await expect(page.getByTestId("competency")).toContainText("Năng lực");
   await page.getByTestId("effort").screenshot({ path: "test-results/effort.png" });
@@ -155,7 +155,7 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await page.screenshot({ path: "test-results/roadmap.png", fullPage: true });
   await page.getByRole("link", { name: "Huy hiệu", exact: true }).click();
   await expect(page.getByTestId("badges").locator(".badge-tile").first()).toBeVisible();
-  await expect(page.getByTestId("xp-bar").first()).toContainText(/Tầng 1\/10/);
+  await expect(page.getByTestId("xp-bar").first()).toContainText(/Lv 1\/10/);
   await page.screenshot({ path: "test-results/badges.png", fullPage: true });
   await page.getByRole("link", { name: "Trang chủ" }).click();
   await page.screenshot({ path: "test-results/home.png" });

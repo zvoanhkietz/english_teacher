@@ -4,9 +4,11 @@
  * The call screen stays in the document while hidden so the avatar and the audio pipeline are
  * loaded only once; during a lesson the frame steps aside so the call fills the screen.
  */
+
 import type { RouteName } from "../router";
 import { coin } from "./coin";
 import { el } from "./dom";
+import { dragonArt } from "./dragon";
 import { type LineIcon, lineIcon } from "./icons";
 import { credit, vnd } from "./statement";
 import { themeButton } from "./theme";
@@ -159,9 +161,15 @@ export function buildShell(call: HTMLElement): ShellElements {
 }
 
 /** A chip in the top bar; `unit` is dropped on narrow phones ("20 000 credit" → "20 000"). */
-function chip(name: LineIcon, text: string, tone: string, label: string, unit = ""): HTMLElement {
+function chip(
+  icon: LineIcon | Node,
+  text: string,
+  tone: string,
+  label: string,
+  unit = "",
+): HTMLElement {
   return el("span", { class: `stat-chip ${tone}`, title: label, "aria-label": label }, [
-    lineIcon(name, 16),
+    typeof icon === "string" ? lineIcon(icon, 16) : icon,
     el("span", { class: "chip-text" }, [
       el("span", { text }),
       ...(unit ? [el("span", { class: "chip-unit", text: unit })] : []),
@@ -192,7 +200,7 @@ export function renderShell(ui: ShellElements, vm: ShellView): void {
     vm.xp && vm.profileName !== null
       ? [
           chip("flame", `${vm.xp.streakDays}`, "coral", `Chuỗi ${vm.xp.streakDays} ngày`, " ngày"),
-          chip("star", vm.xp.chipText, "sun", vm.xp.title),
+          chip(dragonArt(vm.xp.stage, 22), vm.xp.chipText, "sun", vm.xp.title),
         ]
       : [];
   ui.railXp.replaceChildren(...chips);

@@ -23,6 +23,7 @@ from tutor.learner.checkpoint import (
     breakthrough_task,
 )
 from tutor.learner.competency_service import CompetencyService, local_day
+from tutor.learner.dragon import stage_name
 from tutor.learner.missions import Mission
 from tutor.learner.models import Profile
 from tutor.learner.report import CEFR_ORDER
@@ -101,7 +102,7 @@ class ExamService:
             title_vi=task.title_vi,
             created_at=self._clock().isoformat(),
             brief_en=task.brief_en,
-            why_vi="Để biết bạn đang ở bậc nào trong từng kỹ năng",
+            why_vi="Để biết trình độ của bạn ở từng kỹ năng",
             source="exam",
             kind=PLACEMENT,
         )
@@ -122,7 +123,7 @@ class ExamService:
             title_vi=task.title_vi,
             created_at=self._clock().isoformat(),
             brief_en=task.brief_en,
-            why_vi=f"Đạt thì cả sáu kỹ năng được mở bậc {level}",
+            why_vi=f"Đạt thì rồng lớn thành {stage_name(way.to_band)}: sáu kỹ năng mở {level}",
             source="exam",
             kind=BREAKTHROUGH,
             band=way.to_band,

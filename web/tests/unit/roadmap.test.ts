@@ -59,7 +59,7 @@ describe("roadmap page", () => {
     const root = document.createElement("div");
     const on = { onSelect: vi.fn(), onPractice: vi.fn(), onRetry: vi.fn() };
     renderRoadmap(root, vm, on);
-    expect(root.textContent).toContain("Trạm này chưa mở");
+    expect(root.textContent).toContain("Kỹ năng này chưa mở");
     (root.querySelector("[data-testid=practice-skill]") as HTMLButtonElement).click();
     expect(on.onPractice).toHaveBeenCalledWith("c", "free_talk");
     const choices = [...root.querySelectorAll(".practice-choice")].map((b) => b.textContent);

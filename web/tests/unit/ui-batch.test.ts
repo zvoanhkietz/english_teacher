@@ -80,7 +80,7 @@ describe("info tips", () => {
     btnA?.click();
     expect(popA.hidden).toBe(false);
     expect(btnA?.getAttribute("aria-expanded")).toBe("true");
-    expect(popA.textContent).toContain("Bậc = bạn nói được tới đâu");
+    expect(popA.textContent).toContain("Rồng của bạn = trình độ chung");
     btnB?.click();
     expect(popA.hidden).toBe(true); // the other one closed
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
@@ -219,10 +219,10 @@ describe("badges", () => {
       "Chuỗi hiện tại: 2/7 ngày liên tiếp có buổi học được tính.",
     ]);
     expect(howToEarn("level_5", "Lên cấp 5", summary, false)[1]).toBe(
-      "Huy hiệu của thang cấp cũ (cấp 5).",
+      "Huy hiệu của thang XP cũ (Lv 5).",
     );
     expect(howToEarn("realm_B1", "Vượt ải B1", summary, false)[1]).toBe(
-      "Bạn đang ở thanh XP A2, tầng 3/10.",
+      "Rồng của bạn: Fledgling, Lv 3/10.",
     );
     expect(howToEarn("roadmap_B1", "x", summary, false)[1]).toContain("Lộ trình");
     expect(howToEarn("first_lesson", "x", summary, true)[1]).toBe("Bạn đã có huy hiệu này.");

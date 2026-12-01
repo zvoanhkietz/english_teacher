@@ -1,6 +1,8 @@
 /** Effort: the XP level, badges (earned ones bright, the rest dimmed) and the XP ledger. */
+
 import type { Game, GameSummary, LedgerEntry } from "../api/schemas";
 import { el, replaceChildren } from "../ui/dom";
+import { dragonArt, stageName } from "../ui/dragon";
 import { badgeLook, lineIcon } from "../ui/icons";
 import { infoTip } from "../ui/info-tip";
 import { loadMoreButton } from "../ui/load-more";
@@ -10,7 +12,7 @@ import { errorBox } from "./profiles";
 
 export const LEDGER_NOTE =
   "XP là điểm nỗ lực: có khi đạt nhiệm vụ, mất khi trượt, bỏ dở hoặc học thiếu ngày đã cam kết. " +
-  "Mất XP có thể tụt tầng, nhưng không bao giờ tụt bậc. Mỗi ngày XP tính đủ tới 250, một nửa tới 400.";
+  "Mất XP có thể tụt Lv, nhưng rồng không bao giờ nhỏ lại. Mỗi ngày XP tính đủ tới 250, một nửa tới 400.";
 
 export interface BadgeTile {
   readonly id: string;
@@ -39,11 +41,11 @@ export function howToEarn(
     lines.push(`Chuỗi hiện tại: ${summary.streak}/${streak} ngày liên tiếp có buổi học được tính.`);
   }
   const level = /^level_(\d+)$/.exec(id);
-  if (level?.[1]) lines.push(`Huy hiệu của thang cấp cũ (cấp ${level[1]}).`);
+  if (level?.[1]) lines.push(`Huy hiệu của thang XP cũ (Lv ${level[1]}).`);
   if (id.startsWith("realm_")) {
-    lines.push(`Bạn đang ở thanh XP ${summary.realm}, tầng ${summary.level}/${summary.floors}.`);
+    lines.push(`Rồng của bạn: ${stageName(summary.realm)}, Lv ${summary.level}/${summary.floors}.`);
   }
-  if (id.startsWith("roadmap_")) lines.push("Xem tiến độ từng trạm ở trang Lộ trình.");
+  if (id.startsWith("roadmap_")) lines.push("Xem tiến độ từng kỹ năng ở trang Lộ trình.");
   return lines;
 }
 
@@ -167,10 +169,11 @@ export function renderBadges(
   ]);
 }
 
-/** A round medal with the badge's line icon. */
+/** A round medal with the badge's line icon (a dragon stage: its drawing). */
 export function badgeMedal(id: string): HTMLElement {
   const look = badgeLook(id);
+  const stage = /^realm_([A-C][12])$/.exec(id)?.[1];
   return el("span", { class: `badge-medal ${look.tone}`, "aria-hidden": "true" }, [
-    lineIcon(look.icon, 26),
+    stage ? dragonArt(stage, 40) : lineIcon(look.icon, 26),
   ]);
 }

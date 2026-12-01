@@ -1,4 +1,5 @@
-/** What each roadmap level means, in a few plain words (the CEFR codes alone say nothing). */
+/** What each roadmap level means, in a few plain words (the CEFR codes alone say nothing). The
+ *  level is shown as the stage of the learner's dragon (ui/dragon.ts). */
 import type { LineIcon } from "../ui/icons";
 
 export interface LevelInfo {
@@ -7,9 +8,6 @@ export interface LevelInfo {
   readonly meaning: string;
   readonly icon: LineIcon;
   readonly tone: string;
-  /** How the learner travels this stretch of the road: bicycle -> scooter -> ... -> plane. */
-  readonly vehicle: LineIcon;
-  readonly vehicleName: string;
 }
 
 export const LEVELS: readonly LevelInfo[] = [
@@ -19,8 +17,6 @@ export const LEVELS: readonly LevelInfo[] = [
     meaning: "Chào hỏi, giới thiệu bản thân, hỏi đáp câu ngắn.",
     icon: "sparkles",
     tone: "teal",
-    vehicle: "bike",
-    vehicleName: "Xe đạp",
   },
   {
     code: "A2",
@@ -28,8 +24,6 @@ export const LEVELS: readonly LevelInfo[] = [
     meaning: "Kể chuyện hằng ngày, mua sắm, hỏi đường.",
     icon: "chat",
     tone: "sky",
-    vehicle: "moped",
-    vehicleName: "Xe máy",
   },
   {
     code: "B1",
@@ -37,8 +31,6 @@ export const LEVELS: readonly LevelInfo[] = [
     meaning: "Kể trải nghiệm, nêu ý kiến, xoay xở khi đi du lịch.",
     icon: "trend",
     tone: "violet",
-    vehicle: "motorbike",
-    vehicleName: "Mô tô",
   },
   {
     code: "B2",
@@ -46,8 +38,6 @@ export const LEVELS: readonly LevelInfo[] = [
     meaning: "Tranh luận, trình bày ý tưởng, nghe tốc độ thật.",
     icon: "mountain",
     tone: "coral",
-    vehicle: "car",
-    vehicleName: "Ô tô",
   },
   {
     code: "C1",
@@ -55,8 +45,6 @@ export const LEVELS: readonly LevelInfo[] = [
     meaning: "Nói tự nhiên, linh hoạt như trong công việc thật.",
     icon: "star",
     tone: "sun",
-    vehicle: "plane",
-    vehicleName: "Máy bay",
   },
 ];
 
@@ -67,8 +55,6 @@ export const FINISH: LevelInfo = {
   meaning: "Đã đi hết lộ trình: giữ phong độ bằng các buổi trò chuyện.",
   icon: "finish",
   tone: "sun",
-  vehicle: "rocket",
-  vehicleName: "Tên lửa",
 };
 
 export function levelInfo(code: string | null | undefined): LevelInfo | null {

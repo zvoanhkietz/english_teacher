@@ -54,7 +54,8 @@ function sentence(text: string): string {
 function kindOf(brief: ChallengeBrief, exam: boolean): string {
   if (brief.kind === "placement") return "Bài xếp lớp";
   if (brief.kind === "final") return "Thi cuối khoá";
-  if (exam || brief.kind === "checkpoint") return "Bài kiểm tra lên bậc";
+  if (brief.kind === "breakthrough") return "Thi lên giai đoạn mới";
+  if (exam || brief.kind === "checkpoint") return "Bài kiểm tra";
   return MISSION_TYPE_VI[brief.type] ?? "Thử thách";
 }
 

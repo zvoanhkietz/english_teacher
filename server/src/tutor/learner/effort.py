@@ -22,7 +22,7 @@ from tutor.learner.criteria import MissionResult
 
 # the bar of each band (A1, A2, B1, B2, C1); C2 keeps C1's
 REALM_XP = (4_400, 6_600, 8_800, 11_000, 13_200)
-FLOORS = 10  # a bar is climbed floor by floor ("B1 · Tầng 6/10")
+FLOORS = 10  # a bar is climbed level by level ("Flyer · Lv 6/10")
 DAILY_FULL_XP = 250  # a day's XP counts in full up to here ...
 DAILY_HALF_XP = 400  # ... at half up to here, then not at all
 CAPPED_REASONS = ("mission_done", "mission_excellent", "free_practice")

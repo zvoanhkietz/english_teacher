@@ -20,10 +20,10 @@ Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Clau
 | Màn hình | Có gì |
 |---|---|
 | Chọn hồ sơ | Mỗi người (ví dụ bố và con) một hồ sơ trên máy, không mật khẩu |
-| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung, vòng ngưỡng vượt ải trên radar) và thẻ **Nỗ lực** (thanh XP của bậc, tầng, nhiệm vụ tuần) tách riêng; thẻ **Vượt ải** (còn thiếu gì, nút vào thi); ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit (icon đồng xu) trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
+| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung, vòng ngưỡng để thi trên radar) và thẻ **Nỗ lực** (con rồng của bạn, thanh XP "Fledgling · Lv 6/10", nhiệm vụ tuần) tách riêng; thẻ **Thi lên giai đoạn mới** (còn thiếu gì, nút vào thi); ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit (icon đồng xu) trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
 | Buổi học | Cuộc gọi với Emma; thẻ nhiệm vụ phía trên nhân vật (ẩn được); thanh tiến độ buổi; nút Gợi ý; kết thúc sớm thì app hỏi lại và nói rõ sẽ mất gì. Khi **thi**: khung chat bị khoá ở trạng thái đóng và không có gợi ý |
 | Báo cáo buổi | Vòng điểm tổng; nhiệm vụ ĐẠT hay CHƯA ĐẠT so với ngưỡng; từng kỹ năng thay đổi bao nhiêu điểm và vì bằng chứng nào; điểm nổi bật và việc cần luyện; sổ XP của buổi; huy hiệu mới; chi tiết và lời thoại gập lại |
-| Lộ trình | Con đường zigzag từ trên xuống, 32 trạm kỹ năng nghe–nói từ A1 đến B2; mỗi cấp có tên, ý nghĩa và một phương tiện (xe đạp → xe máy → mô tô → ô tô → máy bay); trạm đầy dần theo điểm, đạt 70 là xong; bấm một trạm để chọn kiểu luyện |
+| Lộ trình | Con đường zigzag từ trên xuống, 32 kỹ năng nghe–nói từ A1 đến B2; mỗi đoạn đường là một giai đoạn của con rồng (Hatchling → Fledgling → Flyer → Soarer → Legend) kèm tên và ý nghĩa; mỗi kỹ năng đầy dần theo điểm, đạt 70 là xong; bấm một kỹ năng để chọn kiểu luyện |
 | Sổ tay | Lỗi hay mắc (kèm câu đúng) và từ mới gom từ mọi buổi; nút "Ôn từ mới" (trò Đoán từ) và "Sửa lỗi hay mắc" (Phản xạ nhanh) |
 | Lịch sử | Mọi buổi kèm điểm, biểu đồ 20 buổi gần nhất |
 | Huy hiệu | Huy hiệu đã có và chưa có, sổ cộng/trừ XP |
@@ -50,14 +50,14 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 ## Trí nhớ, chấm điểm, game
 
 - **Trí nhớ.** Emma nhớ tên, nghề, sở thích, những điều bạn kể (tự ghi chú), nhận xét buổi trước và lỗi hay lặp lại. Đầu buổi Emma nhắc một điều cần luyện từ buổi trước.
-- **Chấm điểm một buổi.** Sau mỗi buổi (từ 3 lượt nói và 1,5 phút trở lên) app gọi Claude **thêm một lần**. Claude ước lượng **bậc tuyệt đối** của từng kỹ năng trong buổi đó (không còn chấm "so với trình độ hiện tại"), kèm một câu bằng chứng. Phần còn lại là số đo trên máy. Chấm lỗi thì vẫn có số đo và nút "Chấm lại"; khi mở lại app, buổi chưa chấm sẽ được chấm bù.
-- **Nhiệm vụ.** Tám loại: Trò chuyện, Đóng vai, Nghe kể chuyện, Nói theo, Đoán từ, Phản xạ nhanh, Kể theo tranh, Hỏi lại cho rõ. Trước mỗi nhiệm vụ app hiện cách chơi, **điều kiện đạt ở bậc của bạn** và XP được, mất; bấm "Bắt đầu" mới vào học. Emma báo kết quả từng vòng, app tự tính điểm. Trong trò có câu trả lời ngắn, app báo trước cho bộ nhận dạng giọng nói từ đang chờ, để một tiếng "Went!" không bị coi là tạp âm.
+- **Chấm điểm một buổi.** Sau mỗi buổi (từ 3 lượt nói và 1,5 phút trở lên) app gọi Claude **thêm một lần**. Claude ước lượng **trình độ tuyệt đối** (A1…C1) của từng kỹ năng trong buổi đó (không còn chấm "so với trình độ hiện tại"), kèm một câu bằng chứng. Phần còn lại là số đo trên máy. Chấm lỗi thì vẫn có số đo và nút "Chấm lại"; khi mở lại app, buổi chưa chấm sẽ được chấm bù.
+- **Nhiệm vụ.** Tám loại: Trò chuyện, Đóng vai, Nghe kể chuyện, Nói theo, Đoán từ, Phản xạ nhanh, Kể theo tranh, Hỏi lại cho rõ. Trước mỗi nhiệm vụ app hiện cách chơi, **điều kiện đạt ở trình độ của bạn** và XP được, mất; bấm "Bắt đầu" mới vào học. Emma báo kết quả từng vòng, app tự tính điểm. Trong trò có câu trả lời ngắn, app báo trước cho bộ nhận dạng giọng nói từ đang chờ, để một tiếng "Went!" không bị coi là tạp âm.
 - **Chấm phát âm.** Khi Emma nhờ bạn đọc một từ hay một câu (mọi câu "Say: …" trong bài Nói theo, hoặc khi Emma mở một lượt luyện trong lúc trò chuyện, ví dụ bạn nói "giúp tôi luyện từ thirty-three"), một model nhận dạng âm vị chạy trên máy so từng âm bạn phát ra với câu đó. Trên màn hình gọi hiện thẻ kết quả: câu được tô theo từng từ, % âm rõ, một âm nên luyện lại và mẹo đặt lưỡi, môi. Emma nhận cùng kết quả trước khi trả lời nên sửa đúng âm đó, cho thử lại tối đa hai lần rồi đi tiếp. Cần phần này vì Whisper chép theo nghĩa: bạn nói "lefreshing" nó vẫn ghi "refreshing". Kết quả là gợi ý để thử lại, không phải phán quyết: bộ chấm bắt tốt các lỗi sh→s, r→l, th→t, mất âm cuối, i ngắn/dài, nhưng hay sót th→s và có lúc báo nhầm. Lời nói tự do không được chấm âm. Tắt bằng `TUTOR_PRONUNCIATION=false` (đỡ ~1,3 GB bộ nhớ). Code: `server/src/tutor/audio/pronunciation.py`, `pron_feedback.py`, `pron_engine.py`.
 - **Hai sổ.** Điểm số chia làm hai sổ không bao giờ trộn vào nhau: **Năng lực** (bạn làm được gì) và **Nỗ lực** (bạn đã làm bao nhiêu). Xem mục dưới.
 
 ## Năng lực và nỗ lực
 
-**Năng lực** là sáu kỹ năng, mỗi kỹ năng một điểm 0–600 (mỗi 100 điểm là một bậc CEFR, 250 = giữa B1), và một mức chung.
+**Năng lực** là sáu kỹ năng, mỗi kỹ năng một điểm 0–600 (mỗi 100 điểm là một mức CEFR, 250 = giữa B1), và một mức chung.
 
 | Kỹ năng | Đo bằng gì |
 |---|---|
@@ -68,18 +68,18 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 | Từ vựng | Độ đa dạng từ (MTLD), tỉ lệ từ ít gặp, trò Đoán từ |
 | Tương tác | Ước lượng của Claude; trò Hỏi lại cho rõ |
 
-- Mỗi lần đo là một **bằng chứng** có trọng số (bài kiểm tra 1,0 · thử thách 0,8 · Claude chấm buổi có nhiệm vụ 0,6 · số đo 0,5 · Claude chấm buổi tự do 0,4). Điểm chỉ dịch một phần về phía bằng chứng, nên một buổi hay không đủ để lên bậc. Kỹ năng chưa đủ bằng chứng thì chưa hiện số.
-- **Suy giảm.** Sau 7 ngày không luyện một kỹ năng, điểm của nó giảm dần, nhiều nhất một bậc; luyện càng nhiều thì quên càng chậm (chu kỳ bán rã 21–111 ngày). Khi có kỹ năng đang giảm, nhiệm vụ đầu tiên trong ngày là bài ôn giữ kỹ năng đó.
-- **Đỉnh bậc.** Điểm một kỹ năng dừng ở x99 cho đến khi **vượt ải** (xem dưới): không kỹ năng nào lên bậc mới một mình.
-- **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP): không có đạt hay trượt, đo xong thì mỗi kỹ năng có bậc khởi đầu. Không làm thì app vẫn tự xếp sau vài buổi.
+- Mỗi lần đo là một **bằng chứng** có trọng số (bài kiểm tra 1,0 · thử thách 0,8 · Claude chấm buổi có nhiệm vụ 0,6 · số đo 0,5 · Claude chấm buổi tự do 0,4). Điểm chỉ dịch một phần về phía bằng chứng, nên một buổi hay không đủ để lên mức mới. Kỹ năng chưa đủ bằng chứng thì chưa hiện số.
+- **Suy giảm.** Sau 7 ngày không luyện một kỹ năng, điểm của nó giảm dần, nhiều nhất một mức; luyện càng nhiều thì quên càng chậm (chu kỳ bán rã 21–111 ngày). Khi có kỹ năng đang giảm, nhiệm vụ đầu tiên trong ngày là bài ôn giữ kỹ năng đó.
+- **Đỉnh mức.** Điểm một kỹ năng dừng ở x99 cho đến khi rồng lớn thêm một giai đoạn (xem dưới): không kỹ năng nào lên mức mới một mình.
+- **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP): không có đạt hay trượt, đo xong thì mỗi kỹ năng có mức khởi đầu, và con rồng bắt đầu ở giai đoạn ứng với trình độ chung. Không làm thì app vẫn tự xếp sau vài buổi.
 - Mức chung là trung bình có trọng số, không vượt quá kỹ năng yếu nhất 100 điểm. Trình độ CEFR của hồ sơ đi theo mức chung.
 
-**Nỗ lực** là XP. Mỗi bậc là một **ải** có thanh XP riêng chia 10 tầng ("B1 · Tầng 6/10"): A1 4 400 · A2 6 600 · B1 8 800 · B2 11 000 · C1 13 200 XP. Làm nhiệm vụ vừa lấp thanh XP vừa thêm bằng chứng năng lực. XP chỉ đến từ nhiệm vụ được chấm đạt.
+**Nỗ lực** là XP. Trình độ chung được thể hiện bằng **con rồng** của học viên, mỗi mức CEFR một giai đoạn: **Hatchling (A1) → Fledgling (A2) → Flyer (B1) → Soarer (B2) → Legend (C1)**. Mỗi giai đoạn có thanh XP riêng chia 10 Lv ("Flyer · Lv 6/10"): A1 4 400 · A2 6 600 · B1 8 800 · B2 11 000 · C1 13 200 XP. Làm nhiệm vụ vừa lấp thanh XP vừa thêm bằng chứng năng lực. XP chỉ đến từ nhiệm vụ được chấm đạt. Tên giai đoạn nằm ở `web/src/ui/dragon.ts`, hình ở `web/public/dragons/` (vẽ bằng Google Gemini, cắt và tách nền bằng `scripts/spikes/dragon_sheet.py`) (bản đối xứng phía server: `server/src/tutor/learner/dragon.py`); đây là từ duy nhất app dùng để nói "bạn đang ở đâu", mã A1…C1 chỉ là nhãn nhỏ.
 
-**Vượt ải** là cách duy nhất lên bậc mới. Bài vượt ải mở khi thanh XP đã đầy **và** cả sáu kỹ năng đã đo, mỗi kỹ năng từ 70/100 trở lên trong bậc (vòng đứt nét trên radar). Đây là một bài thi đủ sáu kỹ năng ở bậc kế tiếp, khoảng 12 phút, chat khoá, không gợi ý; đạt từ 70 điểm.
-- Đạt: cả sáu kỹ năng mở bậc mới, bắt đầu thanh XP của bậc đó với 400 XP, nhận huy hiệu "Vượt ải".
+**Thi lên giai đoạn mới** là cách duy nhất để rồng lớn lên. Bài thi mở khi thanh XP đã đầy **và** cả sáu kỹ năng đã đo, mỗi kỹ năng từ 70/100 trở lên trong mức hiện tại (vòng đứt nét trên radar). Đây là một bài thi đủ sáu kỹ năng ở mức kế tiếp, khoảng 12 phút, chat khoá, không gợi ý; đạt từ 70 điểm.
+- Đạt: rồng lớn thêm một giai đoạn, cả sáu kỹ năng mở mức mới, thanh XP mới bắt đầu với 400 XP, nhận huy hiệu của giai đoạn đó.
 - Trượt: mất 30% thanh XP, chờ 3 ngày và lấp đầy thanh lại. Bỏ dở hoặc đo chưa đủ để chấm: không mất gì, bài vẫn mở.
-- Trong khoá học, vượt ải vào bậc đích là đạt khoá học (tất toán ngay). Thi cuối khoá cũng là vượt ải vào bậc đích.
+- Trong khoá học, lên tới giai đoạn của mục tiêu là đạt khoá học (tất toán ngay). Thi cuối khoá cũng là bài thi lên giai đoạn đó.
 
 | Việc | XP |
 |---|---|
@@ -93,20 +93,20 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 | Nhiệm vụ không đạt / bỏ dở | −30% / −50% XP của nhiệm vụ đó |
 | Tuần học thiếu so với cam kết | −40 mỗi ngày thiếu, −100 vì hụt nhiệm vụ tuần |
 
-- **Càng giỏi càng khó.** Điều kiện đạt lấy theo bậc của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
+- **Càng giỏi càng khó.** Điều kiện đạt lấy theo mức của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
 - Lần thứ ba trong ngày của cùng một loại nhiệm vụ chỉ còn nửa XP. Nghe kể chuyện từ A2 trở lên mà mở khung chat thì còn nửa XP.
 - **Chống cày.** XP nhiệm vụ mỗi ngày tính đủ tới 250, một nửa tới 400, sau đó 0 (thưởng bộ ba, nhiệm vụ tuần và các khoản trừ không bị trần). Học tiếp vẫn được và vẫn tính năng lực; chỉ thanh XP dừng. Nhiệm vụ giao tiếp (Trò chuyện 70, Đóng vai 100) cho nhiều XP hơn bài luyện ngắn (40).
-- XP mất có thể làm tụt tầng, không bao giờ tụt bậc. Thanh đầy thì XP thêm không vào thanh nữa: lúc đó việc cần làm là đưa kỹ năng tới ngưỡng và vượt ải.
-- XP kiếm theo luật cũ được đặt lên thanh của bậc hiện tại (một dòng "chuyển đổi" trong sổ).
+- XP mất có thể làm tụt Lv, nhưng rồng không bao giờ nhỏ lại. Thanh đầy thì XP thêm không vào thanh nữa: lúc đó việc cần làm là đưa kỹ năng tới ngưỡng rồi thi.
+- XP kiếm theo luật cũ được đặt lên thanh của giai đoạn hiện tại (một dòng "chuyển đổi" trong sổ).
 - Con số nằm trong `server/src/tutor/learner/effort.py` và `checkpoint.py`; chạy thử năm kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`. Học đều 5 ngày/tuần (3 nhiệm vụ/ngày) được khoảng 1 260 XP/tuần, đầy thanh A1 sau 4 tuần; cày 10 bài luyện ngắn mỗi ngày chỉ được 33 XP mỗi nhiệm vụ (học đều: 84).
 
 ## Credit và khoá học
 
 1 credit = 1 000 đ. Trong giai đoạn dùng thử, mỗi hồ sơ được tặng **20 000 credit**. Không có tiền thật nào đi qua app.
 
-- **Đăng ký khoá học:** chọn bậc đích, số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
+- **Đăng ký khoá học:** chọn mục tiêu (giai đoạn rồng, ví dụ Soarer · B2), số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
 - **Trong khoá:** mỗi buổi có nói trừ 10 credit phí dùng AI (tối đa 4 buổi tính phí mỗi ngày). Không có khoá thì phí này trừ thẳng vào ví.
-- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Vượt ải vào bậc đích trước đó cũng là đạt khoá. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
+- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới mục tiêu). Đủ sáu kỹ năng ở mức mục tiêu, đạt từ 70 điểm. Lên tới giai đoạn mục tiêu trước đó cũng là đạt khoá. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
 - **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
 - Con số nằm trong `server/src/tutor/learner/tuition.py`.
 

@@ -5,7 +5,9 @@
  *
  * `sceneryLayout` is pure (positions only); `renderScenery` draws it behind the road.
  */
+
 import { el } from "../ui/dom";
+import { stageName } from "../ui/dragon";
 import type { LevelBlock, RoadNode } from "./roadmap";
 
 export type Prop =
@@ -163,7 +165,7 @@ function signsOf(levels: readonly LevelBlock[], nodes: readonly RoadNode[], widt
   const stations = nodes.filter((n) => n.kind === "station");
   return stations.map((n, i) => {
     const left = levels.length - i; // stretches still to drive, this one included
-    const text = left <= 1 ? "Chặng cuối" : `Còn ${left} chặng`;
+    const text = left <= 1 ? "Giai đoạn cuối" : `Còn ${left} giai đoạn`;
     const y = n.y + 116;
     // on the side the road is not on at that height, so it never covers a stop's name
     return { y, left: roadSide(nodes, y, width) > 0, text };
@@ -251,7 +253,10 @@ function gate(g: Gate): HTMLElement {
     el("div", { class: `road-gate${g.open ? " open" : ""}`, title: label }, [
       el("span", { class: "gate-post" }),
       el("span", { class: "gate-arm" }),
-      el("span", { class: "gate-label", text: g.open ? `✓ ${g.to}` : `Thi lên ${g.to}` }),
+      el("span", {
+        class: "gate-label",
+        text: g.open ? `✓ ${stageName(g.to)}` : `Thi lên ${stageName(g.to)}`,
+      }),
     ]),
     50,
     g.y,

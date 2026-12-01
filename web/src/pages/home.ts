@@ -3,6 +3,7 @@
  * streak, minutes today, XP this week), the day's three missions, and two separate books:
  * effort (XP, the week's quest) and competency (what they can do). Few words, many pictures.
  */
+
 import type { Home } from "../api/schemas";
 import { activityChart, type DayBar, dayBars } from "../ui/activity";
 import { type CompetencyShown, competencyBody, SKILL_LOOK } from "../ui/competency";
@@ -14,6 +15,7 @@ import {
   NO_COURSE_ACTIONS,
 } from "../ui/course";
 import { el, replaceChildren } from "../ui/dom";
+import { dragonArt, stageName } from "../ui/dragon";
 import {
   type EffortView,
   effortBody,
@@ -40,6 +42,8 @@ import { errorBox } from "./profiles";
 export interface StatTile {
   readonly key: string;
   readonly icon: LineIcon;
+  /** A drawing in place of the icon: the learner's dragon (A1..C1) on the level tile. */
+  readonly dragon?: string;
   readonly tone: string;
   readonly value: string;
   readonly label: string;
@@ -74,7 +78,7 @@ export function goalCard(goal: NonNullable<Home["goal"]>): GoalCard {
         ? "Đúng nhịp"
         : "Cần tăng tốc";
   return {
-    title: `Mục tiêu: ${goal.target}${info ? ` · ${info.name}` : ""}`,
+    title: `Mục tiêu: ${stageName(goal.target)} (${goal.target})${info ? ` · ${info.name}` : ""}`,
     meaning: info?.meaning ?? "",
     timeText: goal.achieved
       ? "Đặt mục tiêu mới trong Cài đặt nhé."
@@ -162,8 +166,9 @@ function stats(home: Home): StatTile[] {
       key: "level",
       icon: "star",
       tone: "sun",
-      value: game ? `${game.realm} · ${game.level}/${game.floors}` : "A1 · 1/10",
-      label: "tầng · nỗ lực",
+      dragon: game?.realm ?? "A1",
+      value: game ? `Lv ${game.level}/${game.floors}` : "Lv 1/10",
+      label: stageName(game?.realm ?? "A1"),
       percent: game ? Math.round((game.bar / Math.max(1, game.barNeeded)) * 100) : 0,
     },
     {
@@ -350,7 +355,9 @@ function statRow(tiles: readonly StatTile[]): HTMLElement {
     { class: "stat-row" },
     tiles.map((t) => {
       const children: Node[] = [
-        el("span", { class: `icon-badge ${t.tone}` }, [lineIcon(t.icon, 20)]),
+        t.dragon
+          ? el("span", { class: "icon-badge dragon-badge" }, [dragonArt(t.dragon, 34)])
+          : el("span", { class: `icon-badge ${t.tone}` }, [lineIcon(t.icon, 20)]),
         el("strong", { class: "stat-value", text: t.value }),
         el("span", { class: "stat-label", text: t.label }),
       ];
@@ -370,9 +377,10 @@ function stationCard(s: Station, onOpen?: () => void): HTMLElement {
       "span",
       {
         class: `station-dot${i < s.index ? " passed" : ""}${i === s.index ? " here" : ""}`,
-        title: `${lv.code} · ${lv.name}`,
+        title: `${stageName(lv.code)} · ${lv.code} · ${lv.name}`,
+        "data-stage": lv.code,
       },
-      [el("span", { text: lv.code })],
+      [dragonArt(lv.code, 30), el("span", { class: "station-dot-code", text: lv.code })],
     ),
   );
   const fill = el("span", { class: "mini-fill" });
@@ -383,7 +391,7 @@ function stationCard(s: Station, onOpen?: () => void): HTMLElement {
   ]);
   if (onOpen) open.addEventListener("click", onOpen);
   return card(
-    `Trạm ${s.info.code} · ${s.info.name}`,
+    `${stageName(s.info.code)} (${s.info.code}) · ${s.info.name}`,
     "route",
     s.info.tone,
     [
@@ -407,7 +415,7 @@ function goalSection(goal: GoalCard | null, onSet?: () => void): HTMLElement {
     ]);
     if (onSet) set.addEventListener("click", onSet);
     return card(
-      "Bạn muốn đạt bậc nào?",
+      "Bạn muốn đạt trình độ nào?",
       "flag",
       "sun",
       [

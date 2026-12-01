@@ -2,15 +2,19 @@
  * Effort: the XP bar, the effort level, the streak and the XP ledger (pure view functions +
  * small renderers). XP says what the learner did, never what they can do (ui/competency.ts).
  */
+
 import type { GameSummary, LedgerEntry } from "../api/schemas";
 import { el } from "./dom";
+import { nextStageName, stageName } from "./dragon";
 import { lineIcon } from "./icons";
 
 export interface XpBarView {
   readonly levelText: string;
-  /** The short name for the top bar on a phone ("B1 6/10"). */
+  /** The learner's band (A1..C1): which dragon to draw. */
+  readonly stage: string;
+  /** The short name for the top bar on a phone ("Lv 6"). */
   readonly chipText: string;
-  /** The long name, where there is room ("B1 · Tầng 6/10"). */
+  /** The long name, where there is room ("Flyer · Lv 6/10"). */
   readonly title: string;
   readonly xpText: string;
   readonly percent: number;
@@ -18,15 +22,18 @@ export interface XpBarView {
   readonly streakDays: string;
 }
 
-/** The XP bar of the learner's band, climbed floor by floor ("B1 · Tầng 6/10"). */
+/** The XP bar of the learner's dragon stage, climbed level by level ("Flyer · Lv 6/10"). */
 export function xpBarView(g: GameSummary): XpBarView {
   const needed = Math.max(1, g.barNeeded);
-  const floor = `${g.realm} · Tầng ${g.level}/${g.floors}`;
+  const name = `${stageName(g.realm)} · Lv ${g.level}/${g.floors}`;
+  const next = nextStageName(g.realm);
+  const waiting = next ? `chờ thi lên ${next}` : "rồng đã trưởng thành";
   return {
-    levelText: floor,
-    chipText: `${g.realm} ${g.level}/${g.floors}`,
-    title: floor,
-    xpText: g.full ? `Thanh đầy (${g.bar} XP) · chờ vượt ải` : `${g.bar}/${needed} XP`,
+    levelText: name,
+    stage: g.realm,
+    chipText: `Lv ${g.level}`,
+    title: name,
+    xpText: g.full ? `Thanh đầy (${g.bar} XP) · ${waiting}` : `${g.bar}/${needed} XP`,
     percent: Math.max(0, Math.min(100, Math.round((g.bar / needed) * 100))),
     streakText: g.streak > 0 ? `Chuỗi ${g.streak} ngày` : "",
     streakDays: String(g.streak),
@@ -73,11 +80,11 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   weekly_quest: () => "Hoàn thành nhiệm vụ tuần",
   weekly_missed: () => "Tuần trước chưa xong nhiệm vụ tuần",
   missed_days: (d) => `Tuần trước thiếu ${d || "vài"} ngày học đã cam kết`,
-  migrated: () => "Chuyển sang thanh XP theo bậc",
-  breakthrough_passed: () => "Vượt ải: mở bậc mới",
-  breakthrough_failed: () => "Chưa qua bài vượt ải",
-  checkpoint_passed: () => "Qua bài kiểm tra lên bậc",
-  checkpoint_failed: () => "Chưa qua bài kiểm tra lên bậc",
+  migrated: () => "Chuyển sang thanh XP của rồng",
+  breakthrough_passed: () => "Rồng lớn thêm một giai đoạn",
+  breakthrough_failed: () => "Chưa qua bài thi lên giai đoạn mới",
+  checkpoint_passed: () => "Qua bài kiểm tra kỹ năng",
+  checkpoint_failed: () => "Chưa qua bài kiểm tra kỹ năng",
   placement_done: () => "Hoàn thành bài xếp lớp",
   final_passed: () => "Đạt bài thi cuối khoá",
   final_failed: () => "Chưa đạt bài thi cuối khoá",
@@ -127,7 +134,7 @@ export function ledgerLine(entry: LedgerEntry): LedgerLine {
 /** Why a line moved less than its rule says: the bar was empty or full, or the day's XP. */
 function ledgerNote(entry: LedgerEntry): string {
   if (entry.delta < 0 && entry.applied !== entry.delta) {
-    return `(luật trừ ${signed(entry.delta)}, thanh XP đã về đầu bậc)`;
+    return `(luật trừ ${signed(entry.delta)}, thanh XP đã về Lv 1)`;
   }
   if (entry.delta > 0 && entry.applied !== entry.delta) {
     return `(luật cộng ${signed(entry.delta)}, thanh XP đã đầy)`;

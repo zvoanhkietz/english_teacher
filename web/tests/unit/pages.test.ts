@@ -257,7 +257,7 @@ describe("home", () => {
         canStart: true,
       },
     ]);
-    expect(vm.effort?.bar.title).toBe("A2 · Tầng 2/10");
+    expect(vm.effort?.bar.title).toBe("Fledgling · Lv 2/10");
     expect(vm.startLabel).toBe("Nói tự do");
   });
 
@@ -342,7 +342,7 @@ describe("lesson detail", () => {
   it("shows the recap, the corrections and the transcript as plain text", () => {
     const vm = lessonDetailView(detail, NOW, null);
     expect(vm.title).toBe("Buổi học Hôm nay 09:05");
-    expect(vm.meta).toBe("10 phút · 12 lượt nói · Bậc B1");
+    expect(vm.meta).toBe("10 phút · 12 lượt nói · Flyer · B1");
     const root = document.createElement("div");
     const on = {
       onBack: vi.fn(),
@@ -403,9 +403,10 @@ describe("shell", () => {
       profileHue: 120,
       lessonActive: false,
       xp: {
-        levelText: "A2 · Tầng 2/10",
-        chipText: "A2 2/10",
-        title: "A2 · Tầng 2/10",
+        levelText: "Fledgling · Lv 2/10",
+        chipText: "Lv 2",
+        stage: "A2",
+        title: "Fledgling · Lv 2/10",
         xpText: "10/170 XP",
         percent: 6,
         streakText: "",
@@ -418,7 +419,7 @@ describe("shell", () => {
     expect(ui.links.home.classList.contains("active")).toBe(true);
     expect(ui.links.home.getAttribute("aria-current")).toBe("page");
     expect(ui.profileName.textContent).toBe("Kiệt");
-    expect(ui.railXp.querySelector('[aria-label="A2 · Tầng 2/10"]')?.textContent).toBe("A2 2/10");
+    expect(ui.railXp.querySelector('[aria-label="Fledgling · Lv 2/10"]')?.textContent).toBe("Lv 2");
     renderShell(ui, { ...base, route: "lesson", lessonActive: true });
     expect(call.hidden).toBe(false);
     expect(ui.page.hidden).toBe(true);

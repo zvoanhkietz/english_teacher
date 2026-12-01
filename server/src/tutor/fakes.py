@@ -183,7 +183,7 @@ class FakeAsk:
 
     answer: dict[str, object] = field(
         default_factory=lambda: {
-            "reason_vi": "Emma nói quá nhanh so với bậc của học viên.",
+            "reason_vi": "Emma nói quá nhanh so với trình độ của học viên.",
             "notes": [{"kind": "problem", "area": "speed", "text_vi": "Emma nói quá nhanh."}],
             "summary_vi": "Học viên học đều.",
             "actions": [

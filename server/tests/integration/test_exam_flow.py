@@ -185,7 +185,7 @@ async def test_passing_the_breakthrough_opens_the_next_band_and_a_new_bar(env):
     kiet = await service.create_profile("Kiet", "adult")
     await ready_to_break_through(service, clock, kiet.id)
     exam = await service.exams.open(kiet, "breakthrough")
-    assert (exam.kind, exam.band, exam.title_vi) == ("breakthrough", 2, "Vượt ải lên B1")
+    assert (exam.kind, exam.band, exam.title_vi) == ("breakthrough", 2, "Thi lên Flyer (B1)")
     assert (await service.exams.open(kiet, "breakthrough")).id == exam.id  # opened once
     service.grader._evaluator.report = {
         **service.grader._evaluator.report,

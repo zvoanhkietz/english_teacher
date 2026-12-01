@@ -196,7 +196,7 @@ describe("home dashboard", () => {
   it("sums up the day in four tiles and shows the current station", () => {
     const vm = homeView(home, NOW, null);
     expect(vm.stats.map((s) => [s.key, s.value, s.percent])).toEqual([
-      ["level", "A2 · 2/10", 11],
+      ["level", "Lv 2/10", 11],
       ["streak", "3", null],
       ["today", "16/20", 80],
       ["week", "+44", null],
@@ -216,6 +216,16 @@ describe("home dashboard", () => {
     });
     expect(root.querySelector("[data-testid=competency] svg.radar")).not.toBeNull();
     expect(root.querySelectorAll(".station-dot.passed")).toHaveLength(2);
+    // each step of the track is a stage of the dragon, the code only a small caption
+    const dots = [...root.querySelectorAll<HTMLElement>(".station-dot")];
+    expect(dots.map((d) => d.querySelector<SVGSVGElement>(".dragon-art")?.dataset.stage)).toEqual([
+      "A1",
+      "A2",
+      "B1",
+      "B2",
+      "C1",
+    ]);
+    expect(dots[1]?.title).toContain("Fledgling");
     (root.querySelector("[data-testid=station] .ghost") as HTMLButtonElement).click();
     expect(onRoadmap).toHaveBeenCalled();
     expect(root.querySelectorAll(".bar")).toHaveLength(2);
@@ -285,9 +295,10 @@ describe("app frame", () => {
   it("shows streak and level chips, and the big Học button stays off during a lesson", () => {
     const ui = buildShell(el("main"));
     const xp = {
-      levelText: "A2 · Tầng 3/10",
-      chipText: "A2 3/10",
-      title: "A2 · Tầng 3/10",
+      levelText: "Fledgling · Lv 3/10",
+      chipText: "Lv 3",
+      stage: "A2",
+      title: "Fledgling · Lv 3/10",
       xpText: "",
       percent: 0,
       streakText: "",
@@ -311,7 +322,7 @@ describe("the learner's goal", () => {
     const { goalCard, greetingFor } = await import("../../src/pages/home");
     const goal = home.goal as NonNullable<Home["goal"]>;
     expect(goalCard(goal)).toEqual({
-      title: "Mục tiêu: B2 · Lưu loát",
+      title: "Mục tiêu: Soarer (B2) · Lưu loát",
       meaning: "Tranh luận, trình bày ý tưởng, nghe tốc độ thật.",
       timeText: "Còn 17 tuần",
       progressText: "14/18 kỹ năng",

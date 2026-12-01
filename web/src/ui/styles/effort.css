@@ -232,3 +232,10 @@
     grid-column: 1 / -1;
   }
 }
+
+/* the learner's dragon next to its stage and level */
+.effort-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

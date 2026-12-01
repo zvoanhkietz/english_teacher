@@ -55,10 +55,10 @@ export function infoTip(label: string, lines: readonly string[]): HTMLElement {
   return wrap;
 }
 
-/** What "Bậc", "Tầng" and "Vượt ải" mean: the words are never used for the same thing. */
+/** The words for how far a learner is, one meaning each (ui/dragon.ts). */
 export const TERMS: readonly string[] = [
-  "Bậc = bạn nói được tới đâu (A1 → C1). Mỗi kỹ năng có một bậc, và có một bậc chung.",
-  "Tầng = bạn đã luyện bao nhiêu trong bậc: mỗi bậc có một thanh XP chia 10 tầng.",
-  "Vượt ải = bài thi lên bậc kế tiếp, mở khi thanh XP đầy và cả sáu kỹ năng đủ ngưỡng.",
-  "Trạm = một kỹ năng trên Lộ trình.",
+  "Rồng của bạn = trình độ chung: Hatchling (A1) → Fledgling (A2) → Flyer (B1) → Soarer (B2) → Legend (C1).",
+  "Lv 1–10 = bạn đã luyện bao nhiêu ở giai đoạn này (thanh XP).",
+  "Thanh XP đầy và cả sáu kỹ năng đủ ngưỡng thì mở bài thi: đạt là rồng lớn thêm một giai đoạn.",
+  "Mỗi kỹ năng có mã riêng (A1…C1): nó cho biết riêng kỹ năng đó tới đâu.",
 ];

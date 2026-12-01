@@ -61,11 +61,9 @@ describe("one skill", () => {
 
   it("says when only the exam can take it further", () => {
     expect(skillRow(skill("interaction", 199, { atGate: true })).note).toBe(
-      "đỉnh bậc A2: chờ vượt ải lên B1",
+      "đỉnh A2: chờ thi lên Flyer",
     );
-    expect(skillRow(skill("grammar", 599, { atGate: true, band: "C2" })).note).toBe(
-      "đỉnh bậc C2: chờ vượt ải lên C2",
-    );
+    expect(skillRow(skill("grammar", 599, { atGate: true, band: "C2" })).note).toBe("đỉnh C2");
   });
 });
 
@@ -79,8 +77,8 @@ describe("the competency card", () => {
     const top = competencyCardView({ ...LEARNER, skills: [skill("listening", 560)] });
     const svg = competencyRadar(top);
     const shape = svg.querySelector(".tri-shape")?.getAttribute("points") ?? "";
-    // 560 points sit on the C1 ring (radius 78 from the centre at 130), not outside it
-    expect(shape.split(" ")[0]).toBe("130.0,52.0");
+    // 560 points sit on the C1 ring (radius 88 from the centre at 130), not outside it
+    expect(shape.split(" ")[0]).toBe("130.0,42.0");
   });
 
   it("a new learner sees that everything is still being measured", () => {
@@ -99,8 +97,16 @@ describe("the competency card", () => {
     expect(svg.getAttribute("role")).toBe("img");
     expect(svg.querySelector("title")?.textContent).toContain("Nghe 205 B1");
     expect(svg.querySelector("title")?.textContent).toContain("Phát âm đang đo");
-    expect(svg.querySelectorAll("circle")).toHaveLength(6);
+    expect(svg.querySelectorAll("circle.tri-dot")).toHaveLength(6);
     expect(svg.querySelectorAll("circle.pending")).toHaveLength(1);
+    // each ring is labelled with its level, A1 in the middle to C1 outside
+    expect([...svg.querySelectorAll("text.radar-ring")].map((t) => t.textContent)).toEqual([
+      "A1",
+      "A2",
+      "B1",
+      "B2",
+      "C1",
+    ]);
     expect(svg.querySelector(".tri-shape")?.getAttribute("points")?.split(" ")).toHaveLength(6);
   });
 

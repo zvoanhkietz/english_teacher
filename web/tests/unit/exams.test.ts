@@ -148,16 +148,16 @@ describe("exams on the home page", () => {
     expect(breakthroughView({ placement: false, breakthrough: null }, bar)).toBeNull();
     const closed = breakthroughView(exams, bar);
     expect(closed).toMatchObject({
-      title: "Vượt ải lên B1",
+      title: "Thi lên Flyer",
       open: false,
-      xpText: "Thanh XP A2: 3200/6600 XP",
+      xpText: "Thanh XP: 3200/6600 XP",
       skillsText: "Kỹ năng đủ ngưỡng: 4/6",
       button: "Chưa mở",
       threshold: 170,
     });
     expect(closed?.missing.map((m) => m.text)).toEqual(["Ngữ pháp 160/170", "Phát âm đang đo/170"]);
     expect(closed?.note).toBe(
-      "Đạt: cả sáu kỹ năng mở bậc B1, +400 XP vào thanh mới. Trượt: mất 30% thanh XP, thi lại sau 3 ngày.",
+      "Đạt: rồng lớn thành Flyer, cả sáu kỹ năng mở B1, +400 XP vào thanh mới. Trượt: mất 30% thanh XP, thi lại sau 3 ngày.",
     );
     const onStart = vi.fn();
     const shut = breakthroughCard(closed as NonNullable<typeof closed>, onStart);
@@ -181,8 +181,8 @@ describe("exams on the home page", () => {
     const open = breakthroughView(openWay, { ...bar, full: true });
     expect(open).toMatchObject({
       open: true,
-      xpText: "Thanh XP A2: đầy",
-      button: "Vào thi vượt ải",
+      xpText: "Thanh XP: đầy",
+      button: "Vào thi",
     });
     const card = breakthroughCard(open as NonNullable<typeof open>, onStart);
     expect(card.classList.contains("is-open")).toBe(true);
@@ -301,7 +301,7 @@ describe("an exam before, during and after", () => {
     const brief = { type: "shadowing", title: "Kiểm tra lên B1: Phát âm", why: "", xp: 400 };
     const vm = challengeSheetView({ ...brief, kind: "checkpoint" }, examRules);
     expect(vm).toMatchObject({
-      kind: "Bài kiểm tra lên bậc",
+      kind: "Bài kiểm tra",
       exam: true,
       howTitle: "Cách thi",
       passTitle: "Điều kiện đạt",
@@ -395,7 +395,7 @@ describe("an exam before, during and after", () => {
       });
     const failed = missionResultView(detail(exam({ status: "failed" }), judged));
     expect(failed).toMatchObject({
-      title: "Bài kiểm tra lên bậc: Kiểm tra lên B1: Phát âm",
+      title: "Bài kiểm tra: Kiểm tra lên B1: Phát âm",
       verdictText: "CHƯA ĐẠT",
       why: "Được 50 điểm, cần 70 Bài kiểm tra này mở lại sau 3 ngày.",
       scoreText: "50 điểm · cần 70",
@@ -443,13 +443,13 @@ describe("an exam before, during and after", () => {
         at: "",
       }).text;
     expect([line("checkpoint_passed"), line("checkpoint_failed"), line("placement_done")]).toEqual([
-      "Qua bài kiểm tra lên bậc",
-      "Chưa qua bài kiểm tra lên bậc",
+      "Qua bài kiểm tra kỹ năng",
+      "Chưa qua bài kiểm tra kỹ năng",
       "Hoàn thành bài xếp lớp",
     ]);
     expect([line("breakthrough_passed"), line("breakthrough_failed")]).toEqual([
-      "Vượt ải: mở bậc mới",
-      "Chưa qua bài vượt ải",
+      "Rồng lớn thêm một giai đoạn",
+      "Chưa qua bài thi lên giai đoạn mới",
     ]);
   });
 });

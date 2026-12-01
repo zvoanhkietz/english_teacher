@@ -196,7 +196,7 @@ class RoadmapService:
                 title_vi=station.title_vi,
                 skill_id=station.id,
                 brief_en=f"Practise this skill: the learner {station.can_do_en}.",
-                why_vi="Trạm tiếp theo trên lộ trình",
+                why_vi="Kỹ năng tiếp theo trên lộ trình",
                 source="roadmap",
             )
         )

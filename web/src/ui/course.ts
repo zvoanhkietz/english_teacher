@@ -15,7 +15,7 @@ export const AI_FEE_DAILY_MAX = 4;
 export const FEE_SHARE = 0.1;
 
 export const HOW_IT_WORKS: readonly string[] = [
-  "Học phí tính theo bậc muốn đạt và số tháng, nạp từ ví vào quỹ của khoá.",
+  "Học phí tính theo mục tiêu và số tháng, nạp từ ví vào quỹ của khoá.",
   `Mỗi buổi học trừ ${AI_FEE} credit phí dùng AI (tối đa ${AI_FEE_DAILY_MAX} buổi mỗi ngày).`,
   "Thi cuối khoá đạt: hoàn phần còn lại của quỹ theo % nhiệm vụ đã làm và điểm thi; hệ thống giữ 10%.",
   "Thi trượt được thi lại một lần (mất 10% học phí). Bỏ cuộc hoặc hết hạn mà chưa thi: không hoàn.",

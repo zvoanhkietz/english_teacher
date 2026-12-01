@@ -3,8 +3,10 @@
  * Pure view functions + small renderers. Effort is what the learner did (XP); what they can do
  * is the competency card (ui/competency.ts), and the two are never shown as one number.
  */
+
 import type { GameSummary, Mission, Quest } from "../api/schemas";
 import { el } from "./dom";
+import { dragonArt } from "./dragon";
 import { type LineIcon, lineIcon, missionLook } from "./icons";
 import { MISSION_TYPE_VI } from "./mission-card";
 import { type XpBarView, xpBar, xpBarView } from "./xp";
@@ -255,7 +257,10 @@ export function effortView(game: GameSummary, quest: Quest | null): EffortView {
 /** The body of the "Nỗ lực" card: the effort level, then the week's quest. */
 export function effortBody(vm: EffortView): Node[] {
   const body: Node[] = [
-    el("strong", { class: "effort-level", text: vm.bar.title }),
+    el("div", { class: "effort-head" }, [
+      dragonArt(vm.bar.stage, 72),
+      el("strong", { class: "effort-level", text: vm.bar.title }),
+    ]),
     el("div", { class: "effort-bar" }, [xpBar(vm.bar)]), // the level is the line above
     el("p", { class: "muted card-text", text: vm.totalText }),
   ];

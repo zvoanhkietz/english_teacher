@@ -199,9 +199,9 @@ describe("rendering", () => {
   it("renders level and metrics", () => {
     const level = document.createElement("div");
     renderLevel(level, null);
-    expect(level.textContent).toBe("Bậc: …");
+    expect(level.textContent).toBe("…");
     renderLevel(level, { cefr: "A2", confidence: 0.5 });
-    expect(level.textContent).toBe("Bậc: A2");
+    expect(level.textContent).toBe("Fledgling · A2");
     const metrics = document.createElement("div");
     renderMetrics(metrics, state({ showMetrics: true, lastE2eMs: 900, e2eHistory: [900, 1100] }));
     expect(metrics.hidden).toBe(false);

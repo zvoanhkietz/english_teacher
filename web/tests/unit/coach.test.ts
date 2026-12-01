@@ -565,7 +565,7 @@ describe("Coach", () => {
     expect(t.shell.toast.textContent).toContain(
       "Tuần trước bạn học thiếu 2 ngày so với cam kết: −25 XP",
     );
-    expect(t.shell.railXp.querySelector('[aria-label="A2 · Tầng 3/10"]')).not.toBeNull();
+    expect(t.shell.railXp.querySelector('[aria-label="Fledgling · Lv 3/10"]')).not.toBeNull();
     for (const run of timers) run();
     expect(t.shell.toast.hidden).toBe(true);
     t.go("#/history");
@@ -580,7 +580,7 @@ describe("Coach", () => {
     await flush();
     expect(t.shell.links.badges.classList.contains("active")).toBe(true);
     expect(t.page.querySelector("[data-testid=badges-page]")?.textContent).toContain(
-      "A2 · Tầng 3/10",
+      "Fledgling · Lv 3/10",
     );
     expect(t.page.textContent).toContain("Chưa có điểm nào");
   });

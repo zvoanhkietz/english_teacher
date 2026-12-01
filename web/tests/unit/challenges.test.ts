@@ -5,6 +5,7 @@ import { LEVELS } from "../../src/pages/levels";
 import { renderReport, reportView } from "../../src/pages/report";
 import { layoutRoad, ROAD_WIDTH, roadmapView, WIDE_ROAD_WIDTH } from "../../src/pages/roadmap";
 import { challengeSheetView, openChallengeSheet } from "../../src/ui/challenge-sheet";
+import { stageName } from "../../src/ui/dragon";
 import { roundCardView, showRoundCard } from "../../src/ui/round-card";
 
 const rules = {
@@ -154,8 +155,14 @@ describe("the challenge in the report", () => {
 });
 
 describe("the road", () => {
-  it("each stretch has its vehicle, and wide screens zigzag further", () => {
-    expect(LEVELS.map((l) => l.vehicle)).toEqual(["bike", "moped", "motorbike", "car", "plane"]);
+  it("each stretch is a stage of the dragon, and wide screens zigzag further", () => {
+    expect(LEVELS.map((l) => stageName(l.code))).toEqual([
+      "Hatchling",
+      "Fledgling",
+      "Flyer",
+      "Soarer",
+      "Legend",
+    ]);
     const skills = Array.from({ length: 8 }, (_, i) => ({
       id: `s${i}`,
       missionTypes: [],
@@ -210,7 +217,7 @@ describe("the road", () => {
       null,
       true,
     );
-    expect(vm.vehicle?.vehicle).toBe("bike");
+    expect(vm.vehicle?.code).toBe("A1"); // the pin carries the hatchling
     expect(vm.width).toBe(WIDE_ROAD_WIDTH);
   });
 });

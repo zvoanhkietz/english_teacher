@@ -27,6 +27,7 @@ from tutor.learner.criteria import (
     describe_for_learner,
     is_scored,
 )
+from tutor.learner.dragon import stage_name
 from tutor.learner.report import CEFR_ORDER
 
 PLAY: dict[str, tuple[str, ...]] = {
@@ -123,7 +124,7 @@ EXAM_RULES = (
 PLACEMENT_HOW = (
     "Bài xếp lớp dài khoảng 8 phút, gồm bốn phần: hỏi đáp, đọc theo, nghe một câu chuyện, "
     "rồi nói về một ngày bạn nhớ rõ.",
-    "Không có đạt hay trượt: bài này đo xem bạn đang ở bậc nào trong từng kỹ năng.",
+    "Không có đạt hay trượt: bài này đo trình độ của bạn ở từng kỹ năng.",
     EXAM_RULES[0],
     f"Để hoàn thành: nói ít nhất {PLACEMENT_TURNS} lượt.",
 )
@@ -134,7 +135,7 @@ def final_how(band: int) -> tuple[str, ...]:
     return (
         f"Bài thi cuối khoá {level}, khoảng 12 phút: hỏi đáp, đọc theo, nghe một câu chuyện, "
         "nói về một chủ đề, và một tình huống đóng vai.",
-        f"Mỗi kỹ năng được chấm theo bậc {level}; điểm bài thi là trung bình sáu kỹ năng.",
+        f"Mỗi kỹ năng được chấm theo trình độ {level}; điểm bài thi là trung bình sáu kỹ năng.",
         EXAM_RULES[0],
         EXAM_RULES[1],
         f"Để đạt: từ {tu.EXAM_PASS} điểm. Đạt thì khoá học hoàn thành và bạn được hoàn credit "
@@ -145,14 +146,15 @@ def final_how(band: int) -> tuple[str, ...]:
 
 def breakthrough_how(band: int) -> tuple[str, ...]:
     level = CEFR_ORDER[max(0, min(len(CEFR_ORDER) - 1, band))]
+    stage = stage_name(band)
     return (
-        f"Bài vượt ải lên {level}, khoảng 12 phút: hỏi đáp, đọc theo, nghe một câu chuyện, "
-        "nói về một chủ đề, và một tình huống đóng vai.",
-        f"Mỗi kỹ năng được chấm theo bậc {level}; điểm bài thi là trung bình sáu kỹ năng.",
+        f"Bài thi lên {stage} ({level}), khoảng 12 phút: hỏi đáp, đọc theo, nghe một câu "
+        "chuyện, nói về một chủ đề, và một tình huống đóng vai.",
+        f"Mỗi kỹ năng được chấm theo trình độ {level}; điểm bài thi là trung bình sáu kỹ năng.",
         EXAM_RULES[0],
         EXAM_RULES[1],
-        f"Để đạt: từ {tu.EXAM_PASS} điểm. Đạt thì cả sáu kỹ năng được mở bậc {level} và bạn "
-        f"bắt đầu thanh XP {level} với {ef.BREAKTHROUGH_XP} XP.",
+        f"Để đạt: từ {tu.EXAM_PASS} điểm. Đạt thì rồng của bạn lớn thành {stage}: cả sáu kỹ "
+        f"năng mở {level}, thanh XP mới bắt đầu với {ef.BREAKTHROUGH_XP} XP.",
         f"Không đạt: mất {round(ef.BREAKTHROUGH_FAIL_SHARE * 100)}% thanh XP, thi lại sau "
         f"{RETRY_DAYS} ngày khi thanh đầy lại.",
     )
@@ -175,7 +177,7 @@ def exam_how_to(kind: str, mission_type: str, band: int) -> tuple[str, ...]:
 def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
     if kind == BREAKTHROUGH:
         return (
-            XpRule("Đạt: mở bậc mới cho cả sáu kỹ năng", f"+{ef.BREAKTHROUGH_XP}"),
+            XpRule("Đạt: rồng lớn thêm một giai đoạn", f"+{ef.BREAKTHROUGH_XP}"),
             XpRule("Không đạt", f"−{round(ef.BREAKTHROUGH_FAIL_SHARE * 100)}% thanh"),
             XpRule("Bỏ dở giữa chừng", "0"),
             XpRule("Sau khi trượt, thi lại sau", f"{RETRY_DAYS} ngày"),
@@ -193,7 +195,7 @@ def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
             XpRule("Bỏ dở giữa chừng", f"−{round(prize * ef.ABANDONED_SHARE)}"),
         )
     return (
-        XpRule("Đạt: mở bậc tiếp theo của kỹ năng này", f"+{ef.KIND_XP[CHECKPOINT]}"),
+        XpRule("Đạt: mở trình độ tiếp theo của kỹ năng này", f"+{ef.KIND_XP[CHECKPOINT]}"),
         XpRule("Không đạt hoặc bỏ dở", f"−{ef.CHECKPOINT_FAILED_XP}"),
         XpRule("Sau khi trượt, thi lại sau", f"{RETRY_DAYS} ngày"),
     )
@@ -201,7 +203,7 @@ def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
 
 NOTE = (
     "XP là điểm nỗ lực: chỉ có khi đạt nhiệm vụ, và mất thật khi trượt hoặc bỏ dở (có thể tụt "
-    "tầng, nhưng không bao giờ tụt bậc). Mỗi ngày XP tính đủ tới "
+    "Lv, nhưng rồng không bao giờ nhỏ lại). Mỗi ngày XP tính đủ tới "
     f"{ef.DAILY_FULL_XP}, một nửa tới {ef.DAILY_HALF_XP}, sau đó học tiếp chỉ tính năng lực. "
-    "Thanh XP đầy và sáu kỹ năng đủ mạnh thì mở bài vượt ải lên bậc kế tiếp."
+    "Thanh XP đầy và sáu kỹ năng đủ mạnh thì mở bài thi để rồng lớn thêm một giai đoạn."
 )

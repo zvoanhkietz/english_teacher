@@ -5,6 +5,7 @@
  */
 import type { Roadmap } from "../api/schemas";
 import { el, replaceChildren } from "../ui/dom";
+import { dragonArt, stageName } from "../ui/dragon";
 import { lineIcon, missionLook } from "../ui/icons";
 import { MISSION_TYPE_VI } from "../ui/mission-card";
 import { FINISH, type LevelInfo, levelInfo } from "./levels";
@@ -113,7 +114,7 @@ function blocks(roadmap: Roadmap): LevelBlock[] {
       lv.state === "locked"
         ? CAPTION.locked
         : lv.state === "done" && lv.mastered < 6
-          ? "Đã qua theo bậc của bạn"
+          ? "Đã qua theo trình độ của bạn"
           : `${CAPTION[lv.state]} · ${lv.mastered}/8`,
     current: lv.level === roadmap.current,
     mastered: lv.mastered,
@@ -265,8 +266,8 @@ function station(block: LevelBlock): HTMLElement {
   fill.style.width = `${Math.round((block.mastered / 8) * 100)}%`;
   const badge = el(
     "span",
-    { class: `station-badge ${info.tone}`, title: `Chặng ${info.vehicleName.toLowerCase()}` },
-    [lineIcon(info.vehicle, 30)],
+    { class: `station-badge dragon ${info.tone}`, title: stageName(info.code) },
+    [dragonArt(info.code, 40)],
   );
   if (block.state === "locked") {
     badge.append(el("span", { class: "badge-lock" }, [lineIcon("lock", 14)]));
@@ -282,7 +283,7 @@ function station(block: LevelBlock): HTMLElement {
       el("div", { class: "station-text" }, [
         el("div", { class: "station-name" }, [
           el("span", { class: `level-code ${info.tone}`, text: info.code }),
-          el("strong", { text: info.name }),
+          el("strong", { text: `${stageName(info.code)} · ${info.name}` }),
         ]),
         el("p", { class: "station-meaning", text: info.meaning }),
         el("div", { class: "station-foot" }, [
@@ -305,7 +306,7 @@ function stop(skill: SkillNode, here: LevelInfo | null, selected: boolean, on: R
   const label = `${skill.title}, ${skill.percent}%${skill.locked ? ", chưa mở" : ""}`;
   const children: Node[] = [ring, el("span", { class: "skill-title", text: skill.title })];
   if (here) {
-    children.unshift(el("span", { class: "here-pin" }, [lineIcon(here.vehicle, 18), "Bạn ở đây"]));
+    children.unshift(el("span", { class: "here-pin" }, [dragonArt(here.code, 20), "Bạn ở đây"]));
   }
   const button = el(
     "button",
@@ -356,7 +357,9 @@ function detailPanel(detail: SkillDetail, on: RoadmapHandlers): HTMLElement {
     el("p", { class: "muted", text: detail.progressText }),
   ];
   if (detail.locked) {
-    children.push(el("p", { class: "muted", text: "Trạm này chưa mở, nhưng bạn vẫn thử được." }));
+    children.push(
+      el("p", { class: "muted", text: "Kỹ năng này chưa mở, nhưng bạn vẫn thử được." }),
+    );
   }
   children.push(practice);
   return el("section", { class: "sheet skill-detail", "data-testid": "skill-detail" }, children);
@@ -366,7 +369,10 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
   const children: Node[] = [
     el("header", { class: "page-head" }, [
       el("h1", { class: "page-title", text: "Lộ trình" }),
-      el("p", { class: "muted", text: "Đi qua từng trạm. Mỗi điểm dừng là một kỹ năng." }),
+      el("p", {
+        class: "muted",
+        text: "Mỗi điểm dừng là một kỹ năng. Đi hết một đoạn đường, rồng của bạn lớn thêm một giai đoạn.",
+      }),
     ]),
   ];
   if (vm.state === "loading") children.push(el("p", { class: "muted", text: "Đang tải…" }));
@@ -378,9 +384,9 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
         {
           class: `jump ${lv.info.tone}${lv.current ? " current" : ""}`,
           type: "button",
-          "aria-label": `Tới trạm ${lv.level} ${lv.info.name}`,
+          "aria-label": `Tới ${stageName(lv.level)} (${lv.level}) · ${lv.info.name}`,
         },
-        [lineIcon(lv.info.vehicle, 16), el("span", { text: lv.level })],
+        [dragonArt(lv.level, 18), el("span", { text: lv.level })],
       );
       b.addEventListener("click", () => {
         const target = root.querySelector<HTMLElement>(`[data-level="${lv.level}"]`);
@@ -390,7 +396,7 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
       });
       return b;
     });
-    children.push(el("nav", { class: "road-jump", "aria-label": "Các trạm" }, jump));
+    children.push(el("nav", { class: "road-jump", "aria-label": "Các giai đoạn" }, jump));
     const w = vm.width;
     const land = sceneryLayout(vm.levels, vm.nodes, vm.height, w);
     const road = el("div", { class: w > ROAD_WIDTH ? "road wide" : "road" }, [
@@ -410,8 +416,8 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
         road.append(place(s, node.x, node.y, w));
       } else {
         const finish = el("div", { class: "finish" }, [
-          el("span", { class: "station-badge sun", title: FINISH.vehicleName }, [
-            lineIcon(FINISH.vehicle, 32),
+          el("span", { class: "station-badge dragon sun", title: stageName(FINISH.code) }, [
+            dragonArt(FINISH.code, 44),
           ]),
           el("strong", { text: `${FINISH.code} · ${FINISH.name}` }),
           el("span", { class: "muted", text: FINISH.meaning }),

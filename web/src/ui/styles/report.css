@@ -318,7 +318,7 @@
 
 .tri-label {
   fill: var(--tone);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   text-anchor: middle;
 }
@@ -1701,4 +1701,75 @@
 .jump.current {
   background: var(--tone);
   color: #fff;
+}
+
+/* ---------- the learner's dragon (ui/dragon.ts) ---------- */
+.dragon-art {
+  display: block;
+  flex: none;
+}
+
+/* on the roadmap the drawing stands on a light disc, not on the level's colour */
+.station-badge.dragon {
+  background: var(--tone-soft, var(--panel-2));
+  border: 2px solid var(--tone);
+}
+
+.station.locked .station-badge.dragon .dragon-art {
+  opacity: 0.45;
+  filter: grayscale(0.8);
+}
+
+.dragon-badge {
+  background: var(--sun-soft, var(--panel-2));
+  overflow: visible;
+}
+
+.jump .dragon-art,
+.here-pin .dragon-art {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* the breakthrough card: the dragon now, and the one it grows into */
+.grow-line {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+/* the stages of the dragon along the home page's level track */
+.station-dot {
+  overflow: visible;
+}
+
+.station-dot .dragon-art {
+  width: 30px;
+  height: 30px;
+}
+
+.station-dot:not(.passed):not(.here) .dragon-art {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.station-dot-code {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.station-dot.here .station-dot-code {
+  color: var(--coral);
+}
+
+img.dragon-art {
+  object-fit: contain;
+  user-select: none;
 }

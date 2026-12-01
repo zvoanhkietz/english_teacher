@@ -147,7 +147,7 @@ const EARLY_END: Readonly<Record<EndingWhat, { readonly title: string; readonly 
   },
   exam: {
     title: "Bài kiểm tra chưa xong",
-    cost: "Kết thúc bây giờ thì bài kiểm tra bị tính là chưa xong; bài lên bậc sẽ mất XP và phải chờ mới thi lại",
+    cost: "Kết thúc bây giờ thì bài kiểm tra bị tính là chưa xong; bài thi lên giai đoạn mới sẽ mất XP và phải chờ mới thi lại",
   },
 };
 

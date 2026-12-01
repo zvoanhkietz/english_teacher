@@ -113,14 +113,14 @@ describe("effort level and the week's quest", () => {
   it("names the level an effort level, with the bar and the lifetime total", () => {
     const vm = effortView(game, quest);
     expect([vm.bar.title, vm.bar.xpText, vm.bar.percent]).toEqual([
-      "A2 · Tầng 6/10",
+      "Fledgling · Lv 6/10",
       "700/6600 XP",
       11,
     ]);
     expect(vm.totalText).toContain("Tổng cộng 1090 XP");
     const box = document.createElement("div");
     box.append(...effortBody(vm));
-    expect(box.querySelector(".effort-level")?.textContent).toBe("A2 · Tầng 6/10");
+    expect(box.querySelector(".effort-level")?.textContent).toBe("Fledgling · Lv 6/10");
     expect(box.querySelector("[data-testid=quest]")?.textContent).toContain("Tuần này");
     expect(box.querySelectorAll("[data-quest]")).toHaveLength(3);
     expect(box.querySelector("[data-quest=days] [role=progressbar]")).not.toBeNull();
@@ -156,7 +156,7 @@ describe("home: effort and competency are two separate cards", () => {
 
   it("renders today's missions, the effort card and the competency card", () => {
     const vm = homeView(home, new Date(2026, 11, 2, 9), null);
-    expect(vm.stats[0]).toMatchObject({ key: "level", value: "A2 · 6/10", label: "tầng · nỗ lực" });
+    expect(vm.stats[0]).toMatchObject({ key: "level", value: "Lv 6/10", label: "Fledgling" });
     const root = document.createElement("div");
     const on = {
       onStart: vi.fn(),
@@ -170,7 +170,7 @@ describe("home: effort and competency are two separate cards", () => {
     expect(root.querySelectorAll("[data-testid=today] .topic-card")).toHaveLength(3);
     const effort = root.querySelector("[data-testid=effort]");
     expect(effort?.querySelector("h2")?.textContent).toBe("Nỗ lực");
-    expect(effort?.textContent).toContain("A2 · Tầng 6/10");
+    expect(effort?.textContent).toContain("Fledgling · Lv 6/10");
     const competency = root.querySelector("[data-testid=competency]");
     expect(competency?.querySelector("h2")?.textContent).toBe("Năng lực");
     expect(competency?.textContent).not.toContain("Tầng 6/10");

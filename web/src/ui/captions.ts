@@ -1,6 +1,7 @@
 import type { Caption, CorrectionCard, UiState } from "../state/store";
 import { median } from "../state/store";
 import { el, replaceChildren } from "./dom";
+import { stageLabel } from "./dragon";
 import { lineIcon } from "./icons";
 
 const KIND_LABEL: Readonly<Record<string, string>> = {
@@ -99,7 +100,7 @@ export function renderCorrections(root: Element, cards: readonly CorrectionCard[
 }
 
 export function renderLevel(root: Element, level: UiState["level"]): void {
-  root.textContent = level ? `Bậc: ${level.cefr}` : "Bậc: …";
+  root.textContent = level ? stageLabel(level.cefr) : "…";
 }
 
 export function renderMetrics(root: HTMLElement, state: UiState): void {

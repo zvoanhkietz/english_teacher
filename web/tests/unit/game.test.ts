@@ -47,9 +47,10 @@ describe("XP", () => {
       bestStreak: 6,
     });
     expect(vm).toEqual({
-      levelText: "A2 · Tầng 4/10",
-      chipText: "A2 4/10",
-      title: "A2 · Tầng 4/10",
+      levelText: "Fledgling · Lv 4/10",
+      chipText: "Lv 4",
+      stage: "A2",
+      title: "Fledgling · Lv 4/10",
       xpText: "700/6600 XP",
       percent: 11,
       streakText: "Chuỗi 5 ngày",
@@ -58,11 +59,11 @@ describe("XP", () => {
     expect(xpBarView(none).streakText).toBe("");
     const bar = xpBar(vm);
     expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe(
-      "A2 · Tầng 4/10: 700/6600 XP",
+      "Fledgling · Lv 4/10: 700/6600 XP",
     );
     expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("11");
     const full = xpBarView({ ...none, level: 10, bar: 6600, full: true });
-    expect([full.xpText, full.percent]).toEqual(["Thanh đầy (6600 XP) · chờ vượt ải", 100]);
+    expect([full.xpText, full.percent]).toEqual(["Thanh đầy (6600 XP) · chờ thi lên Flyer", 100]);
     expect(xpBar(vm, true).querySelector(".xp-text")).toBeNull();
     expect([signed(5), signed(-3), signed(0)]).toEqual(["+5", "−3", "0"]);
   });
@@ -75,7 +76,7 @@ describe("XP", () => {
       note: "",
     });
     const floored = ledgerLine(entry({ reason: "missed_day", delta: -15, applied: -4 }));
-    expect(floored.note).toBe("(luật trừ −15, thanh XP đã về đầu bậc)");
+    expect(floored.note).toBe("(luật trừ −15, thanh XP đã về Lv 1)");
     const topped = ledgerLine(entry({ reason: "mission_done", delta: 70, applied: 30 }));
     expect(topped.note).toBe("(luật cộng +70, thanh XP đã đầy)");
     const capped = entry({
@@ -117,8 +118,8 @@ describe("XP", () => {
       "Hoàn thành nhiệm vụ tuần",
       "Tuần trước chưa xong nhiệm vụ tuần",
       "Tuần trước thiếu 3 ngày học đã cam kết",
-      "Chuyển sang thanh XP theo bậc",
-      "Vượt ải: mở bậc mới",
+      "Chuyển sang thanh XP của rồng",
+      "Rồng lớn thêm một giai đoạn",
     ]);
     const lost = ledgerLine(entry({ reason: "mission_abandoned", delta: -35, applied: -35 }));
     expect([lost.deltaText, lost.kind]).toEqual(["−35", "loss"]);

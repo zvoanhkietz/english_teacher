@@ -51,7 +51,7 @@
 
 /* the competency card holds the big radar: it gets a little more room when side by side */
 .dash-grid [data-testid="competency"] .radar {
-  width: min(340px, 100%);
+  width: min(460px, 100%);
 }
 
 /* the report: the score ring and the six-skill radar side by side */

@@ -1,8 +1,10 @@
 /** One finished lesson: its grade, what was said and what Emma corrected. */
+
 import type { Badge, LedgerEntry, LessonDetail } from "../api/schemas";
 import type { Caption, CorrectionCard } from "../state/store";
 import { renderCaptions, renderCorrections } from "../ui/captions";
 import { el, replaceChildren } from "../ui/dom";
+import { stageLabel } from "../ui/dragon";
 import { lineIcon } from "../ui/icons";
 import {
   type MissionResultView,
@@ -60,7 +62,7 @@ export function lessonDetailView(
   const meta = [
     durationText(lesson.durationS),
     `${lesson.learnerTurns} lượt nói`,
-    lesson.cefr ? `Bậc ${lesson.cefr}` : "",
+    lesson.cefr ? stageLabel(lesson.cefr) : "",
   ];
   return {
     state: "ready",

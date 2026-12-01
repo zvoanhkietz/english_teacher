@@ -3,9 +3,11 @@
  * breakthrough into the next band (a full XP bar and six skills far enough into the band).
  * Also what to say when a skill is sinking. Pure view functions + small renderers (server: learner/checkpoint.py).
  */
+
 import type { Checkin, Exams, GameSummary } from "../api/schemas";
 import { skillLabel } from "./competency";
 import { el } from "./dom";
+import { dragonArt, stageName } from "./dragon";
 import { lineIcon } from "./icons";
 
 /** Mirrors server/src/tutor/learner/effort.py and checkpoint.py (shown before the exam opens). */
@@ -39,7 +41,7 @@ export function placementCardView(exams: Exams | null): PlacementCardView | null
     title: "Bài xếp lớp",
     lines: [
       "Khoảng 8 phút: hỏi đáp, đọc theo, nghe một câu chuyện, rồi nói về một ngày bạn nhớ rõ.",
-      "Không có đạt hay trượt: bài này đo bạn đang ở bậc nào trong từng kỹ năng.",
+      "Không có đạt hay trượt: bài này đo trình độ của bạn ở từng kỹ năng.",
       "Như một bài kiểm tra: khung chat đóng, không có gợi ý.",
     ],
     xpText: `+${PLACEMENT_XP} XP`,
@@ -77,6 +79,9 @@ export interface ReadyLine {
 
 export interface BreakthroughView {
   readonly title: string;
+  /** The dragon now and the one it grows into (A1..C1). */
+  readonly from: string;
+  readonly to: string;
   readonly open: boolean;
   /** "Thanh XP A2: đầy" or "Thanh XP A2: 3200/6600 XP". */
   readonly xpText: string;
@@ -104,9 +109,11 @@ export function breakthroughView(
   const bar = game ? `${game.bar}/${game.barNeeded} XP` : "chưa có";
   const waiting = way.retryOn !== null && !way.open;
   return {
-    title: `Vượt ải lên ${way.toBand}`,
+    title: `Thi lên ${stageName(way.toBand)}`,
+    from: realm || "A1",
+    to: way.toBand,
     open: way.open,
-    xpText: way.xpFull ? `Thanh XP ${realm}: đầy` : `Thanh XP ${realm}: ${bar}`,
+    xpText: way.xpFull ? "Thanh XP: đầy" : `Thanh XP: ${bar}`,
     xpFull: way.xpFull,
     skillsText: `Kỹ năng đủ ngưỡng: ${ready}/${way.skills.length}`,
     skillsReady: way.skillsReady,
@@ -118,12 +125,12 @@ export function breakthroughView(
         ready: false,
       })),
     button: way.open
-      ? "Vào thi vượt ải"
+      ? "Vào thi"
       : waiting
         ? `Thi lại từ ${shortDate(way.retryOn ?? "")}`
         : "Chưa mở",
     note:
-      `Đạt: cả sáu kỹ năng mở bậc ${way.toBand}, +${BREAKTHROUGH_XP} XP vào thanh mới. ` +
+      `Đạt: rồng lớn thành ${stageName(way.toBand)}, cả sáu kỹ năng mở ${way.toBand}, +${BREAKTHROUGH_XP} XP vào thanh mới. ` +
       `Trượt: mất ${BREAKTHROUGH_FAIL_PERCENT}% thanh XP, thi lại sau ${RETRY_DAYS} ngày.`,
     threshold: way.skills[0]?.needed ?? null,
   };
@@ -165,9 +172,11 @@ export function breakthroughCard(vm: BreakthroughView, onStart: () => void): HTM
       "data-testid": "breakthrough",
     },
     [
-      el("header", { class: "card-head" }, [
-        el("span", { class: "icon-badge coral" }, [lineIcon("flag", 18)]),
-        el("h2", { class: "section-title", text: vm.title }),
+      el("header", { class: "card-head" }, [el("h2", { class: "section-title", text: vm.title })]),
+      el("div", { class: "grow-line", "aria-hidden": "true" }, [
+        dragonArt(vm.from, 56),
+        lineIcon("chevron", 20),
+        dragonArt(vm.to, 72),
       ]),
       ...body,
     ],

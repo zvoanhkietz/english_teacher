@@ -281,7 +281,7 @@ def test_rules_before_a_challenge(client, auth):
     assert res["scored"] is True and res["howTo"][-1] == "Để đạt: Chơi đủ 6 vòng và đạt từ 65 điểm."
     assert {"text": "Đạt nhiệm vụ", "delta": "+40"} in res["xp"]
     assert {"text": "Bỏ dở giữa chừng", "delta": "−20"} in res["xp"]
-    assert "tụt tầng" in res["note"] and "250" in res["note"]
+    assert "rồng không bao giờ nhỏ lại" in res["note"] and "250" in res["note"]
     story = client.get(f"/api/profiles/{pid}/rules?type=listen_story", headers=auth).json()["data"]
     assert {"text": "Đạt nhưng có mở khung chat", "delta": "+35"} in story["xp"]
     free = client.get(f"/api/profiles/{pid}/rules?type=free", headers=auth).json()["data"]

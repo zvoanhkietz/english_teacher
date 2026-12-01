@@ -15,6 +15,7 @@ from math import ceil
 
 from tutor.learner.competency import SKILLS, SkillState, at_gate
 from tutor.learner.criteria import HIGHEST_BAND, Criteria, MissionResult, criteria_for
+from tutor.learner.dragon import stage_name
 from tutor.learner.missions import EXAM_KINDS, SKILL_DRILL
 from tutor.learner.report import CEFR_ORDER
 
@@ -327,6 +328,5 @@ def breakthrough_task(band: int) -> ExamTask:
     """The exam into `band`: all six skills, at that band (as the course's final exam)."""
     level = CEFR_ORDER[max(0, min(len(CEFR_ORDER) - 1, band))]
     task = final_task(band)
-    return ExamTask(
-        task.type, f"Breakthrough exam into {level}", f"Vượt ải lên {level}", task.brief_en
-    )
+    title_vi = f"Thi lên {stage_name(band)} ({level})"
+    return ExamTask(task.type, f"Breakthrough exam into {level}", title_vi, task.brief_en)

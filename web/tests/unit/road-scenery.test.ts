@@ -60,11 +60,11 @@ describe("the land around the road", () => {
       expect(g.y).toBeLessThan(stations[i + 1]?.y ?? 0); // before the station, never on it
     });
     expect(land.signs.map((s) => s.text)).toEqual([
-      "Còn 5 chặng",
-      "Còn 4 chặng",
-      "Còn 3 chặng",
-      "Còn 2 chặng",
-      "Chặng cuối",
+      "Còn 5 giai đoạn",
+      "Còn 4 giai đoạn",
+      "Còn 3 giai đoạn",
+      "Còn 2 giai đoạn",
+      "Giai đoạn cuối",
     ]);
   });
 
@@ -96,7 +96,7 @@ describe("the land around the road", () => {
     const gates = renderGates(land);
     expect(gates.filter((g) => g.classList.contains("road-gate"))).toHaveLength(4);
     expect(gates.some((g) => g.classList.contains("finish-line"))).toBe(true);
-    expect(gates[0]?.textContent).toBe("✓ A2");
-    expect(gates[1]?.textContent).toBe("Thi lên B1");
+    expect(gates[0]?.textContent).toBe("✓ Fledgling");
+    expect(gates[1]?.textContent).toBe("Thi lên Flyer");
   });
 });

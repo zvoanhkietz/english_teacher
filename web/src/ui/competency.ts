@@ -3,7 +3,9 @@
  * the overall level. It is never mixed with XP, which is effort. A skill without enough
  * evidence yet is "đang đo": it gets no number.
  */
+
 import { el } from "./dom";
+import { nextStageName } from "./dragon";
 import { type LineIcon, lineIcon } from "./icons";
 
 export interface AbilityShown {
@@ -86,7 +88,8 @@ export function skillRow(s: AbilityShown): SkillRowView {
     note = `đang giảm (−${s.lost}), cần ôn`;
     noteKind = "declining";
   } else if (s.atGate) {
-    note = `đỉnh bậc ${s.band}: chờ vượt ải lên ${nextBand(s.band)}`;
+    const next = nextStageName(s.band);
+    note = next ? `đỉnh ${s.band}: chờ thi lên ${next}` : `đỉnh ${s.band}`;
     noteKind = "gate";
   }
   return {
@@ -125,7 +128,7 @@ export function competencyCardView(
 
 const NS = "http://www.w3.org/2000/svg";
 const CENTER = 130;
-const RADIUS = 78;
+const RADIUS = 88;
 
 function node<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -170,7 +173,7 @@ export function competencyRadar(vm: CompetencyCardView): SVGSVGElement {
       node(
         "text",
         { class: "radar-threshold-label", x: `${mark.x + 4}`, y: `${mark.y - 4}` },
-        "ngưỡng vượt ải",
+        "ngưỡng để thi",
       ),
     );
   }

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from tutor.learner.dragon import stage_name
+
 LEVEL_TITLES = {5: "Người nói tự tin", 10: "Người kể chuyện", 20: "Cao thủ hội thoại"}
 LISTENING_BADGE_SCORE = 90
 
@@ -28,9 +30,9 @@ _FIXED = (
     Badge("no_hint", "Tự lực", "Một buổi đạt chuẩn không bấm gợi ý", "💪"),
     Badge("no_vietnamese", "Toàn tiếng Anh", "Một buổi đạt chuẩn không nói tiếng Việt", "🇬🇧"),
     Badge("listening_90", "Đôi tai vàng", "Điểm Nghe từ 90 trở lên", "🎧"),
-    Badge("cefr_up", "Lên bậc", "Bậc chung (CEFR) của bạn tăng thêm một bậc", "📈"),
+    Badge("cefr_up", "Lên trình độ", "Trình độ chung (CEFR) của bạn tăng thêm một mức", "📈"),
     *(
-        Badge(f"roadmap_{lv}", f"Xong lộ trình {lv}", f"Xong 6/8 kỹ năng của trạm {lv}", "🗺️")
+        Badge(f"roadmap_{lv}", f"Xong lộ trình {lv}", f"Xong 6/8 kỹ năng {lv} trên lộ trình", "🗺️")
         for lv in ("A1", "A2", "B1", "B2")
     ),
 )
@@ -39,15 +41,21 @@ FIXED_BADGES: dict[str, Badge] = {b.id: b for b in _FIXED}
 
 def level_badge(level: int) -> Badge:
     title = LEVEL_TITLES.get(level)
-    name = f"Cấp {level}" + (f" · {title}" if title else "")
-    return Badge(f"level_{level}", name, f"Lên cấp {level}", "⭐")
+    name = f"Lv {level} (thang cũ)" + (f" · {title}" if title else "")
+    return Badge(f"level_{level}", name, f"Mốc Lv {level} của thang XP cũ", "⭐")
 
 
 REALMS = ("A2", "B1", "B2", "C1")
 
 
+REALM_EMOJI = {"A2": "🐣", "B1": "🐲", "B2": "🐉", "C1": "👑"}
+
+
 def realm_badge(band: str) -> Badge:
-    return Badge(f"realm_{band}", f"Vượt ải {band}", f"Qua bài thi vượt ải vào bậc {band}", "⛩️")
+    stage = stage_name(band)
+    return Badge(
+        f"realm_{band}", stage, f"Rồng của bạn lớn thành {stage} ({band})", REALM_EMOJI[band]
+    )
 
 
 def badge(badge_id: str) -> Badge | None:

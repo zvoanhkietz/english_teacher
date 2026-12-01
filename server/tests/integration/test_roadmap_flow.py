@@ -88,7 +88,7 @@ async def test_a_new_learner_gets_three_missions_for_the_day(env):
         "roadmap",
     )
     assert station.skill_id.startswith("a1.") and station.type != "shadowing"
-    assert station.why_vi == "Trạm tiếp theo trên lộ trình"
+    assert station.why_vi == "Kỹ năng tiếp theo trên lộ trình"
     assert topic.source == "starter"  # nothing to review yet
     again = (await service.home(helen.id)).suggestions
     assert [m.id for m in again] == [m.id for m in today]  # made once a day

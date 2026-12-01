@@ -74,15 +74,16 @@ const RETRY_NOTE = "Bài kiểm tra này mở lại sau 3 ngày.";
 const FINAL_RETRY_NOTE =
   "Nếu còn lượt, bài thi cuối khoá mở lại sau 3 ngày (thi lại mất 10% học phí). Hết lượt thì khoá học được tất toán.";
 const BREAKTHROUGH_RETRY_NOTE =
-  "Mất 30% thanh XP. Lấp đầy thanh lại, sau 3 ngày bài vượt ải mở lại.";
-const BREAKTHROUGH_PASSED_NOTE = "Cả sáu kỹ năng đã mở bậc mới, thanh XP mới bắt đầu với 400 XP.";
+  "Mất 30% thanh XP. Lấp đầy thanh lại, sau 3 ngày bài thi lên giai đoạn mới mở lại.";
+const BREAKTHROUGH_PASSED_NOTE =
+  "Rồng của bạn đã lớn thêm một giai đoạn: cả sáu kỹ năng mở trình độ mới, thanh XP mới bắt đầu với 400 XP.";
 const PLACEMENT_AGAIN = "Bài xếp lớp vẫn mở: bạn làm lại được bất cứ lúc nào.";
 
 function titleOf(kind: string, type: string, titleVi: string): string {
   if (kind === "placement") return "Bài xếp lớp";
-  if (kind === "checkpoint") return `Bài kiểm tra lên bậc: ${titleVi}`;
+  if (kind === "checkpoint") return `Bài kiểm tra: ${titleVi}`;
   if (kind === "final") return "Thi cuối khoá";
-  if (kind === "breakthrough") return titleVi || "Vượt ải";
+  if (kind === "breakthrough") return titleVi || "Thi lên giai đoạn mới";
   return `${MISSION_TYPE_VI[type] ?? "Nhiệm vụ"}: ${titleVi}`;
 }
 

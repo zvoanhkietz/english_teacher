@@ -71,7 +71,7 @@ MTLD_CURVE = ((15.0, 0.3), (28.0, 1.0), (42.0, 2.0), (58.0, 3.0), (75.0, 4.0), (
 RARE_CURVE = ((0.0, 0.3), (0.04, 1.0), (0.09, 2.0), (0.15, 3.0), (0.22, 4.0), (0.3, 5.0))
 # (% of sounds said clearly in practice sentences, ability)
 PRON_CURVE = ((40.0, 0.3), (60.0, 1.0), (75.0, 2.0), (85.0, 3.0), (92.0, 4.0), (97.0, 5.0))
-_WITHIN_VI = {"low": "đầu bậc", "mid": "giữa bậc", "high": "cuối bậc"}
+_WITHIN_VI = {"low": "mới vào", "mid": "giữa chừng", "high": "sắp xong"}
 
 
 @dataclass(frozen=True, slots=True)

@@ -125,7 +125,7 @@ export function goalFields(
   level: string | null,
   months: number,
 ): { row: HTMLElement; level: HTMLSelectElement; months: HTMLSelectElement } {
-  const levelSelect = el("select", { name: "goalCefr", "aria-label": "Bậc muốn đạt" }, [
+  const levelSelect = el("select", { name: "goalCefr", "aria-label": "Mục tiêu" }, [
     el("option", { value: "", text: "Chưa đặt mục tiêu" }),
     ...GOAL_LEVELS.map((g) => el("option", { value: g.code, text: g.label })),
   ]);

@@ -2,6 +2,7 @@
  * "Đăng ký khoá học": choose the band to reach, the months and the days a week, see the price
  * (asked from the server each time a choice changes), then pay it from the wallet.
  */
+
 import {
   COURSE_MONTHS,
   type CourseChoice,
@@ -11,6 +12,7 @@ import {
 } from "../api/course-schemas";
 import { coinEl } from "./coin";
 import { el } from "./dom";
+import { stageName } from "./dragon";
 import { shortDate } from "./exams";
 import { credit, vnd } from "./statement";
 
@@ -84,8 +86,8 @@ function quoteBox(vm: QuoteView | null, failed: boolean): Node[] {
 export function openRegisterSheet(host: HTMLElement, deps: RegisterDeps): HTMLElement {
   const goal = select(
     "goal",
-    "Bậc muốn đạt",
-    GOALS.map((g) => [g, `Bậc ${g}`]),
+    "Mục tiêu",
+    GOALS.map((g) => [g, `${stageName(g)} (${g})`]),
     DEFAULT_CHOICE.goalCefr,
   );
   const months = select(
@@ -141,7 +143,7 @@ export function openRegisterSheet(host: HTMLElement, deps: RegisterDeps): HTMLEl
     },
     [
       el("h2", { class: "sheet-title", text: "Đăng ký khoá học" }),
-      labelled("Bậc muốn đạt", goal),
+      labelled("Mục tiêu", goal),
       labelled("Trong bao lâu", months),
       labelled("Số ngày học mỗi tuần", days),
       box,
