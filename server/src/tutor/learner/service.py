@@ -28,6 +28,7 @@ from tutor.learner.dashboard import ACTIVITY_DAYS, DayActivity, Triangle, activi
 from tutor.learner.effort import DEFAULT_COMMIT_DAYS, GameState, QuestView, clamp_commit_days
 from tutor.learner.evaluator import EvalInput, Evaluator
 from tutor.learner.exam_service import ExamService, ExamsView
+from tutor.learner.feedback_service import FeedbackService
 from tutor.learner.game_service import GameService
 from tutor.learner.goal import DEFAULT_GOAL_MONTHS, GoalView, goal_view
 from tutor.learner.grading import (
@@ -61,9 +62,11 @@ from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.roadmap import RoadmapView
 from tutor.learner.roadmap_service import RoadmapService
 from tutor.learner.sqlite_competency import EvidenceRow, SqliteCompetencyRepository
+from tutor.learner.sqlite_feedback import SqliteFeedbackRepository
 from tutor.learner.sqlite_game import EarnedBadge, LedgerRow, SqliteGameRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 from tutor.learner.sqlite_wallet import SqliteWalletRepository
+from tutor.llm.oneshot import AskJson
 
 log = structlog.get_logger(__name__)
 # Emma's own level guess (<level> tag) only sets the level of a profile that has none yet;
@@ -138,6 +141,8 @@ class LearnerService:
         game_repo: SqliteGameRepository | None = None,
         competency_repo: SqliteCompetencyRepository | None = None,
         wallet_repo: SqliteWalletRepository | None = None,
+        feedback_repo: SqliteFeedbackRepository | None = None,
+        analyst: AskJson | None = None,
     ) -> None:
         self.profiles = profiles
         self.lessons = lessons
@@ -193,6 +198,10 @@ class LearnerService:
             self.grader.after.append(self.courses.after_grade)  # after the XP: needs the judge
             if self.roadmap is not None:
                 self.roadmap.final_open = self.courses.may_take
+        self.feedback: FeedbackService | None = None
+        if feedback_repo is not None:
+            self.feedback = FeedbackService(feedback_repo, lessons, lambda: self.clock(), analyst)
+            self.grader.after.append(self.feedback.after_grade)
         self._tasks: set[asyncio.Task[Any]] = set()
         self._closers: set[asyncio.Task[Any]] = set()
 

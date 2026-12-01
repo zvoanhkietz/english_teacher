@@ -23,6 +23,12 @@ export interface AccountMenuView {
   readonly profileName: string | null;
   readonly accountText: string;
   readonly logoutUrl: string | null;
+  readonly isAdmin: boolean;
+}
+
+/** The build that is running (set by vite.config.ts; "dev" in tests and development). */
+export function appVersion(): string {
+  return typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
 }
 
 export function accountMenuView(me: Me, profileName: string | null): AccountMenuView {
@@ -30,6 +36,7 @@ export function accountMenuView(me: Me, profileName: string | null): AccountMenu
     profileName,
     accountText: accountLine(me) ?? "Trên máy này (không cần đăng nhập)",
     logoutUrl: safeLogoutUrl(me.logoutUrl),
+    isAdmin: me.isAdmin,
   };
 }
 
@@ -105,7 +112,13 @@ export class AccountMenu {
     profiles.addEventListener("click", () => this.go("#/profiles"));
     const settings = item("settings", "Cài đặt", "menu-settings");
     settings.addEventListener("click", () => this.go("#/settings"));
-    rows.push(profiles, settings, themeRow());
+    rows.push(profiles, settings);
+    if (v.isAdmin) {
+      const admin = item("chart", "Quản trị", "menu-admin");
+      admin.addEventListener("click", () => this.go("#/admin"));
+      rows.push(admin);
+    }
+    rows.push(themeRow());
     const url = v.logoutUrl;
     if (url) {
       const out = item("logout", "Đăng xuất", "logout");
@@ -115,6 +128,7 @@ export class AccountMenu {
       });
       rows.push(out);
     }
+    rows.push(el("p", { class: "menu-version muted", text: `Phiên bản ${appVersion()}` }));
     this.panel.replaceChildren(...rows);
   }
 }

@@ -1,6 +1,7 @@
 /* Emma's service worker: makes the app installable and opens fast. It never touches live data:
    /api, /token, /health and the WebSocket always go to the server. */
-const CACHE = "emma-v1";
+// a new name drops everything cached by older versions (an old page must never come back)
+const CACHE = "emma-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/emma.jpg"];
 const LIVE = /^\/(api|token|health|ws)(\/|$)/;
 
@@ -23,15 +24,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (event.request.mode === "navigate") {
-    // the page: always the newest when the server is up, the cached one otherwise
+    // the page: always from the server, never from any cache on the way; the copy kept here
+    // is only for when there is no network at all
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-store" })
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put("/", copy));
+          if (res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put("/", copy));
+          }
           return res;
         })
-        .catch(() => caches.match("/")),
+        .catch(async (error) => {
+          if (self.navigator.onLine === false) {
+            const kept = await caches.match("/");
+            if (kept) return kept;
+          }
+          throw error;
+        }),
     );
     return;
   }

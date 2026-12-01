@@ -5,12 +5,13 @@ export const meSchema = z.object({
   email: z.string().nullable().catch(null).default(null),
   local: z.boolean().catch(false).default(false),
   logoutUrl: z.string().nullable().catch(null).default(null),
+  isAdmin: z.boolean().catch(false).default(false),
 });
 
 export type Me = z.infer<typeof meSchema>;
 
 /** On this Mac, with no login (also what an older server that has no /api/me means). */
-export const LOCAL_ME: Me = { email: null, local: true, logoutUrl: null };
+export const LOCAL_ME: Me = { email: null, local: true, logoutUrl: null, isAdmin: false };
 
 export const SESSION_EXPIRED = "Phiên đăng nhập đã hết hạn — tải lại trang để đăng nhập lại.";
 

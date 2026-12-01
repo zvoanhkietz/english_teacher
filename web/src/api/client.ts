@@ -5,6 +5,17 @@
 import { z } from "zod";
 import { LOCAL_ME, type Me, meSchema, SESSION_EXPIRED } from "./account-schema";
 import {
+  type Digest,
+  digestSchema,
+  type Overview,
+  overviewSchema,
+  type Rating,
+  type RatingScale,
+  ratingScaleSchema,
+  ratingSchema,
+  type Status,
+} from "./admin-schemas";
+import {
   type Course,
   type CourseChoice,
   type Courses,
@@ -93,6 +104,31 @@ export class ApiClient {
       if (error instanceof ApiError && error.status === 404) return LOCAL_ME;
       throw error;
     }
+  }
+
+  async ratingScale(): Promise<RatingScale> {
+    return ratingScaleSchema.parse((await this.request("GET", "/api/rating-scale")).data);
+  }
+
+  async rate(lessonId: string, stars: number, comment: string): Promise<Rating> {
+    const body = { stars, comment: comment.slice(0, 1000) };
+    return ratingSchema.parse(
+      (await this.request("POST", `/api/lessons/${lessonId}/rating`, body)).data,
+    );
+  }
+
+  async adminOverview(days: number): Promise<Overview> {
+    return overviewSchema.parse(
+      (await this.request("GET", `/api/admin/overview?days=${days}`)).data,
+    );
+  }
+
+  async adminSetStatus(itemId: number, status: Status): Promise<void> {
+    await this.request("PATCH", `/api/admin/feedback/${itemId}`, { status });
+  }
+
+  async adminDigest(days: number): Promise<Digest> {
+    return digestSchema.parse((await this.request("POST", `/api/admin/digest?days=${days}`)).data);
   }
 
   async listProfiles(): Promise<Profile[]> {
@@ -231,9 +267,11 @@ export class ApiClient {
     return courseSchema.parse(reply.data);
   }
 
-  /** Three more days, once, for 10% of the tuition. */
-  async extendCourse(profileId: string): Promise<Course> {
-    const reply = await this.request("POST", `/api/profiles/${profileId}/course/extend`);
+  /** More time, once (up to a month past the end), for 10% of the tuition. */
+  async extendCourse(profileId: string, until: string): Promise<Course> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/course/extend`, {
+      until,
+    });
     return courseSchema.parse(reply.data);
   }
 

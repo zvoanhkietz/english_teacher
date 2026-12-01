@@ -16,6 +16,7 @@ import {
   NO_COURSE_ACTIONS,
   runningCourseView,
 } from "../../src/ui/course";
+import { addDays, clampChoice, daysBetween, extendView } from "../../src/ui/course-extend";
 import { openRegisterSheet, quoteView } from "../../src/ui/course-register";
 import { el } from "../../src/ui/dom";
 import { missionResultView } from "../../src/ui/mission-result";
@@ -39,7 +40,7 @@ const running: Course = {
   startedOn: "2026-12-01",
   endsOn: "2027-03-30",
   status: "active",
-  extended: false,
+  extraDays: 0,
   attempts: 0,
   maxAttempts: 2,
   bestScore: null,
@@ -51,6 +52,8 @@ const running: Course = {
   examOpen: false,
   examOpensOn: "2027-03-16",
   canExtend: true,
+  extendUntilMax: "2027-04-30",
+  extendFee: 600,
   passMark: 70,
   statement: null,
   settledAt: null,
@@ -157,7 +160,7 @@ describe("the course card", () => {
     expect(vm.aiText).toBe("Phí dùng AI: 30 credit (3 buổi)");
     expect(vm.missionsText).toBe("Nhiệm vụ đạt: 12 / 257");
     expect(vm.examText).toBe("Mở thi từ 16/03.");
-    expect(vm.extendText).toBe("Gia hạn 3 ngày (−600 credit)");
+    expect(vm.extendText).toBe("Gia hạn (−600 credit)");
     const on = { ...NO_COURSE_ACTIONS, onExtend: vi.fn(), onAbandon: vi.fn() };
     const host = el("div", {}, courseBody(vm, on));
     expect(host.querySelector("[data-testid=course-exam]")).toBeNull();
@@ -432,11 +435,39 @@ describe("the course flow", () => {
     (host.querySelector("[data-testid=confirm-no]") as HTMLButtonElement).click();
     expect(api.abandonCourse).not.toHaveBeenCalled();
     on.onExtend();
-    (host.querySelector("[data-testid=confirm-yes]") as HTMLButtonElement).click();
+    const sheet = host.querySelector("[data-testid=extend]") as HTMLElement;
+    expect(sheet.textContent).toContain("muộn nhất tới 30/04/2027");
+    expect(sheet.textContent).toContain("dù gia hạn bao nhiêu ngày");
+    const days = sheet.querySelector("[data-testid=extend-days]") as HTMLInputElement;
+    const until = sheet.querySelector("[data-testid=extend-until]") as HTMLInputElement;
+    expect([days.value, until.value]).toEqual(["7", "2027-04-06"]); // a week by default
+    days.value = "10";
+    days.dispatchEvent(new Event("input"));
+    expect(until.value).toBe("2027-04-09"); // the date follows the days
+    until.value = "2027-04-20";
+    until.dispatchEvent(new Event("change"));
+    expect(days.value).toBe("21"); // and the days follow the date
+    days.value = "90";
+    days.dispatchEvent(new Event("input"));
+    expect([days.value, until.value]).toEqual(["31", "2027-04-30"]); // never past a month
+    [...sheet.querySelectorAll<HTMLButtonElement>(".chip")]
+      .find((b) => b.textContent === "+14 ngày")
+      ?.click();
+    (sheet.querySelector("[data-testid=confirm-yes]") as HTMLButtonElement).click();
     await flush();
-    expect(api.extendCourse).toHaveBeenCalledWith("p1");
-    expect(deps.toast).toHaveBeenCalledWith("Đã gia hạn 3 ngày.");
+    expect(api.extendCourse).toHaveBeenCalledWith("p1", "2027-04-13");
+    expect(deps.toast).toHaveBeenCalledWith("Đã gia hạn 14 ngày, tới 13/04/2027.");
     expect(deps.refresh).toHaveBeenCalled();
+  });
+
+  it("works out days and dates across months and years", () => {
+    expect(addDays("2027-01-30", 3)).toBe("2027-02-02");
+    expect(addDays("2027-12-30", 5)).toBe("2028-01-04");
+    expect(daysBetween("2027-02-28", "2027-03-28")).toBe(28);
+    const view = extendView({ ...running, endsOn: "2027-01-31", extendUntilMax: "2027-02-28" });
+    expect(view.maxDays).toBe(28);
+    expect(view.quick.map((q) => q.label)).toEqual(["+7 ngày", "+14 ngày", "+1 tháng"]);
+    expect(clampChoice(view, 0)).toEqual({ days: 1, until: "2027-02-01" });
   });
 
   it("opens the final exam as a mission, or says why not", async () => {
@@ -616,7 +647,7 @@ describe("the API calls for the wallet and courses", () => {
     );
     expect((await api.courses("p1")).current?.id).toBe("c1");
     await api.startCourse("p1", { goalCefr: "B1", months: 4, daysPerWeek: 5 });
-    await api.extendCourse("p1");
+    await api.extendCourse("p1", "2027-04-09");
     expect((await api.courseExam("p1")).kind).toBe("final");
     expect((await api.abandonCourse("p1")).status).toBe("abandoned");
     expect(fetch.mock.calls.map(([url, init]) => [init.method, url])).toEqual([

@@ -14,14 +14,15 @@ import uvicorn
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from tutor.api.accounts import AccessVerifier, Account, owns, resolve
+from tutor.api.admin_routes import router as admin_router
 from tutor.api.course_routes import router as course_router
 from tutor.api.deps import same_token
 from tutor.api.router import router as api_router
 from tutor.api.schemas import failed
 from tutor.api.speak import router as speak_router
+from tutor.api.web_files import WebFiles
 from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
@@ -30,10 +31,12 @@ from tutor.learner.evaluator import Evaluator
 from tutor.learner.grading import MIN_CHALLENGE_ROUNDS as CHALLENGE_MIN_ROUNDS
 from tutor.learner.service import LearnerService
 from tutor.learner.sqlite_competency import SqliteCompetencyRepository
+from tutor.learner.sqlite_feedback import SqliteFeedbackRepository
 from tutor.learner.sqlite_game import SqliteGameRepository
 from tutor.learner.sqlite_repository import SqliteLessonRepository, SqliteProfileRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 from tutor.learner.sqlite_wallet import SqliteWalletRepository
+from tutor.llm.oneshot import AskJson, ClaudeJson
 from tutor.llm.prompts import Feature
 from tutor.llm.vision_policy import VisionBudget
 from tutor.logging_setup import configure_logging
@@ -152,6 +155,17 @@ def build_fake_engines(settings: Settings) -> Engines:
     return Engines(FakeStt(), FakeTurnDetector(), tts, FakeLlm, pron)
 
 
+def build_analyst(settings: Settings) -> AskJson | None:
+    """Claude for the admin page's analyses (low ratings, digests)."""
+    if settings.fake:
+        from tutor.fakes import FakeAsk
+
+        return FakeAsk()
+    token = settings.claude_oauth_token.get_secret_value() if settings.claude_oauth_token else None
+    model = settings.eval_model or settings.model
+    return ClaudeJson(model, settings.claude_cwd, token, settings.eval_timeout_s)
+
+
 def build_evaluator(settings: Settings) -> Evaluator:
     if settings.fake:
         from tutor.fakes import FakeEvaluator
@@ -171,6 +185,7 @@ def create_app(
     engines_factory: Callable[[Settings], Engines] | None = None,
     web_dist: Path | None = PROJECT_ROOT / "web" / "dist",
     evaluator_factory: Callable[[Settings], Evaluator] = build_evaluator,
+    analyst_factory: Callable[[Settings], AskJson | None] = build_analyst,
 ) -> FastAPI:
     factory = engines_factory or (build_fake_engines if settings.fake else build_real_engines)
 
@@ -187,6 +202,8 @@ def create_app(
             game_repo=SqliteGameRepository(db),
             competency_repo=SqliteCompetencyRepository(db),
             wallet_repo=SqliteWalletRepository(db),
+            feedback_repo=SqliteFeedbackRepository(db),
+            analyst=analyst_factory(settings),
         )
         await learner.startup()
         pruned = prune_debug_audio(settings.debug_audio_dir)
@@ -242,9 +259,10 @@ def create_app(
     app.include_router(api_router)  # before the static mount, which would swallow /api
     app.include_router(speak_router)
     app.include_router(course_router)
+    app.include_router(admin_router)
 
     if web_dist is not None and web_dist.exists():
-        app.mount("/", StaticFiles(directory=web_dist, html=True), name="web")
+        app.mount("/", WebFiles(directory=web_dist, html=True), name="web")
     return app
 
 

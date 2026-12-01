@@ -2,7 +2,7 @@
 statement and the refund into the wallet."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -140,6 +140,7 @@ async def test_two_failed_exams_end_the_course_and_above_half_marks_refund_forty
     st = settled.statement
     assert settled.course.status == "failed" and settled.course.attempts == 2
     assert st.refund == 600 and "Phí thi lại" in " ".join(x.label_vi for x in st.lines)
+    assert await service.courses._wallet.spent(settled.course.id, "retake_fee") == 150
     assert await service.courses.balance(kiet.id) == 20000 - 1500 + 600
 
 
@@ -148,9 +149,14 @@ async def test_a_course_that_runs_out_without_an_exam_refunds_nothing(env):
     kiet = await service.create_profile("Kiet", "adult")
     await service.courses.start(kiet, "A2", 1, 5)
     clock[0] += timedelta(days=10)
-    await service.courses.extend(kiet)
     with pytest.raises(ValidationFailed):
-        await service.courses.extend(kiet)  # once
+        await service.courses.extend(kiet, date(2027, 1, 31))  # past a month after 30/12
+    await service.courses.extend(kiet, date(2027, 1, 2))  # three more days
+    course = (await fund(service, kiet)).course
+    assert await service.courses._wallet.spent(course.id, "extend_fee") == 120  # 10% of 1 200
+    assert (await fund(service, kiet)).fund_left == 1080  # paid from the fund, not the wallet
+    with pytest.raises(ValidationFailed):
+        await service.courses.extend(kiet, date(2027, 1, 5))  # once
     clock[0] += timedelta(days=22)  # 30 days + 3: the last day, still running
     assert (await fund(service, kiet)).days_left == 0
     clock[0] += timedelta(days=1)

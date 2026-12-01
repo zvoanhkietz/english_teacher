@@ -1,0 +1,403 @@
+/* ---------- roadmap: the land around the road, one landscape per stretch ---------- */
+:root {
+  --asphalt: #5b6270;
+  --road-edge: #e9e1d3;
+  --road-dash: #fff8e6;
+  --land-a1: linear-gradient(180deg, #f1fae9 0%, #d9f0c9 100%);
+  --land-a2: linear-gradient(180deg, #fff4e3 0%, #f7e1c2 100%);
+  --land-b1: linear-gradient(180deg, #e6f4ea 0%, #c6e4cf 100%);
+  --land-b2: linear-gradient(180deg, #eef2f8 0%, #d2dcea 100%);
+  --land-c1: linear-gradient(180deg, #e8f3ff 0%, #cfe5ff 100%);
+  --land-finish: radial-gradient(circle at 50% 30%, #3b3a7a 0%, #1b1a3f 70%);
+  --ink-leaf: #6cbf6f;
+  --ink-trunk: #8b5e3c;
+  --ink-petal: #ff9fbd;
+  --ink-heart: #ffcf5a;
+  --ink-stem: #58a066;
+  --ink-wall: #fff7ec;
+  --ink-roof: #e07a5f;
+  --ink-window: #8fc9e6;
+  --ink-pole: #737b86;
+  --ink-light: #ffd166;
+  --ink-needle: #2f7d5c;
+  --ink-hill: #a3d6ad;
+  --ink-rock: #8392a8;
+  --ink-snow: #ffffff;
+  --ink-cloud: #ffffff;
+  --ink-bird: #5c6b7a;
+  --ink-star: #ffe28a;
+  --ink-moon: #f6efd6;
+  --sign: #1f7a5a;
+  --prop-opacity: 0.95;
+}
+
+:root[data-theme="dark"] {
+  --asphalt: #2a2f39;
+  --road-edge: #444b59;
+  --road-dash: #d8cfbd;
+  --land-a1: linear-gradient(180deg, #1a2a20 0%, #1f3424 100%);
+  --land-a2: linear-gradient(180deg, #2c2419 0%, #33291c 100%);
+  --land-b1: linear-gradient(180deg, #172a22 0%, #1b3328 100%);
+  --land-b2: linear-gradient(180deg, #1f2533 0%, #262e3e 100%);
+  --land-c1: linear-gradient(180deg, #17253a 0%, #1c2f4a 100%);
+  --land-finish: radial-gradient(circle at 50% 30%, #2a2860 0%, #0f0e26 70%);
+  --ink-wall: #e9ddca;
+  --ink-cloud: #c9d6e8;
+  --ink-snow: #dfe6f0;
+  --ink-bird: #a8b6c6;
+  --sign: #237a5e;
+  --prop-opacity: 0.7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --asphalt: #2a2f39;
+    --road-edge: #444b59;
+    --road-dash: #d8cfbd;
+    --land-a1: linear-gradient(180deg, #1a2a20 0%, #1f3424 100%);
+    --land-a2: linear-gradient(180deg, #2c2419 0%, #33291c 100%);
+    --land-b1: linear-gradient(180deg, #172a22 0%, #1b3328 100%);
+    --land-b2: linear-gradient(180deg, #1f2533 0%, #262e3e 100%);
+    --land-c1: linear-gradient(180deg, #17253a 0%, #1c2f4a 100%);
+    --land-finish: radial-gradient(circle at 50% 30%, #2a2860 0%, #0f0e26 70%);
+    --ink-wall: #e9ddca;
+    --ink-cloud: #c9d6e8;
+    --ink-snow: #dfe6f0;
+    --ink-bird: #a8b6c6;
+    --sign: #237a5e;
+    --prop-opacity: 0.7;
+  }
+}
+
+/* the land spans the page's full width; the road runs down its middle */
+.road-land {
+  position: relative;
+  overflow-x: clip; /* nothing by the roadside may widen the page */
+  border-radius: 32px;
+}
+
+.road {
+  width: min(760px, 100%);
+}
+
+.prop.inner {
+  display: none; /* only where the land is much wider than the road */
+}
+
+@media (min-width: 1400px) {
+  .prop.inner {
+    display: block;
+  }
+}
+
+.scenery {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.zone-a1 {
+  background: var(--land-a1);
+}
+.zone-a2 {
+  background: var(--land-a2);
+}
+.zone-b1 {
+  background: var(--land-b1);
+}
+.zone-b2 {
+  background: var(--land-b2);
+}
+.zone-c1 {
+  background: var(--land-c1);
+}
+.zone-finish {
+  background: var(--land-finish);
+}
+
+/* each stretch ends in its own skyline: hills, a town, a forest, mountains, clouds */
+.zone::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 150px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  opacity: var(--prop-opacity);
+}
+
+.zone-a1::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 70 C60 30 110 40 160 62 C210 84 250 30 310 40 C350 46 380 60 400 56 L400 100 L0 100 Z' fill='%2378c27e' fill-opacity='.45'/%3E%3Cpath d='M0 85 C80 60 140 78 200 70 C270 60 330 86 400 74 L400 100 L0 100 Z' fill='%235aa864' fill-opacity='.5'/%3E%3C/svg%3E");
+}
+.zone-a2::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 100 L0 60 L30 60 L30 40 L55 40 L55 66 L80 66 L80 30 L100 20 L120 30 L120 70 L150 70 L150 48 L180 48 L180 64 L210 64 L210 36 L240 36 L240 58 L270 58 L270 26 L300 26 L300 62 L330 62 L330 44 L360 44 L360 68 L400 68 L400 100 Z' fill='%23c98b5a' fill-opacity='.35'/%3E%3C/svg%3E");
+}
+.zone-b1::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 100 L0 70 L15 40 L30 70 L45 30 L60 70 L75 45 L90 70 L110 25 L130 70 L145 50 L160 70 L180 35 L200 70 L215 45 L230 70 L250 28 L270 70 L285 48 L300 70 L320 32 L340 70 L355 44 L370 70 L385 38 L400 66 L400 100 Z' fill='%232f7d5c' fill-opacity='.4'/%3E%3C/svg%3E");
+}
+.zone-b2::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 100 L0 70 L60 20 L100 55 L150 5 L210 60 L250 30 L310 75 L350 25 L400 60 L400 100 Z' fill='%237d8ca3' fill-opacity='.45'/%3E%3Cpath d='M150 5 L168 22 L158 20 L150 28 L142 20 L134 22 Z M350 25 L364 38 L350 34 L338 38 Z M60 20 L74 32 L60 30 L48 32 Z' fill='%23ffffff' fill-opacity='.8'/%3E%3C/svg%3E");
+}
+.zone-c1::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 100' preserveAspectRatio='none'%3E%3Cpath d='M0 100 L0 70 C20 50 50 52 62 66 C76 42 116 44 124 68 C140 52 176 54 182 72 C200 50 240 50 250 70 C268 52 300 56 306 72 C326 50 370 54 380 70 C390 62 400 64 400 66 L400 100 Z' fill='%23ffffff' fill-opacity='.55'/%3E%3C/svg%3E");
+}
+
+.prop {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  opacity: var(--prop-opacity);
+}
+
+.prop.flip {
+  transform: translate(-50%, -50%) scaleX(-1);
+}
+
+.prop svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ink {
+  stroke: none;
+}
+.ink.leaf {
+  fill: var(--ink-leaf);
+}
+.ink.trunk {
+  fill: var(--ink-trunk);
+}
+.ink.petal {
+  fill: var(--ink-petal);
+}
+.ink.heart {
+  fill: var(--ink-heart);
+}
+.ink.stem {
+  fill: none;
+  stroke: var(--ink-stem);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.ink.wall {
+  fill: var(--ink-wall);
+}
+.ink.roof {
+  fill: var(--ink-roof);
+}
+.ink.window {
+  fill: var(--ink-window);
+}
+.ink.pole {
+  fill: var(--ink-pole);
+}
+.ink.light {
+  fill: var(--ink-light);
+}
+.ink.needle {
+  fill: var(--ink-needle);
+}
+.ink.hill {
+  fill: var(--ink-hill);
+}
+.ink.rock-dark {
+  fill: var(--ink-rock);
+}
+.ink.snow {
+  fill: var(--ink-snow);
+}
+.ink.cloud {
+  fill: var(--ink-cloud);
+}
+.ink.bird {
+  fill: var(--ink-bird);
+}
+.ink.star {
+  fill: var(--ink-star);
+}
+.ink.moon {
+  fill: var(--ink-moon);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .prop-cloud {
+    animation: drift 14s ease-in-out infinite alternate;
+  }
+  .prop-star {
+    animation: twinkle 3s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes drift {
+  to {
+    translate: 14px 0;
+  }
+}
+
+@keyframes twinkle {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* the road: asphalt with a light edge and a dashed centre line */
+.road-edge {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--road-edge);
+  stroke-width: 46;
+  stroke-linecap: round;
+}
+
+.road .road-bed {
+  stroke: var(--asphalt);
+  stroke-width: 36;
+}
+
+.road .road-line {
+  stroke: var(--road-dash);
+  stroke-width: 3;
+  stroke-dasharray: 14 14;
+}
+
+/* a sign by the road: how many stretches are left */
+.road-sign {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  transform: translate(0, -50%);
+}
+
+.road-sign.right {
+  transform: translate(-100%, -50%);
+}
+
+.sign-board {
+  padding: 4px 8px;
+  border: 2px solid #ffffff;
+  border-radius: 6px;
+  background: var(--sign);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+}
+
+.sign-post {
+  width: 4px;
+  height: 18px;
+  background: var(--ink-pole);
+}
+
+/* the exam barrier across the road before each stretch */
+.road-gate {
+  position: absolute;
+  z-index: 1;
+  width: 120px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.gate-post {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 10px;
+  height: 40px;
+  border-radius: 3px;
+  background: var(--ink-pole);
+}
+
+.gate-arm {
+  position: absolute;
+  left: 4px;
+  bottom: 30px;
+  width: 116px;
+  height: 10px;
+  border-radius: 5px;
+  background: repeating-linear-gradient(90deg, #e63946 0 14px, #ffffff 14px 28px);
+  transform-origin: 4px 50%;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+}
+
+.road-gate.open .gate-arm {
+  background: repeating-linear-gradient(90deg, var(--teal) 0 14px, #ffffff 14px 28px);
+  transform: rotate(-62deg);
+}
+
+.gate-label {
+  position: absolute;
+  left: 18px;
+  top: -24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e63946;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.road-gate.open .gate-label {
+  background: var(--teal);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gate-arm {
+    transition: transform 0.6s ease;
+  }
+}
+
+/* the cards and stops stay above the land */
+.road > .station,
+.road > .stop,
+.road > .finish {
+  z-index: 2;
+}
+
+.finish strong,
+.finish .muted {
+  color: #ffffff;
+}
+
+/* the chequered line at the finish */
+.finish-line {
+  position: absolute;
+  z-index: 1;
+  width: 64px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  background: repeating-conic-gradient(#ffffff 0 25%, #1f2430 0 50%) 0 0 / 16px 16px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
+/* a stretch not open yet: its card stays solid over the land, only its content is faded */
+.road > .station.locked {
+  opacity: 1;
+}
+
+.road > .station.locked > * {
+  opacity: 0.55;
+}
+
+/* the stretch buttons float as one rounded bar over the land, never a band across it */
+.road-jump {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 6px;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+}

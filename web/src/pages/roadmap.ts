@@ -9,6 +9,7 @@ import { lineIcon, missionLook } from "../ui/icons";
 import { MISSION_TYPE_VI } from "../ui/mission-card";
 import { FINISH, type LevelInfo, levelInfo } from "./levels";
 import { errorBox } from "./profiles";
+import { renderGates, renderScenery, renderSigns, sceneryLayout } from "./road-scenery";
 
 /** The road is drawn in a box of this width; wide screens get a wider zigzag. */
 export const ROAD_WIDTH = 360;
@@ -16,7 +17,7 @@ export const WIDE_ROAD_WIDTH = 860;
 const STATION_GAP = 180; // room for a station card
 const STOP_GAP = 122;
 const WIDE_STOP_GAP = 100;
-const BEFORE_STATION = 46; // the last stop's label must not slip under the next station card
+const BEFORE_STATION = 96; // room for the last stop's name and the exam barrier before the next station
 const TOP = 74;
 // sideways swing of the stops (share of half the width): the road zigzags left and right
 const SWING = [-0.45, -0.62, -0.45, 0, 0.45, 0.62, 0.45, 0];
@@ -238,6 +239,7 @@ function roadSvg(vm: RoadmapViewModel): SVGSVGElement {
   // the road stretches with the column; heights stay in pixels like the stops
   svg.setAttribute("preserveAspectRatio", "none");
   for (const [cls, d] of [
+    ["road-edge", vm.path],
     ["road-bed", vm.path],
     ["road-line", vm.path],
     ["road-walked", vm.travelled],
@@ -390,8 +392,15 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
     });
     children.push(el("nav", { class: "road-jump", "aria-label": "Các trạm" }, jump));
     const w = vm.width;
-    const road = el("div", { class: w > ROAD_WIDTH ? "road wide" : "road" }, [roadSvg(vm)]);
+    const land = sceneryLayout(vm.levels, vm.nodes, vm.height, w);
+    const road = el("div", { class: w > ROAD_WIDTH ? "road wide" : "road" }, [
+      roadSvg(vm),
+      ...renderSigns(land),
+      ...renderGates(land),
+    ]);
     road.style.height = `${vm.height}px`;
+    // the land spans the whole page; the road runs down its middle
+    const country = el("div", { class: "road-land" }, [renderScenery(land), road]);
     for (const node of vm.nodes) {
       if (node.kind === "station") {
         road.append(place(station(node.block), node.x, node.y, w));
@@ -410,7 +419,7 @@ export function renderRoadmap(root: HTMLElement, vm: RoadmapViewModel, on: Roadm
         road.append(place(finish, node.x, node.y, w));
       }
     }
-    children.push(road);
+    children.push(country);
   }
   if (vm.selected) children.push(detailPanel(vm.selected, on));
   replaceChildren(root, [el("div", { class: "roadmap", "data-testid": "roadmap" }, children)]);

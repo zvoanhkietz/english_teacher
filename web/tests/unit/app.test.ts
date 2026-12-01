@@ -114,7 +114,7 @@ function setup(opts: SetupOpts = {}) {
     ws().readyState = 1;
     ws().onopen?.();
   };
-  return { app, layout, ws, open, out, micApi, mic: () => mic as MicCallbacks };
+  return { app, layout, ws, open, out, micApi, mic: () => mic as MicCallbacks, sockets };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -243,7 +243,44 @@ describe("App", () => {
     expect(app.store.current.connection).toBe("connected"); // never "mất kết nối"
   });
 
-  it("reports when the server is down", async () => {
+  it("reconnects by itself after the connection drops (the phone's screen was locked)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, open, ws, sockets } = setup();
+      await open();
+      ws().onclose?.({ code: 1006 });
+      expect(app.store.current.connection).toBe("connecting");
+      await vi.advanceTimersByTimeAsync(600); // the first retry, through the real setTimeout
+      expect(sockets).toHaveLength(2);
+      const again = sockets[1] as FakeWs;
+      again.readyState = 1;
+      again.onopen?.();
+      expect(app.store.current.connection).toBe("connected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the live connection only while a lesson can need it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, ws, open } = setup();
+      await open();
+      app.setVisible(false); // another page: no lesson running
+      expect(app.store.current.connection).toBe("connected"); // a short visit keeps it
+      vi.advanceTimersByTime(30_000);
+      expect(app.store.current.connection).toBe("idle"); // closed quietly, nothing "lost"
+      expect(ws().onmessage).toBeNull(); // the socket was let go
+      app.wake(); // the phone is unlocked on the home page: nothing to reconnect
+      expect(app.store.current.connection).toBe("idle");
+      app.setVisible(true); // back to the call screen: connect again
+      expect(app.store.current.connection).toBe("connecting");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps trying, without an error box, when the server cannot be reached", async () => {
     vi.stubGlobal("WebSocket", FakeWs);
     const layout = buildLayout();
     const app = new App({
@@ -259,7 +296,8 @@ describe("App", () => {
       nowMs: () => 0,
     });
     await app.connect();
-    expect(app.store.current.error?.code).toBe("server_down");
+    expect(app.store.current.error).toBeNull(); // a phone waking up is not an error
+    expect(app.store.current.connection).toBe("connecting"); // and it tries again
   });
 });
 

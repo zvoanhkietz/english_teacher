@@ -100,6 +100,9 @@ export interface CoachDeps {
   readonly wide?: () => boolean;
   /** This browser's storage (which course statements were already shown). */
   readonly store?: Storage | null;
+  /** The admin page (drawn by pages/admin.ts) and the lesson rating (ui/rating.ts). */
+  readonly admin?: () => void;
+  readonly rating?: { open(lessonId: string): void; stars(lessonId: string): number | undefined };
   /** Emma's character and room (kept in this browser). */
   readonly looks?: {
     get(): LookChoices;
@@ -132,7 +135,26 @@ export class Coach {
     this.profileId = this.deps.session.load();
     this.deps.lesson.setProfile(this.profileId);
     this.show();
-    if (this.profileId) void this.checkin(this.profileId);
+    if (this.profileId) {
+      if (this.route.name !== "home") void this.restore(this.profileId); // home loads it anyway
+      void this.checkin(this.profileId);
+    }
+  }
+
+  /** Opened (or reloaded) on a page other than home: the top bar still needs the learner's
+   * name, level and credit, so ask for them once. */
+  private async restore(profileId: string): Promise<void> {
+    if (this.profileName !== null) return;
+    try {
+      const home = await this.deps.api.home(profileId);
+      if (profileId !== this.profileId || this.profileName !== null) return;
+      this.profileName = home.profile.name;
+      if (home.balance !== null) this.balance = home.balance;
+      if (home.game) this.xp = xpBarView(home.game);
+      this.paintShell();
+    } catch {
+      // the page itself shows what went wrong; the top bar fills in on the next load
+    }
   }
 
   /** The address bar changed (back button, a rail link). */
@@ -210,6 +232,9 @@ export class Coach {
         return;
       case "wallet":
         void this.showWallet(profileId);
+        return;
+      case "admin":
+        this.deps.admin?.();
         return;
       case "lessonDetail":
         void this.showLesson(wanted.id, GRADING_POLLS);
@@ -723,6 +748,10 @@ export class Coach {
       onRetry: () => void this.showLesson(lessonId),
       onRegrade: () => void this.regrade(lessonId),
       onHome: () => this.go({ name: "home" }),
+      rating: this.deps.rating && {
+        stars: this.deps.rating.stars(lessonId),
+        open: () => this.deps.rating?.open(lessonId),
+      },
     });
   }
 

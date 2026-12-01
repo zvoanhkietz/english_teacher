@@ -34,7 +34,7 @@ def test_the_first_four_lessons_of_a_day_pay_the_ai_fee():
 def test_missions_needed_follow_the_days_committed():
     c = course()  # 60 days, 5 days a week, 3 missions a day
     assert tu.missions_needed(c) == round(60 / 7 * 5 * 3) == 129
-    assert tu.missions_needed(replace(c, extended=True, ends_on=date(2027, 2, 1))) == 129
+    assert tu.missions_needed(replace(c, extra_days=3, ends_on=date(2027, 2, 1))) == 129
     assert tu.mission_rate(c, 200) == 1.0 and tu.mission_rate(c, -3) == 0.0
 
 
@@ -81,7 +81,7 @@ def test_giving_up_or_failing_badly_refunds_nothing_and_says_why():
 
 
 def test_the_fund_never_goes_below_zero():
-    c = replace(course(tuition=1000), attempts=2, extended=True, best_score=95)
+    c = replace(course(tuition=1000), attempts=2, extra_days=3, best_score=95)
     s = tu.settle(c, ai_fees=99_999, missions_passed=999, passed=True)
     assert s.refund == 0 == total(s) and all(line.amount <= 1000 for line in s.lines)
     assert tu.fund_left(c, 99_999) == 0 and tu.fund_left(course(), 100) == 2900
@@ -102,11 +102,25 @@ def test_when_the_final_exam_can_be_taken():
 
 def test_a_course_can_be_extended_once_before_it_ends():
     c = course()
-    assert tu.can_extend(c, START) and not tu.can_extend(replace(c, extended=True), START)
+    assert tu.can_extend(c, START) and not tu.can_extend(replace(c, extra_days=5), START)
     assert not tu.can_extend(c, date(2027, 1, 30)) and tu.is_over(c, date(2027, 1, 30))
-    assert tu.fees_taken(replace(c, extended=True, attempts=2)) == 600
+    assert tu.fees_taken(replace(c, extra_days=20, attempts=2)) == 600  # 10% however long
 
 
 def test_an_extension_never_closes_an_exam_that_was_open():
-    c = replace(course(), extended=True, ends_on=date(2027, 2, 1))
+    c = replace(course(), extra_days=3, ends_on=date(2027, 2, 1))
     assert tu.exam_state(c, date(2027, 1, 15), False) == (True, None)
+
+
+def test_an_extension_runs_one_day_to_one_month_past_the_end():
+    c = course()  # ends 2027-01-29
+    assert tu.latest_extension(c) == date(2027, 2, 28)  # February is shorter
+    assert tu.add_month(date(2027, 3, 31)) == date(2027, 4, 30)
+    assert tu.add_month(date(2027, 12, 15)) == date(2028, 1, 15)
+    assert tu.extension_days(c, date(2027, 2, 5)) == 7
+    assert tu.extension_days(c, date(2027, 2, 28)) == 30
+    for bad in (date(2027, 1, 29), date(2027, 1, 20), date(2027, 3, 1)):
+        with pytest.raises(ValueError):
+            tu.extension_days(c, bad)
+    s = tu.settle(replace(c, extra_days=12, best_score=None), 0, 0, passed=False)
+    assert "Phí gia hạn 12 ngày (10%)" in [line.label_vi for line in s.lines]

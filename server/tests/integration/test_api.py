@@ -345,9 +345,20 @@ def test_wallet_course_quote_start_extend_and_abandon(client, auth):
     assert (
         client.get(f"/api/profiles/{pid}/wallet", headers=auth).json()["data"]["balance"] == 14000
     )
-    longer = client.post(f"/api/profiles/{pid}/course/extend", headers=auth).json()["data"]
-    assert longer["extended"] is True and longer["fundLeft"] == 5400
-    assert client.post(f"/api/profiles/{pid}/course/extend", headers=auth).status_code == 422
+    course_url = f"/api/profiles/{pid}/course"
+    before = client.get(course_url, headers=auth).json()["data"]["current"]
+    assert before["extendFee"] == 600 and before["extendUntilMax"] == "2027-04-30"  # a month on
+    both = client.post(
+        f"{course_url}/extend", json={"days": 3, "until": "2027-04-01"}, headers=auth
+    )
+    assert both.status_code == 422  # one or the other
+    too_far = client.post(f"{course_url}/extend", json={"until": "2027-05-01"}, headers=auth)
+    assert too_far.status_code == 422  # more than a month past the end
+    longer = client.post(f"{course_url}/extend", json={"days": 10}, headers=auth).json()["data"]
+    assert longer["extraDays"] == 10 and longer["endsOn"] == "2027-04-09"
+    assert longer["fundLeft"] == 5400 and longer["canExtend"] is False
+    again = client.post(f"{course_url}/extend", json={"days": 1}, headers=auth)
+    assert again.status_code == 422  # once
     assert client.post(f"/api/profiles/{pid}/course/exam", headers=auth).status_code == 422
     gave_up = client.post(f"/api/profiles/{pid}/course/abandon", headers=auth).json()["data"]
     assert gave_up["status"] == "abandoned" and gave_up["statement"]["refund"] == 0
@@ -525,6 +536,7 @@ def test_each_cloudflare_account_sees_only_its_own_profiles(client, auth):
         "email": "lan@example.com",
         "local": False,
         "logoutUrl": "/cdn-cgi/access/logout",
+        "isAdmin": False,
     }
     local = client.get("/api/me", headers=auth).json()["data"]
     assert local["local"] is True and local["logoutUrl"] is None

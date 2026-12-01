@@ -14,7 +14,7 @@ from tutor.store.db import Database
 
 _COURSE_COLUMNS = (
     "id, profile_id, goal_cefr, months, days_per_week, start_band, tuition, started_on, ends_on,"
-    " status, extended, attempts, best_score, last_exam_on, created_at"
+    " status, extended AS extra_days, attempts, best_score, last_exam_on, created_at"
 )
 
 
@@ -138,9 +138,13 @@ class SqliteWalletRepository:
         args = (lesson_id, lesson_id)
         return bool(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
 
-    async def set_extended(self, course_id: str, ends_on: date) -> None:
-        sql = "UPDATE courses SET extended = 1, ends_on = ? WHERE id = ? AND status = 'active'"
-        await self._db.call(lambda c: c.execute(sql, (ends_on.isoformat(), course_id)))
+    async def set_extended(self, course_id: str, ends_on: date, days: int) -> None:
+        """The one extension: the new end, and how many days it added (column `extended`)."""
+        sql = (
+            "UPDATE courses SET extended = ?, ends_on = ? WHERE id = ? AND status = 'active'"
+            " AND extended = 0"
+        )
+        await self._db.call(lambda c: c.execute(sql, (days, ends_on.isoformat(), course_id)))
 
     async def record_attempt(self, course_id: str, score: int, day: date) -> None:
         """One more try at the final exam: counted in the database, never from a stale copy."""
@@ -167,11 +171,13 @@ class SqliteWalletRepository:
 
         def run(c: sqlite3.Connection) -> None:
             _ensure(c, course.profile_id, at)
+            fields = asdict(course)
+            extra = fields.pop("extra_days")
             values = {
-                **asdict(course),
+                **fields,
+                "extended": extra,  # the column keeps its old name: days added, 0 = none
                 "started_on": course.started_on.isoformat(),
                 "ends_on": course.ends_on.isoformat(),
-                "extended": int(course.extended),
                 "last_exam_on": None,
             }
             cols = ", ".join(values)
@@ -280,7 +286,6 @@ def _course_from(fields: dict[str, object]) -> Course:
             **fields,  # type: ignore[arg-type]
             "started_on": date.fromisoformat(str(started)),
             "ends_on": date.fromisoformat(str(ends)),
-            "extended": bool(fields["extended"]),
             "last_exam_on": date.fromisoformat(str(last)) if last else None,
         }
     )

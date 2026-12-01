@@ -10,6 +10,7 @@ export type Route =
   | { readonly name: "notebook" }
   | { readonly name: "settings" }
   | { readonly name: "wallet" }
+  | { readonly name: "admin" }
   | { readonly name: "lessonDetail"; readonly id: string };
 
 export type RouteName = Route["name"];
@@ -33,6 +34,8 @@ export function parseRoute(hash: string): Route {
       return { name: "settings" };
     case "wallet":
       return { name: "wallet" };
+    case "admin":
+      return { name: "admin" };
     case "history":
       return arg && ID.test(arg) ? { name: "lessonDetail", id: arg } : { name: "history" };
     default:
@@ -58,6 +61,8 @@ export function routeHref(route: Route): string {
       return "#/settings";
     case "wallet":
       return "#/wallet";
+    case "admin":
+      return "#/admin";
     case "lessonDetail":
       return `#/history/${route.id}`;
     case "home":

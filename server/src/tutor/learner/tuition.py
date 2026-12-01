@@ -24,8 +24,7 @@ SYSTEM_FEE = 0.10  # kept from every refund
 AI_FEE = 10  # credit for one lesson with Emma
 AI_FEE_DAILY_MAX = 4  # lessons charged in one day; more are free
 RETAKE_FEE = 0.10  # of the tuition, for the second (and last) try at the final exam
-EXTEND_FEE = 0.10  # of the tuition, for three more days (once)
-EXTEND_DAYS = 3
+EXTEND_FEE = 0.10  # of the tuition, for more time (once), however many days are chosen
 RETAKE_WAIT_DAYS = 3
 MAX_ATTEMPTS = 2
 EXAM_OPENS_DAYS_BEFORE_END = 14
@@ -52,7 +51,7 @@ class Course:
     started_on: date
     ends_on: date  # the last day, extension included
     status: str = ACTIVE
-    extended: bool = False
+    extra_days: int = 0  # the one extension, in days (0: never extended)
     attempts: int = 0  # final exams taken
     best_score: int | None = None
     last_exam_on: date | None = None
@@ -90,7 +89,7 @@ def fee(course: Course, share: float) -> int:
 def fees_taken(course: Course) -> int:
     """Retake and extension fees the course has paid so far."""
     retake = fee(course, RETAKE_FEE) if course.attempts >= MAX_ATTEMPTS else 0
-    return retake + (fee(course, EXTEND_FEE) if course.extended else 0)
+    return retake + (fee(course, EXTEND_FEE) if course.extra_days else 0)
 
 
 def fund_left(course: Course, ai_fees: int) -> int:
@@ -100,8 +99,7 @@ def fund_left(course: Course, ai_fees: int) -> int:
 
 def missions_needed(course: Course) -> int:
     days = (course.ends_on - course.started_on).days + 1
-    if course.extended:
-        days -= EXTEND_DAYS
+    days -= course.extra_days  # extra time asks for no extra missions
     return max(1, round(days / 7 * course.days_per_week * MISSIONS_PER_DAY))
 
 
@@ -130,7 +128,7 @@ def exam_state(course: Course, today: date, at_target: bool) -> tuple[bool, date
         retry = course.last_exam_on + timedelta(days=RETAKE_WAIT_DAYS)
         return (today >= retry, None if today >= retry else retry)
     # counted from the planned end: an extension never closes an exam that was open
-    planned_end = course.ends_on - timedelta(days=EXTEND_DAYS if course.extended else 0)
+    planned_end = course.ends_on - timedelta(days=course.extra_days)
     opens = planned_end - timedelta(days=EXAM_OPENS_DAYS_BEFORE_END)
     if at_target or today >= opens:
         return True, None
@@ -138,7 +136,31 @@ def exam_state(course: Course, today: date, at_target: bool) -> tuple[bool, date
 
 
 def can_extend(course: Course, today: date) -> bool:
-    return course.status == ACTIVE and not course.extended and today <= course.ends_on
+    return course.status == ACTIVE and not course.extra_days and today <= course.ends_on
+
+
+def add_month(day: date) -> date:
+    """The same day a month later (the last day of that month when it is shorter)."""
+    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
+    for d in (day.day, 30, 29, 28):
+        try:
+            return date(year, month, d)
+        except ValueError:
+            continue
+    raise ValueError(day)
+
+
+def latest_extension(course: Course) -> date:
+    """An extension may run at most one month past the course's end."""
+    return add_month(course.ends_on)
+
+
+def extension_days(course: Course, until: date) -> int:
+    """How many days moving the end to `until` adds; ValueError when not allowed."""
+    days = (until - course.ends_on).days
+    if days < 1 or until > latest_extension(course):
+        raise ValueError("an extension runs one day to one month past the end")
+    return days
 
 
 def is_over(course: Course, today: date) -> bool:
@@ -160,8 +182,9 @@ def settle(course: Course, ai_fees: int, missions_passed: int, passed: bool) -> 
     left = _deduct(lines, left, "Phí hệ thống (10%)", fee(course, SYSTEM_FEE))
     if course.attempts >= MAX_ATTEMPTS:
         left = _deduct(lines, left, "Phí thi lại (10%)", fee(course, RETAKE_FEE))
-    if course.extended:
-        left = _deduct(lines, left, "Phí gia hạn 3 ngày (10%)", fee(course, EXTEND_FEE))
+    if course.extra_days:
+        label = f"Phí gia hạn {course.extra_days} ngày (10%)"
+        left = _deduct(lines, left, label, fee(course, EXTEND_FEE))
     left = _deduct(lines, left, f"Phí dùng AI ({ai_fees // AI_FEE} buổi)", ai_fees)
     score = course.best_score
     if passed and score is not None:

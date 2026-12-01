@@ -383,6 +383,65 @@ _V13_ACCOUNTS: tuple[str, ...] = (
     "CREATE INDEX profiles_by_owner ON profiles (owner_email)",
 )
 
+# P14: what learners find hard and what the app gets wrong, for the admin page: notes from the
+# grader and from low ratings, the learners' star ratings, and weekly digests.
+_V14_FEEDBACK: tuple[str, ...] = (
+    """
+    CREATE TABLE feedback_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lesson_id TEXT REFERENCES lessons(id) ON DELETE CASCADE,
+        profile_id TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('issue', 'problem', 'improve', 'enhance')),
+        area TEXT NOT NULL DEFAULT '',
+        text_vi TEXT NOT NULL,
+        quote TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new'
+            CHECK (status IN ('new', 'doing', 'done', 'ignored')),
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX feedback_by_time ON feedback_items (created_at)",
+    "CREATE UNIQUE INDEX feedback_once ON feedback_items (lesson_id, source, text_vi)",
+    """
+    CREATE TABLE lesson_ratings (
+        lesson_id TEXT PRIMARY KEY REFERENCES lessons(id) ON DELETE CASCADE,
+        profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+        comment TEXT NOT NULL DEFAULT '',
+        reason_vi TEXT,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX ratings_by_time ON lesson_ratings (created_at)",
+    """
+    CREATE TABLE admin_digests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        since TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )
+    """,
+)
+
+# P15: an extension is chosen in days (up to a month): `courses.extended` holds how many.
+# Extensions made before were three days.
+_V15_EXTENSION_DAYS: tuple[str, ...] = ("UPDATE courses SET extended = 3 WHERE extended = 1",)
+
+# P16: fees for an extension or a retake get their own line in the course's ledger when they
+# are paid. Extensions made before this get theirs now.
+_V16_FEE_LINES: tuple[str, ...] = (
+    "INSERT INTO course_events (course_id, kind, amount, detail, created_at)"
+    " SELECT id, 'extend_fee', CAST(ROUND(tuition * 0.1) AS INTEGER),"
+    " 'Gia hạn ' || extended || ' ngày', created_at FROM courses"
+    " WHERE extended > 0 AND id NOT IN"
+    " (SELECT course_id FROM course_events WHERE kind = 'extend_fee')",
+    "INSERT INTO course_events (course_id, kind, amount, detail, created_at)"
+    " SELECT id, 'retake_fee', CAST(ROUND(tuition * 0.1) AS INTEGER), 'Thi lại', created_at"
+    " FROM courses WHERE attempts >= 2 AND id NOT IN"
+    " (SELECT course_id FROM course_events WHERE kind = 'retake_fee')",
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -397,4 +456,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V11_STAKE,
     _V12_CREDIT,
     _V13_ACCOUNTS,
+    _V14_FEEDBACK,
+    _V15_EXTENSION_DAYS,
+    _V16_FEE_LINES,
 )

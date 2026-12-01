@@ -91,18 +91,76 @@ describe("TutorSocket", () => {
   it("reconnects after an unexpected close but not after a refusal or close()", async () => {
     const { socket, sockets, scheduled, handlers } = socketSetup();
     await socket.connect(false);
+    sockets[0]?.open();
+    scheduled.length = 0; // the time limits of the first attempt
     sockets[0]?.onclose?.({ code: 1006 });
     expect(handlers.onClose).toHaveBeenLastCalledWith(1006, true);
-    scheduled.shift()?.();
+    scheduled.pop()?.(); // the retry
     await Promise.resolve();
     await Promise.resolve();
     expect(sockets).toHaveLength(2);
+    sockets[1]?.open();
+    scheduled.length = 0;
     sockets[1]?.onclose?.({ code: 4403 });
     expect(handlers.onClose).toHaveBeenLastCalledWith(4403, false);
     expect(scheduled).toHaveLength(0);
     await socket.connect(false);
-    socket.close();
-    expect(handlers.onClose).toHaveBeenLastCalledWith(1000, false);
+    const calls = vi.mocked(handlers.onClose).mock.calls.length;
+    socket.close(); // not needed any more: quiet, no "connection lost"
+    expect(handlers.onClose).toHaveBeenCalledTimes(calls);
+    expect(socket.isConnecting).toBe(false);
+  });
+
+  it("gives up on a socket stuck opening and tries again (a phone just unlocked)", async () => {
+    const { socket, sockets, scheduled, handlers } = socketSetup();
+    await socket.connect(false);
+    expect(sockets[0]?.readyState).toBe(0); // still opening
+    const openLimit = scheduled[1];
+    openLimit?.(); // ten seconds later
+    expect(handlers.onClose).toHaveBeenLastCalledWith(1006, true);
+    sockets[0]?.onclose?.({ code: 1006 }); // its late close is ignored
+    expect(handlers.onClose).toHaveBeenCalledOnce();
+    scheduled.pop()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("a stuck token request also gives up, and the retry still happens", async () => {
+    vi.stubGlobal("WebSocket", FakeWs);
+    const scheduled: (() => void)[] = [];
+    const onClose = vi.fn();
+    const socket = new TutorSocket(
+      "ws://x/ws",
+      { onOpen: vi.fn(), onClose, onJson: vi.fn(), onAudio: vi.fn(), onBadMessage: vi.fn() },
+      {
+        createSocket: () => new FakeWs() as unknown as WebSocket,
+        fetchToken: () => new Promise<string>(() => undefined), // never answers
+        schedule: (fn) => scheduled.push(fn),
+      },
+    );
+    const started = socket.start(false);
+    scheduled[0]?.(); // eight seconds later
+    await started;
+    expect(onClose).toHaveBeenCalledWith(1006, true);
+  });
+
+  it("wakes up at once when the page comes back, instead of waiting for the next retry", async () => {
+    const { socket, sockets, scheduled } = socketSetup();
+    await socket.connect(false);
+    sockets[0]?.open();
+    sockets[0]?.onclose?.({ code: 1006 }); // the screen locked
+    const staleRetry = scheduled.pop();
+    socket.wake();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+    staleRetry?.(); // the old retry fires later: it is ignored
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.open();
+    socket.wake(); // connected: nothing to do
+    expect(sockets).toHaveLength(2);
   });
 });
 

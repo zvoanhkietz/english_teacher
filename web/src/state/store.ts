@@ -2,7 +2,8 @@
 import { MAX_CAPTIONS, MAX_CORRECTIONS } from "../config";
 import type { Phase, ServerJson } from "../protocol";
 
-export type Connection = "disconnected" | "connecting" | "connected";
+/** "idle": no connection, and none needed (no lesson, not on the call screen). */
+export type Connection = "idle" | "disconnected" | "connecting" | "connected";
 
 export interface Caption {
   readonly id: string;
@@ -37,7 +38,7 @@ export interface UiState {
 }
 
 export const initialState: UiState = {
-  connection: "disconnected",
+  connection: "idle",
   lessonActive: false,
   phase: "idle",
   pending: false,

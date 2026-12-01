@@ -6,7 +6,8 @@
 import { ApiError } from "./api/client";
 import type { Course, CourseChoice, Courses, Quote, Wallet } from "./api/course-schemas";
 import type { Mission } from "./api/schemas";
-import { abandonQuestion, type CourseActions, confirmSheet, extendQuestion } from "./ui/course";
+import { abandonQuestion, type CourseActions, confirmSheet } from "./ui/course";
+import { extendSheet, longDate } from "./ui/course-extend";
 import { openRegisterSheet } from "./ui/course-register";
 import { statementCard, statementView } from "./ui/statement";
 
@@ -14,7 +15,7 @@ export interface CourseApi {
   quote?(profileId: string, choice: CourseChoice): Promise<Quote>;
   courses?(profileId: string): Promise<Courses>;
   startCourse?(profileId: string, choice: CourseChoice): Promise<Course>;
-  extendCourse?(profileId: string): Promise<Course>;
+  extendCourse?(profileId: string, until: string): Promise<Course>;
   courseExam?(profileId: string): Promise<Mission>;
   abandonCourse?(profileId: string): Promise<Course>;
   wallet?(profileId: string, before?: number): Promise<Wallet>;
@@ -79,11 +80,10 @@ export function courseActions(
     onExtend: () => {
       if (!api.extendCourse || !course) return;
       const extend = api.extendCourse.bind(api);
-      confirmSheet(
-        d.host,
-        extendQuestion(course),
-        () => void attempt(d, () => extend(profileId), "Đã gia hạn 3 ngày."),
-      );
+      extendSheet(d.host, course, (choice) => {
+        const done = `Đã gia hạn ${choice.days} ngày, tới ${longDate(choice.until)}.`;
+        void attempt(d, () => extend(profileId, choice.until), done);
+      });
     },
     onAbandon: () => {
       if (!api.abandonCourse || !course) return;

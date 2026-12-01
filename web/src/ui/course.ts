@@ -12,7 +12,6 @@ import { courseTitle, credit, vnd } from "./statement";
 export const AI_FEE = 10;
 export const AI_FEE_DAILY_MAX = 4;
 export const FEE_SHARE = 0.1;
-export const EXTEND_DAYS = 3;
 
 export const HOW_IT_WORKS: readonly string[] = [
   "Học phí tính theo bậc muốn đạt và số tháng, nạp từ ví vào quỹ của khoá.",
@@ -49,6 +48,7 @@ export interface RunningCourseView {
   readonly examText: string;
   readonly attemptsText: string;
   readonly extendText: string | null;
+  readonly extendedText: string | null; // "Đã gia hạn 10 ngày"
 }
 
 export interface NoCourseView {
@@ -89,10 +89,18 @@ export function runningCourseView(c: Course): RunningCourseView {
     missionsPercent: percent(c.missionsPassed, c.missionsNeeded),
     examOpen: c.examOpen,
     examText: examText(c),
-    attemptsText: `Lượt thi: ${c.attempts}/${c.maxAttempts}${best}`,
+    attemptsText: `Lượt thi: ${c.attempts}/${c.maxAttempts}${best}${
+      c.attempts >= c.maxAttempts
+        ? ` · phí thi lại ${credit(c.extendFee)} credit đã trừ vào quỹ`
+        : ""
+    }`,
     extendText: c.canExtend
-      ? `Gia hạn ${EXTEND_DAYS} ngày (−${credit(Math.round(c.tuition * FEE_SHARE))} credit)`
+      ? `Gia hạn (−${credit(c.extendFee || Math.round(c.tuition * FEE_SHARE))} credit)`
       : null,
+    extendedText:
+      c.extraDays > 0
+        ? `Đã gia hạn ${c.extraDays} ngày · phí ${credit(c.extendFee)} credit, đã trừ vào quỹ`
+        : null,
   };
 }
 
@@ -150,6 +158,7 @@ function runningBody(vm: RunningCourseView, on: CourseActions): Node[] {
     ? button("Thi cuối khoá", "primary", "course-exam", on.onExam)
     : el("p", { class: "muted course-exam-wait", text: vm.examText });
   const actions: Node[] = [];
+  if (vm.extendedText) actions.push(el("p", { class: "muted", text: vm.extendedText }));
   if (vm.extendText)
     actions.push(button(vm.extendText, "ghost small", "course-extend", on.onExtend));
   actions.push(button("Bỏ khoá học", "ghost small danger", "course-abandon", on.onAbandon));
@@ -220,18 +229,5 @@ export function abandonQuestion(c: { tuition: number }): {
     ],
     confirm: "Bỏ khoá học, không hoàn credit",
     danger: true,
-  };
-}
-
-export function extendQuestion(c: { tuition: number }): {
-  title: string;
-  lines: string[];
-  confirm: string;
-} {
-  const fee = credit(Math.round(c.tuition * FEE_SHARE));
-  return {
-    title: `Gia hạn ${EXTEND_DAYS} ngày?`,
-    lines: [`Quỹ khoá học bị trừ ${fee} credit (10% học phí). Chỉ được gia hạn một lần.`],
-    confirm: `Gia hạn, trừ ${fee} credit`,
   };
 }

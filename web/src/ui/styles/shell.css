@@ -10,7 +10,7 @@
 .shell {
   display: grid;
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
-  height: 100dvh;
+  height: var(--app-h, 100dvh); /* measured in ui/viewport.ts */
 }
 
 .stage {
@@ -269,8 +269,10 @@
 
 /* ---------- phones: an app-like bottom tab bar ---------- */
 @media (max-width: 760px) {
+  /* installed on Android the app reaches under the system's navigation bar: the tab bar's row
+     grows by that strip, so the tabs themselves stay above it */
   .shell {
-    grid-template-rows: 56px minmax(0, 1fr) var(--tabbar-h);
+    grid-template-rows: 56px minmax(0, 1fr) calc(var(--tabbar-h) + env(safe-area-inset-bottom));
   }
 
   .shell[data-route="profiles"],
@@ -381,11 +383,18 @@
     clip: rect(0 0 0 0);
   }
 
+  /* the last card can scroll clear of the round "học" button that rises above the tab bar */
   .page {
-    padding: 18px 16px 32px;
+    padding: 18px 16px 56px;
   }
 
   .toast {
     top: 64px;
   }
+}
+
+/* a chip not known yet (no profile, credit not loaded) takes no room at all */
+.stat-chip[hidden],
+.wallet-chip[hidden] {
+  display: none;
 }

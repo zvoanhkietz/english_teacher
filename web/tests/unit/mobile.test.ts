@@ -171,9 +171,19 @@ describe("a lesson that cannot start", () => {
 
 describe("the account", () => {
   it("parses /api/me and only follows a same-site logout path", () => {
-    expect(meSchema.parse({})).toEqual({ email: null, local: false, logoutUrl: null });
+    expect(meSchema.parse({})).toEqual({
+      email: null,
+      local: false,
+      logoutUrl: null,
+      isAdmin: false,
+    });
     expect(
-      meSchema.parse({ email: "a@b.vn", local: false, logoutUrl: "/cdn-cgi/access/logout" }),
+      meSchema.parse({
+        email: "a@b.vn",
+        local: false,
+        logoutUrl: "/cdn-cgi/access/logout",
+        isAdmin: false,
+      }),
     ).toMatchObject({ email: "a@b.vn" });
     expect(safeLogoutUrl("/cdn-cgi/access/logout")).toBe("/cdn-cgi/access/logout");
     expect(safeLogoutUrl("https://evil.example/x")).toBeNull();
@@ -184,7 +194,12 @@ describe("the account", () => {
   it("keeps who is signed in and tells listeners", () => {
     const seen = vi.fn();
     const stop = onAccount(seen);
-    setAccount({ email: "me@x.vn", local: false, logoutUrl: "/cdn-cgi/access/logout" });
+    setAccount({
+      email: "me@x.vn",
+      local: false,
+      logoutUrl: "/cdn-cgi/access/logout",
+      isAdmin: false,
+    });
     expect(account().email).toBe("me@x.vn");
     expect(seen).toHaveBeenCalledOnce();
     stop();
@@ -228,7 +243,12 @@ describe("the account", () => {
     const go = vi.fn();
     const leave = vi.fn();
     let ok = false;
-    const me = { email: "me@x.vn", local: false, logoutUrl: "/cdn-cgi/access/logout" };
+    const me = {
+      email: "me@x.vn",
+      local: false,
+      logoutUrl: "/cdn-cgi/access/logout",
+      isAdmin: false,
+    };
     const menu = new AccountMenu(button, {
       go,
       leave,

@@ -168,3 +168,35 @@ class FakeEvaluator:
         if self.fail:
             raise EvaluationError("fake evaluator is down")
         return AiReport.model_validate(self.report)
+
+
+@dataclass
+class FakeAsk:
+    """Answers the admin page's questions without Claude: a fixed reason, or a failure."""
+
+    answer: dict[str, object] = field(
+        default_factory=lambda: {
+            "reason_vi": "Emma nói quá nhanh so với bậc của học viên.",
+            "notes": [{"kind": "problem", "area": "speed", "text_vi": "Emma nói quá nhanh."}],
+            "summary_vi": "Học viên học đều.",
+            "actions": [
+                {
+                    "kind": "improve",
+                    "priority": "high",
+                    "title_vi": "Nói chậm hơn ở A2",
+                    "why_vi": "Hai học viên than nhanh.",
+                    "count": 2,
+                }
+            ],
+        }
+    )
+    fail: bool = False
+    calls: list[str] = field(default_factory=list)
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, object]) -> dict[str, object]:
+        from tutor.errors import EvaluationError
+
+        self.calls.append(prompt)
+        if self.fail:
+            raise EvaluationError("fake analyst is down")
+        return dict(self.answer)

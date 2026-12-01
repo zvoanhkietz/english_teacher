@@ -182,3 +182,47 @@
   background: transparent;
   color: var(--bad);
 }
+
+/* extending a course: days or a date, side by side (stacked on phones) */
+.extend-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 12px 0 4px;
+}
+
+.extend-fields .field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.extend-fields input {
+  min-height: 44px;
+}
+
+.extend-summary {
+  margin: 8px 0 0;
+  font-weight: 700;
+}
+
+.extend-sheet .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.extend-sheet .chip {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, var(--teal) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 14%, var(--panel));
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.extend-sheet .chip:hover {
+  background: color-mix(in srgb, var(--teal) 24%, var(--panel));
+}

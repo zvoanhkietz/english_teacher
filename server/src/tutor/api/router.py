@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 
-from tutor.api.accounts import LOGOUT_URL, owns
+from tutor.api.accounts import LOGOUT_URL, is_admin, owns
 from tutor.api.deps import account_of, learner_service, require_local
 from tutor.api.schemas import (
     MAX_PAGE_SIZE,
@@ -51,6 +51,7 @@ async def me(request: Request) -> dict[str, Any]:
         "email": account.email,
         "local": account.local,
         "logoutUrl": None if account.local else LOGOUT_URL,
+        "isAdmin": is_admin(account, request.app.state.settings.admin_emails),
     }
     return {"success": True, "data": data, "error": None, "meta": None}
 

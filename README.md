@@ -99,7 +99,7 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 
 - **Đăng ký khoá học:** chọn bậc đích, số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
 - **Trong khoá:** mỗi buổi có nói trừ 10 credit phí dùng AI (tối đa 4 buổi tính phí mỗi ngày). Không có khoá thì phí này trừ thẳng vào ví.
-- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn thêm 3 ngày được một lần, mất 10% học phí.
+- **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới bậc đích). Đủ sáu kỹ năng ở bậc đích, đạt từ 70 điểm. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
 - **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
 - Con số nằm trong `server/src/tutor/learner/tuition.py`.
 

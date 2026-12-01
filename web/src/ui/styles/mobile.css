@@ -287,3 +287,17 @@
     justify-content: center;
   }
 }
+
+.menu-version {
+  margin: 6px 12px 2px;
+  font-size: 11px;
+}
+
+/* the tab bar and its round "học" button sit above everything on the page (station cards,
+   the sticky stretch bar, cards with their own layer) — only sheets and toasts go higher */
+@media (max-width: 760px) {
+  .rail {
+    position: relative;
+    z-index: 10;
+  }
+}

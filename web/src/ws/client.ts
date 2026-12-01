@@ -24,12 +24,24 @@ export interface SocketDeps {
 
 /** Close codes the server uses for permanent refusals: never retry those. */
 const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help
+/** A phone just woken up can leave a request or a socket hanging forever: give up and retry. */
+export const TOKEN_TIMEOUT_MS = 8000;
+export const OPEN_TIMEOUT_MS = 10000;
+
+function within<T>(work: Promise<T>, ms: number, schedule: SocketDeps["schedule"]): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    schedule(() => reject(new Error("timed out")), ms);
+    work.then(resolve, reject);
+  });
+}
 
 export class TutorSocket {
   private ws: WebSocket | null = null;
   private attempts = 0;
-  private stopped = false;
+  private stopped = true; // nothing is wanted until connect() is called
   private headphones = false;
+  /** Bumped on every new attempt: callbacks of an older attempt do nothing. */
+  private generation = 0;
 
   constructor(
     private readonly url: string,
@@ -40,11 +52,21 @@ export class TutorSocket {
   async connect(headphones: boolean): Promise<void> {
     this.headphones = headphones;
     this.stopped = false;
-    const token = await this.deps.fetchToken();
+    const mine = ++this.generation;
+    const token = await within(this.deps.fetchToken(), TOKEN_TIMEOUT_MS, this.deps.schedule);
+    if (mine !== this.generation || this.stopped) return; // replaced or closed meanwhile
     const ws = this.deps.createSocket(this.url);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
+    this.deps.schedule(() => {
+      if (this.ws === ws && ws.readyState === 0) {
+        // 0: still CONNECTING
+        this.drop(ws); // stuck opening (often right after the phone wakes up)
+        this.onClose(1006);
+      }
+    }, OPEN_TIMEOUT_MS);
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.attempts = 0;
       this.sendJson({
         type: "hello",
@@ -54,8 +76,41 @@ export class TutorSocket {
       });
       this.handlers.onOpen();
     };
-    ws.onmessage = (event: MessageEvent) => this.onMessage(event.data);
-    ws.onclose = (event: CloseEvent) => this.onClose(event.code);
+    ws.onmessage = (event: MessageEvent) => {
+      if (this.ws === ws) this.onMessage(event.data);
+    };
+    ws.onclose = (event: CloseEvent) => {
+      if (this.ws === ws) this.onClose(event.code);
+    };
+  }
+
+  /** Connect, and keep retrying on failure (never throws). */
+  start(headphones: boolean): Promise<void> {
+    return this.connect(headphones).catch(() => this.onClose(1006));
+  }
+
+  get isConnecting(): boolean {
+    return !this.stopped && !this.isOpen;
+  }
+
+  /** The page is back (screen unlocked, network up): if a connection is wanted and missing,
+   * try now instead of waiting for the next retry. */
+  wake(): void {
+    if (this.stopped || this.isOpen) return;
+    this.attempts = 0;
+    if (this.ws) this.drop(this.ws);
+    void this.connect(this.headphones).catch(() => this.onClose(1006));
+  }
+
+  /** Forget a socket without telling anyone (its late events are ignored). */
+  private drop(ws: WebSocket): void {
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+    if (this.ws === ws) this.ws = null;
   }
 
   get isOpen(): boolean {
@@ -70,9 +125,11 @@ export class TutorSocket {
     if (this.isOpen) this.ws?.send(frame);
   }
 
+  /** Not needed any more: close quietly, no retry, no "connection lost". */
   close(): void {
     this.stopped = true;
-    this.ws?.close();
+    this.generation += 1;
+    if (this.ws) this.drop(this.ws);
   }
 
   private onMessage(data: unknown): void {
@@ -96,8 +153,10 @@ export class TutorSocket {
     this.handlers.onClose(code, willRetry);
     if (!willRetry) return;
     this.attempts += 1;
+    const mine = this.generation;
     this.deps.schedule(() => {
-      if (!this.stopped) void this.connect(this.headphones).catch(() => this.onClose(1006));
+      if (this.stopped || mine !== this.generation) return; // woken or closed meanwhile
+      void this.connect(this.headphones).catch(() => this.onClose(1006));
     }, delay ?? 1000);
   }
 }

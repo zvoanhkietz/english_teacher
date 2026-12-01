@@ -6,11 +6,19 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from tutor.api.course_schemas import CourseIn, CourseOut, Goal, QuoteOut, WalletEventOut, WalletOut
+from tutor.api.course_schemas import (
+    CourseIn,
+    CourseOut,
+    ExtendIn,
+    Goal,
+    QuoteOut,
+    WalletEventOut,
+    WalletOut,
+)
 from tutor.api.deps import account_of, require_local
 from tutor.api.router import Id, Service
 from tutor.api.schemas import MissionOut, ok
-from tutor.errors import NotFoundError
+from tutor.errors import NotFoundError, ValidationFailed
 from tutor.learner import tuition as tu
 
 router = APIRouter(prefix="/api", dependencies=[Depends(require_local)])
@@ -74,10 +82,20 @@ async def start_course(profile_id: Id, body: CourseIn, service: Service) -> dict
 
 
 @router.post("/profiles/{profile_id}/course/extend")
-async def extend_course(profile_id: Id, service: Service) -> dict[str, Any]:
+async def extend_course(profile_id: Id, body: ExtendIn, service: Service) -> dict[str, Any]:
+    """Give the course more time: `days`, or a new last day `until` (at most a month more)."""
+    from datetime import timedelta
+
     profile = await service.get_profile(profile_id)
     courses = service.require_courses()
-    await courses.extend(profile)
+    current = await courses.view(profile)
+    if current is None:
+        raise ValidationFailed("no course is running")
+    if (body.days is None) == (body.until is None):
+        raise ValidationFailed("give days or until")
+    end = current.course.ends_on
+    until = body.until or end + timedelta(days=body.days or 0)
+    await courses.extend(profile, until)
     view = await courses.view(profile)
     assert view is not None
     return ok(CourseOut.running(view))

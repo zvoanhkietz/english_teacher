@@ -1,8 +1,24 @@
+import { execSync } from "node:child_process";
 import { defineConfig } from "vitest/config";
+
+/** Which build is running: shown in the account menu, so a stale page can be told apart. */
+function buildVersion(): string {
+  let sha = "dev";
+  try {
+    sha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    // not a git checkout
+  }
+  const at = new Date().toISOString().slice(0, 16).replace("T", " ");
+  return `${at} · ${sha}`;
+}
 
 const SERVER = "http://127.0.0.1:8787";
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(buildVersion()) },
   server: {
     host: "localhost",
     port: 5173,

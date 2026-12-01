@@ -70,6 +70,32 @@ class TopicIdea(_Report):
     source: Literal["roadmap", "review", "interest"] = "interest"
 
 
+FeedbackKind = Literal["issue", "problem", "improve", "enhance"]
+
+
+class AppFeedback(_Report):
+    """Something the app's owner should know from this lesson (never a grade of the learner)."""
+
+    kind: FeedbackKind
+    area: Annotated[str, _clip(40)] = (
+        ""  # e.g. listening, speed, hints, mission, speech_recognition
+    )
+    text_vi: Annotated[str, _clip(240)]
+    quote: Annotated[str, _clip(200)] = ""  # a short line from the transcript that shows it
+
+
+def _usable_notes(value: Any) -> Any:
+    """Keep the well-formed notes; a bad one never fails the whole grade."""
+    if not isinstance(value, list):
+        return []
+    kinds = {"issue", "problem", "improve", "enhance"}
+    return [
+        n
+        for n in value
+        if isinstance(n, dict) and n.get("kind") in kinds and str(n.get("text_vi") or "").strip()
+    ]
+
+
 EstimatedSkill = Literal["listening", "fluency", "grammar", "vocabulary", "interaction"]
 ESTIMATED_SKILLS: tuple[str, ...] = ("listening", "fluency", "grammar", "vocabulary", "interaction")
 # where inside the band: just reached it, solidly there, close to the next one
@@ -132,6 +158,9 @@ class AiReport(_Report):
     mission_done: bool | None = None
     skill_ratings: Annotated[list[SkillRating], _first(8)] = Field(default_factory=list)
     next_topics: Annotated[list[TopicIdea], _first(5)] = Field(default_factory=list)
+    app_feedback: Annotated[list[AppFeedback], BeforeValidator(_usable_notes), _first(5)] = Field(
+        default_factory=list
+    )
     cost_usd: float = 0.0  # what this grading cost (set by the app, never asked of Claude)
 
 

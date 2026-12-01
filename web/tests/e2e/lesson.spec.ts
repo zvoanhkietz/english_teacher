@@ -98,6 +98,18 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   // the saved lesson opens: what was said and what was corrected
   const detail = page.getByTestId("lesson-detail");
   await expect(detail).toBeVisible({ timeout: 60_000 });
+  // the learner spoke: how was it? five named stars, an optional comment
+  const rating = page.getByTestId("rating-sheet");
+  await expect(rating).toBeVisible({ timeout: 30_000 });
+  await expect(rating).toContainText("Buổi học hôm nay thế nào?");
+  await rating.getByRole("radio", { name: "5 sao: Rất hài lòng" }).click();
+  await expect(rating).toContainText("5 sao · Rất hài lòng");
+  await page.screenshot({ path: "test-results/rating.png" });
+  const sent = page.waitForResponse((r) => r.url().endsWith("/rating") && r.ok());
+  await rating.getByRole("button", { name: "Gửi" }).click();
+  expect((await (await sent).json()).data.stars).toBe(5);
+  await expect(rating).toHaveCount(0);
+  await expect(page.getByTestId("rate-later")).toContainText("5 sao", { timeout: 20_000 });
   await expect(page.getByTestId("transcript")).toContainText(/market/i);
   await expect(detail).toContainText("I went");
   // graded (the fake grader answers at once): a score and what to practise
@@ -261,7 +273,11 @@ test.describe("on a phone-sized screen", () => {
       const root = document.scrollingElement ?? document.documentElement;
       // nothing visible may stick out to the right (the page itself does not scroll)
       const edges = [...document.querySelectorAll(".shell *")]
-        .filter((e) => e.getClientRects().length > 0 && !e.closest("[hidden], .call, .h-scroll"))
+        // the roadmap's scenery is clipped decoration: what it draws past the edge is never seen
+        .filter(
+          (e) =>
+            e.getClientRects().length > 0 && !e.closest("[hidden], .call, .h-scroll, .scenery"),
+        )
         .map((e) => e.getBoundingClientRect().right);
       return Math.max(root.scrollWidth, ...edges) - window.innerWidth;
     });
@@ -326,4 +342,105 @@ test.describe("on a phone-sized screen", () => {
     const focused = await page.evaluate(() => document.activeElement?.tagName);
     expect(focused).toBe("SELECT");
   });
+
+  test("the admin page fits a phone (admin data stubbed: no Cloudflare login here)", async ({
+    page,
+  }) => {
+    const ok = (data: unknown) => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data, error: null, meta: null }),
+    });
+    await page.route("**/api/me", (r) =>
+      r.fulfill(ok({ email: "admin@x.vn", local: false, logoutUrl: null, isAdmin: true })),
+    );
+    await page.route("**/api/admin/overview*", (r) => r.fulfill(ok(ADMIN_OVERVIEW)));
+    await page.goto("/");
+    // a fresh browser: pick one of the profiles the other tests made
+    await page.locator(".profile-card:not(.add)").first().click({ timeout: 30_000 });
+    await expect(page.getByTestId("home")).toBeVisible();
+    await page.getByTestId("switch-profile").click();
+    await page.getByTestId("menu-admin").click();
+    const admin = page.getByTestId("admin-page");
+    await expect(admin).toContainText("Mức hài lòng");
+    await expect(admin).toContainText("Lỗi hệ thống");
+    await expect(admin).toContainText("Lý do (AI suy luận)");
+    await noSideScroll(page);
+    await page.screenshot({ path: "test-results/small-admin.png", fullPage: true });
+  });
 });
+
+const ADMIN_OVERVIEW = {
+  days: 30,
+  ratings: {
+    count: 4,
+    average: 3.5,
+    stars: { "1": 1, "4": 1, "5": 2 },
+    low: [
+      {
+        lessonId: "l1",
+        profileName: "Lan",
+        stars: 1,
+        comment: "Emma nói nhanh quá, mình không theo kịp được những câu dài và nhiều từ mới.",
+        reasonVi: "Emma kể câu chuyện ở tốc độ B1 cho học viên A2; học viên hỏi lại ba lần.",
+        at: "2026-12-01T03:00:00Z",
+      },
+    ],
+  },
+  groups: [
+    {
+      kind: "problem",
+      area: "speech_recognition",
+      count: 3,
+      learners: 2,
+      open: 2,
+      latestVi: "Máy nghe nhầm 'thirty' thành 'dirty'.",
+    },
+    {
+      kind: "issue",
+      area: "listening",
+      count: 2,
+      learners: 1,
+      open: 1,
+      latestVi: "Không hiểu câu hỏi dài.",
+    },
+  ],
+  items: [
+    {
+      id: 1,
+      lessonId: "l1",
+      profileName: "Lan",
+      kind: "problem",
+      area: "speech_recognition",
+      textVi: "Máy nghe nhầm 'thirty' thành 'dirty'.",
+      quote: "I am dirty years old",
+      source: "grader",
+      status: "new",
+      at: "2026-12-01T03:00:00Z",
+    },
+  ],
+  learners: [
+    {
+      profileId: "p1",
+      name: "Lan",
+      account: "lan.nguyen.very.long.email@example.com",
+      lessons: 4,
+      minutes: 52,
+      averageStars: 2.5,
+      issues: ["Không hiểu câu hỏi dài"],
+      weakest: { skill: "listening", band: "A2" },
+    },
+  ],
+  digest: {
+    createdAt: "2026-12-01T09:00:00Z",
+    summary_vi: "Học viên học đều; nghe hiểu là điểm yếu chung.",
+    actions: [
+      {
+        kind: "improve",
+        priority: "high",
+        title_vi: "Nói chậm hơn ở A2",
+        why_vi: "Hai học viên than nhanh.",
+      },
+    ],
+  },
+};

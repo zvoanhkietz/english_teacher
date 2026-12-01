@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     # the account that owns the profiles made before accounts existed, and this Mac's own page
     owner_email: str | None = None
     max_live_lessons: int = Field(default=2, ge=1, le=8)  # lessons with Emma at the same time
+    admin_emails: tuple[str, ...] = ()  # the accounts that may open the admin page
 
     # Claude
     # Measured 2026-11-30 with the teacher prompt: claude-sonnet-5 without thinking = 0.68 s to

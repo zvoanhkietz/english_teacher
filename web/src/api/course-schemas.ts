@@ -27,7 +27,8 @@ export const courseSchema = z.object({
   endsOn: z.string(),
   /** active | passed | failed | abandoned */
   status: z.string(),
-  extended: z.boolean().default(false),
+  /** the one extension, in days (0: none yet) */
+  extraDays: z.number().default(0),
   attempts: z.number().default(0),
   maxAttempts: z.number().default(2),
   bestScore: z.number().nullable().default(null),
@@ -39,6 +40,9 @@ export const courseSchema = z.object({
   examOpen: z.boolean().default(false),
   examOpensOn: z.string().nullable().default(null),
   canExtend: z.boolean().default(false),
+  /** the latest last day an extension may choose (a month past the end) */
+  extendUntilMax: z.string().nullable().default(null),
+  extendFee: z.number().default(0),
   passMark: z.number().default(70),
   statement: statementSchema.nullable().catch(null).default(null),
   settledAt: z.string().nullable().default(null),

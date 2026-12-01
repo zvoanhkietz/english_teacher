@@ -10,7 +10,7 @@ const PHASE_LABEL: Readonly<Record<UiState["phase"], string>> = {
 };
 
 export function statusText(state: UiState): string {
-  if (state.connection === "connecting") return "Đang kết nối…";
+  if (state.connection === "connecting" || state.connection === "idle") return "Đang kết nối…";
   if (state.connection === "disconnected") return "Mất kết nối với server";
   if (state.pending) return "Bạn nói tiếp đi, hoặc nhấn phím cách khi xong";
   if (!state.lessonActive) return "Chưa bắt đầu";

@@ -36,6 +36,11 @@ class Account:
         return self.email or "local"
 
 
+def is_admin(account: Account, admin_emails: tuple[str, ...]) -> bool:
+    email = (account.email or "").lower()
+    return bool(email) and email in {e.strip().lower() for e in admin_emails}
+
+
 def owns(account: Account, profile: Profile, owner_email: str | None) -> bool:
     """A profile belongs to the account that made it; one made before accounts existed belongs
     to the owner. This Mac's own page, with no owner configured, sees every profile."""

@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import structlog
 
@@ -170,15 +170,24 @@ class CourseService:
         log.info("course.started", profile=profile.id, goal=goal, months=months, tuition=q.tuition)
         return course
 
-    async def extend(self, profile: Profile) -> tu.Course:
+    async def extend(self, profile: Profile, until: date) -> tu.Course:
+        """Move the end to `until` (one day to one month later), once."""
         async with self._lock:
             course = await self._active(profile)
             if not tu.can_extend(course, self._today()):
                 raise ValidationFailed("this course cannot be extended")
-            ends_on = course.ends_on + timedelta(days=tu.EXTEND_DAYS)
-            await self._wallet.set_extended(course.id, ends_on)
-        log.info("course.extended", profile=profile.id)
-        return replace(course, extended=True, ends_on=ends_on)
+            try:
+                days = tu.extension_days(course, until)
+            except ValueError as exc:
+                raise ValidationFailed(str(exc)) from exc
+            await self._wallet.set_extended(course.id, until, days)
+            # a line in the course's ledger the moment it is paid (the fund already counts it)
+            fee = tu.fee(course, tu.EXTEND_FEE)
+            await self._wallet.add_event(
+                course.id, "extend_fee", fee, self._at(), detail=f"Gia hạn {days} ngày"
+            )
+        log.info("course.extended", profile=profile.id, days=days, fee=fee)
+        return replace(course, extra_days=days, ends_on=until)
 
     async def open_exam(self, profile: Profile) -> Mission:
         """The final exam as a mission to start a lesson with."""
@@ -289,6 +298,11 @@ class CourseService:
                 return  # an exam is counted once
             await self._wallet.record_attempt(course.id, result.score, local_day(lesson.started_at))
             tried = await self._wallet.find_course(course.id)
+            if tried is not None and tried.attempts == tu.MAX_ATTEMPTS:
+                fee = tu.fee(tried, tu.RETAKE_FEE)
+                await self._wallet.add_event(
+                    course.id, "retake_fee", fee, self._at(), detail="Thi lại"
+                )
         assert tried is not None
         log.info("course.exam", course=course.id, score=result.score, passed=result.passed)
         if result.passed or tried.attempts >= tu.MAX_ATTEMPTS:

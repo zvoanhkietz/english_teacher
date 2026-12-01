@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +17,13 @@ Goal = Literal["A2", "B1", "B2", "C1"]
 
 class _Api(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, frozen=True)
+
+
+class ExtendIn(_Api):
+    """Either how many days to add, or the new last day (one day to one month past the end)."""
+
+    days: int | None = Field(default=None, ge=1, le=31)
+    until: date | None = None
 
 
 class CourseIn(_Api):
@@ -71,7 +79,7 @@ class CourseOut(_Api):
     started_on: str
     ends_on: str
     status: str
-    extended: bool
+    extra_days: int  # the one extension, in days (0: none yet)
     attempts: int
     max_attempts: int = tu.MAX_ATTEMPTS
     best_score: int | None
@@ -83,6 +91,8 @@ class CourseOut(_Api):
     exam_open: bool = False
     exam_opens_on: str | None = None
     can_extend: bool = False
+    extend_until_max: str | None = None  # the latest end an extension may choose
+    extend_fee: int = 0
     pass_mark: int = tu.EXAM_PASS
     statement: StatementOut | None = None
     settled_at: str | None = None
@@ -100,6 +110,8 @@ class CourseOut(_Api):
             exam_open=v.exam_open,
             exam_opens_on=v.exam_opens_on.isoformat() if v.exam_opens_on else None,
             can_extend=v.can_extend,
+            extend_until_max=tu.latest_extension(c).isoformat() if v.can_extend else None,
+            extend_fee=tu.fee(c, tu.EXTEND_FEE),
         )
 
     @classmethod
@@ -128,7 +140,7 @@ def _basics(c: tu.Course) -> dict[str, object]:
         "started_on": c.started_on.isoformat(),
         "ends_on": c.ends_on.isoformat(),
         "status": c.status,
-        "extended": c.extended,
+        "extra_days": c.extra_days,
         "attempts": c.attempts,
         "best_score": c.best_score,
     }

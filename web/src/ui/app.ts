@@ -72,6 +72,10 @@ export interface LookChoices {
   readonly backgrounds: readonly { readonly id: string; readonly label: string }[];
 }
 
+const RELEASE_AFTER_MS = 30_000; // leaving the call screen briefly keeps the connection
+const REPORT_WAIT_MS = 180_000; // a lesson's grade usually comes well within this
+const CONNECT_FOR_LESSON_MS = 15_000;
+
 export class App {
   readonly store = new Store();
   private readonly socket: TutorSocket;
@@ -109,6 +113,9 @@ export class App {
   private stopTicking: (() => void) | null = null;
   /** The call screen is on show (it stays loaded while other pages are open). */
   private visible = true;
+  /** A lesson was saved and its grade is still to come (told over the connection). */
+  private awaitingReport = false;
+  private releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: AppDeps) {
     this.prefs = deps.preferences ?? defaultPreferences();
@@ -122,8 +129,21 @@ export class App {
         onAudio: (audio) => this.queue?.push(audio),
         onBadMessage: () => undefined,
       },
-      { createSocket: deps.createSocket, fetchToken: deps.fetchToken, schedule: setTimeout },
+      {
+        createSocket: deps.createSocket,
+        fetchToken: deps.fetchToken,
+        // wrapped: the browser's setTimeout refuses to be called as another object's method
+        schedule: (fn, ms) => {
+          setTimeout(fn, ms);
+        },
+      },
     );
+    let wasInLesson = false;
+    this.store.subscribe((state) => {
+      if (state.lessonActive === wasInLesson) return;
+      wasInLesson = state.lessonActive;
+      this.needConnection(); // a lesson that ended may let the connection go
+    });
     this.vision = deps.startCamera
       ? new VisionLink(
           {
@@ -199,9 +219,16 @@ export class App {
         if (this.queue?.activeTurn === msg.turnId) this.bargeIn?.confirm();
         return;
       case "lesson.saved":
+        this.awaitingReport = true; // the report page also polls: this is only a shortcut
+        setTimeout(() => {
+          this.awaitingReport = false;
+          this.needConnection();
+        }, REPORT_WAIT_MS);
         this.deps.onLessonSaved?.(msg.lessonId);
         return;
       case "lesson.report_ready":
+        this.awaitingReport = false;
+        this.needConnection();
         this.deps.onReportReady?.(msg.lessonId);
         return;
       case "pron.result":
@@ -223,18 +250,57 @@ export class App {
     }
   }
 
+  /** Open the live connection now (it keeps retrying on its own). */
   async connect(): Promise<void> {
+    this.cancelRelease();
+    if (this.socket.isOpen || this.socket.isConnecting) return;
     this.store.dispatch({ type: "connection", value: "connecting" });
-    try {
-      await this.socket.connect(this.store.current.headphones);
-    } catch {
-      this.store.dispatch({ type: "connection", value: "disconnected" });
-      this.store.dispatch({
-        type: "localError",
-        code: "server_down",
-        message: "Không kết nối được server. Chạy `make dev` rồi tải lại trang.",
-      });
+    await this.socket.start(this.store.current.headphones);
+  }
+
+  /** The live connection is only for lessons: keep it while the call screen is open, a lesson
+   * runs or its grade is awaited; otherwise close it after a short grace. */
+  needConnection(): void {
+    const wanted = this.visible || this.store.current.lessonActive || this.awaitingReport;
+    if (wanted) {
+      void this.connect();
+      return;
     }
+    if (this.releaseTimer !== null || !(this.socket.isOpen || this.socket.isConnecting)) return;
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = null;
+      if (this.visible || this.store.current.lessonActive || this.awaitingReport) return;
+      this.socket.close();
+      this.store.dispatch({ type: "connection", value: "idle" });
+    }, RELEASE_AFTER_MS);
+  }
+
+  /** The page came back (screen unlocked, network up): reconnect at once if it is needed. */
+  wake(): void {
+    if (this.visible || this.store.current.lessonActive || this.awaitingReport) this.socket.wake();
+  }
+
+  private cancelRelease(): void {
+    if (this.releaseTimer !== null) clearTimeout(this.releaseTimer);
+    this.releaseTimer = null;
+  }
+
+  /** Resolves once connected; rejects after `ms`. */
+  private whenConnected(ms: number): Promise<void> {
+    if (this.socket.isOpen) return Promise.resolve();
+    void this.connect();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stop();
+        reject(new Error("not connected"));
+      }, ms);
+      const stop = this.store.subscribe((s) => {
+        if (s.connection !== "connected") return;
+        clearTimeout(timer);
+        stop();
+        resolve();
+      });
+    });
   }
 
   setProfile(profileId: string | null): void {
@@ -272,6 +338,7 @@ export class App {
   /** Other pages are open: no rendering, and the call's keyboard shortcuts are off. */
   setVisible(visible: boolean): void {
     this.visible = visible;
+    this.needConnection();
     if (visible && !document.hidden) this.avatar?.controls.resume();
     else this.avatar?.controls.pause();
   }
@@ -299,6 +366,16 @@ export class App {
       } else {
         end();
       }
+      return;
+    }
+    try {
+      await this.whenConnected(CONNECT_FOR_LESSON_MS);
+    } catch {
+      this.store.dispatch({
+        type: "localError",
+        code: "not_connected",
+        message: "Chưa kết nối được với Emma. Kiểm tra mạng rồi bấm bắt đầu lại.",
+      });
       return;
     }
     // a mission belongs to the one start it was chosen for (the call's own button starts plain)

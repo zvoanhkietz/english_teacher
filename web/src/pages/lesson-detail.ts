@@ -9,6 +9,7 @@ import {
   missionResultBlock,
   missionResultView,
 } from "../ui/mission-result";
+import { rateLaterButton } from "../ui/rating";
 import { ledgerList, ledgerTotal, signed } from "../ui/xp";
 import { badgeMedal } from "./badges";
 import { dateText, durationText } from "./format";
@@ -29,6 +30,8 @@ export interface LessonDetailView {
   readonly newBadges: readonly Badge[];
   /** The lesson's mission and how it was judged. */
   readonly mission: MissionResultView | null;
+  /** The learner spoke: the lesson can be rated. */
+  readonly canRate: boolean;
 }
 
 export function lessonDetailView(
@@ -50,6 +53,7 @@ export function lessonDetailView(
       mission: null,
       xp: [],
       newBadges: [],
+      canRate: false,
     };
   }
   const { lesson, turns, mistakes } = detail;
@@ -71,6 +75,7 @@ export function lessonDetailView(
     xp: detail.xp,
     newBadges: detail.badges,
     mission: missionResultView(detail),
+    canRate: lesson.learnerTurns > 0,
   };
 }
 
@@ -80,6 +85,8 @@ export interface LessonDetailHandlers {
   readonly onRetry: () => void;
   readonly onRegrade: () => void;
   readonly onHome: () => void;
+  /** Rate the lesson later, or change the rating (stars: what this browser already sent). */
+  readonly rating?: { readonly stars: number | undefined; readonly open: () => void };
 }
 
 export function renderLessonDetail(
@@ -94,6 +101,7 @@ export function renderLessonDetail(
   if (vm.error) children.push(errorBox(vm.error, on.onRetry));
   if (vm.state === "ready") {
     children.push(el("p", { class: "muted", text: vm.meta }));
+    if (vm.canRate && on.rating) children.push(rateLaterButton(on.rating.stars, on.rating.open));
     if (vm.mission) children.push(missionResultBlock(vm.mission, on.onHome));
     if (vm.report) children.push(renderReport(vm.report, on.onRegrade));
     if (vm.xp.length > 0 || vm.newBadges.length > 0) children.push(xpBlock(vm));
