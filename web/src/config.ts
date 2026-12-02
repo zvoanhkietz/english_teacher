@@ -51,7 +51,8 @@ export const CAMERA = {
   snapWidth: 448,
   snapHeight: 336,
   jpegQuality: 0.7,
-  observeFps: 8,
+  // twice a second is enough to know whether a face is there, and easy on the battery (it was 8)
+  observeFps: 2,
   mediapipeWasm: "/vendor/mediapipe",
   faceModel: "/models/face_landmarker.task",
 } as const;

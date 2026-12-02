@@ -7,9 +7,18 @@ export type Connection = "idle" | "disconnected" | "connecting" | "connected";
 
 export interface Caption {
   readonly id: string;
-  readonly who: "teacher" | "learner";
+  /** "score": a challenge round's points, shown as a quiet line between the bubbles. */
+  readonly who: "teacher" | "learner" | "score";
   readonly lang: string;
   readonly text: string;
+  readonly score?: RoundScore;
+}
+
+/** A round's result as the chat shows it. */
+export interface RoundScore {
+  readonly tone: "good" | "ok" | "low";
+  readonly points: string; // "+10", "79%"
+  readonly detail: string;
 }
 
 export interface CorrectionCard {
@@ -67,6 +76,7 @@ export type Action =
   | { type: "learnerSpeaking"; value: boolean }
   | { type: "hold"; on: boolean }
   | { type: "slowLink"; on: boolean }
+  | { type: "roundScore"; id: string; title: string; score: RoundScore }
   | { type: "toggleMetrics" }
   | { type: "localError"; code: string; message: string }
   | { type: "clearError" };
@@ -172,6 +182,17 @@ export function reduce(state: UiState, action: Action): UiState {
       return state.holding === action.on ? state : { ...state, holding: action.on };
     case "slowLink":
       return state.slowLink === action.on ? state : { ...state, slowLink: action.on };
+    case "roundScore":
+      return {
+        ...state,
+        captions: appendCaption(state.captions, {
+          id: action.id,
+          who: "score",
+          lang: "vi",
+          text: action.title,
+          score: action.score,
+        }),
+      };
     case "toggleMetrics":
       return { ...state, showMetrics: !state.showMetrics };
     case "localError":

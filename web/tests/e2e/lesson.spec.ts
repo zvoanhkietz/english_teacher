@@ -32,6 +32,9 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await expect(page.getByTestId("avatar").locator("canvas")).toBeVisible();
   const start = page.getByTestId("start");
 
+  // the camera stays off until the learner asks for it (it costs a phone its battery)
+  await expect(page.getByTestId("camera")).toBeHidden();
+  await page.locator('label[for="camera-toggle"]').click();
   await expect(page.getByTestId("camera")).toBeVisible(); // fake webcam preview
   // the default teacher (Live2D Mao) really opens her mouth while she speaks: check the value
   // the model renders (her lip-sync parameter), not just the loudness we computed

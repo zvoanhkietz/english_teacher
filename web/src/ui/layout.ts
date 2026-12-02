@@ -103,7 +103,9 @@ export function buildLayout(): Layout {
   });
   cameraVideo.hidden = true;
 
-  const camera = toggle("camera-toggle", "camera", "Camera", true);
+  // off until the learner turns it on, or a lesson needs it: the camera and the face tracker
+  // drain a phone's battery, and most lessons are only talk
+  const camera = toggle("camera-toggle", "camera", "Camera", false);
   const denoiseChip = toggle("denoise-toggle", "wave", "Lọc ồn", true);
   const headphones = toggle("headphones", "headphones", "Tai nghe", false);
   const avatarSelect = select("avatar-select", AVATARS, "Chọn nhân vật");

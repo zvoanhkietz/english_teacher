@@ -17,6 +17,10 @@ export interface DenoisedStream {
   state(): string;
   /** Resume that audio if the phone stopped it. */
   wake(): void;
+  /** How loud the microphone is right now, before the filter (RMS, 0..1). */
+  level(): number;
+  /** Take the filter out of the path (true) or put it back (false); see filter-rest.ts. */
+  rest(on: boolean): void;
   close(): void;
 }
 
@@ -33,10 +37,34 @@ export async function denoise(raw: MediaStream, ctx: AudioContext): Promise<Deno
   const rnnoise = new RnnoiseWorkletNode(ctx, { wasmBinary, maxChannels: 1 });
   const out = ctx.createMediaStreamDestination();
   source.connect(rnnoise).connect(out);
+  // a tap on the raw microphone, to hear how noisy the room is
+  const probe = ctx.createAnalyser();
+  probe.fftSize = 1024;
+  source.connect(probe);
+  const samples = new Float32Array(probe.fftSize);
+  let resting = false;
   return {
     stream: out.stream,
     state: () => ctx.state,
     wake: () => wake(ctx),
+    level: () => {
+      probe.getFloatTimeDomainData(samples);
+      let sum = 0;
+      for (const sample of samples) sum += sample * sample;
+      return Math.sqrt(sum / samples.length);
+    },
+    rest: (on) => {
+      if (on === resting) return;
+      resting = on;
+      if (on) {
+        source.disconnect(rnnoise);
+        rnnoise.disconnect(out);
+        source.connect(out); // the microphone goes straight to the voice detector
+      } else {
+        source.disconnect(out);
+        source.connect(rnnoise).connect(out);
+      }
+    },
     close: () => {
       source.disconnect();
       rnnoise.disconnect();

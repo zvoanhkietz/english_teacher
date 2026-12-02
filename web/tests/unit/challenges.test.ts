@@ -4,9 +4,10 @@ import { lessonDetailSchema } from "../../src/api/schemas";
 import { LEVELS } from "../../src/pages/levels";
 import { renderReport, reportView } from "../../src/pages/report";
 import { layoutRoad, ROAD_WIDTH, roadmapView, WIDE_ROAD_WIDTH } from "../../src/pages/roadmap";
+import { renderCaptions } from "../../src/ui/captions";
 import { challengeSheetView, openChallengeSheet } from "../../src/ui/challenge-sheet";
 import { stageName } from "../../src/ui/dragon";
-import { roundCardView, showRoundCard } from "../../src/ui/round-card";
+import { roundCardView } from "../../src/ui/round-card";
 
 const rules = {
   type: "vocab_guess",
@@ -102,15 +103,24 @@ describe("round cards", () => {
     ).toBe("Chưa đúng");
   });
 
-  it("pops up, replaces the previous card and goes away", () => {
-    const host = document.createElement("div");
-    const timers: (() => void)[] = [];
-    const later = (run: () => void) => timers.push(run);
-    showRoundCard(host, { ...base, kind: "quick", points: 10, percent: null }, later);
-    showRoundCard(host, { ...base, kind: "quick", points: 7, percent: null }, later);
-    expect(host.querySelectorAll(".round-card")).toHaveLength(1);
-    for (const run of timers) run();
-    expect(host.querySelectorAll(".round-card")).toHaveLength(0);
+  it("is shown as a quiet line in the chat, between the bubbles", () => {
+    const root = document.createElement("div");
+    const shown = roundCardView({ ...base, kind: "quick", points: 10, percent: null });
+    renderCaptions(root, [
+      { id: "u-1", who: "learner", lang: "en", text: "It is a dog." },
+      {
+        id: "r-1",
+        who: "score",
+        lang: "vi",
+        text: shown.title,
+        score: { tone: shown.tone, points: shown.score, detail: shown.detail },
+      },
+    ]);
+    const line = root.querySelector('[data-testid="round-score"]');
+    expect(line?.classList.contains("score")).toBe(true);
+    expect(line?.querySelector(".text")?.textContent).toBe(shown.title);
+    expect(line?.querySelector(".round-score")?.textContent).toBe("+10");
+    expect(root.children).toHaveLength(2); // after the answer it belongs to
   });
 });
 

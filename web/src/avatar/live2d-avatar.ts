@@ -8,6 +8,7 @@ import { Application, extensions } from "pixi.js";
 // dynamically after the core script (see createLive2DAvatar).
 import type { Live2DModel } from "untitled-pixi-live2d-engine/cubism";
 import { AVATAR, type AvatarPreset } from "../config";
+import { FrameRate } from "./frame-rate";
 import {
   ACTING_START,
   type ActingState,
@@ -185,9 +186,12 @@ export async function createLive2DAvatar(
     : null;
   if (probe) (window as unknown as { __avatarProbe?: Probe }).__avatarProbe = probe;
 
+  const frameRate = new FrameRate();
   app.ticker.add((ticker) => {
     const dt = Math.min(0.1, ticker.deltaMS / 1000);
     lips.update(dt);
+    const limit = frameRate.step(lips.rms, dt); // full rate only while she speaks
+    if (app.ticker.maxFPS !== limit) app.ticker.maxFPS = limit;
     acting = actingStep(acting, { rms: lips.rms, listening, thinking }, dt);
     if (acting.still < 0.01 && !listening && !thinking) held = null;
     node.dataset.mouthOpen = lips.open.toFixed(2); // for E2E checks and debugging

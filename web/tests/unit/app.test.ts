@@ -6,6 +6,7 @@ import type { CameraHandle } from "../../src/camera/camera";
 import { decodeBinary, encodeBinary, type SpeechAudio } from "../../src/protocol";
 import { App, MISSION_CARD_S } from "../../src/ui/app";
 import { buildLayout } from "../../src/ui/layout";
+import { CAMERA_MISSION_TYPES, needsCamera } from "../../src/ui/mission-card";
 
 class FakeWs {
   static OPEN = 1;
@@ -51,6 +52,8 @@ interface SetupOpts {
   aec?: boolean;
   avatar?: AvatarHandle | "fails";
   camera?: CameraHandle | "denied";
+  /** Keep the camera switch as the app starts with it (off). */
+  cameraLeftOff?: boolean;
   onLessonSaved?: (lessonId: string) => void;
   onReportReady?: (lessonId: string) => void;
   onExit?: () => void;
@@ -63,6 +66,8 @@ function setup(opts: SetupOpts = {}) {
   vi.stubGlobal("WebSocket", FakeWs);
   const layout = buildLayout();
   document.body.replaceChildren(layout.root);
+  // the camera is off until asked for; these tests are about a learner who turned it on
+  if (opts.camera !== undefined && !opts.cameraLeftOff) layout.cameraToggle.checked = true;
   const sockets: FakeWs[] = [];
   let mic: MicCallbacks | null = null;
   let tick: () => void = () => undefined;
@@ -75,6 +80,7 @@ function setup(opts: SetupOpts = {}) {
     destroy: vi.fn(async () => undefined),
     echoCancellation: () => opts.aec ?? true,
     health: () => ({ frames: 1, peak: 0.01, speech: 0.5, audio: "running" }),
+    everySecond: vi.fn(),
   };
   const out = new FakeOut();
   const app = new App({
@@ -532,6 +538,37 @@ describe("App inside the shell", () => {
     expect(onLessonSaved).toHaveBeenCalledWith("l42");
   });
 
+  it("leaves the camera off until the learner turns it on", async () => {
+    const camera = fakeCameraHandle();
+    const { layout, open } = setup({ camera, cameraLeftOff: true });
+    expect(layout.cameraToggle.checked).toBe(false);
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(camera.capture).not.toHaveBeenCalled(); // no photo, no face tracking: only talk
+    layout.cameraToggle.checked = true; // they turn it on in mid-lesson
+    layout.cameraToggle.dispatchEvent(new Event("change"));
+    await flush();
+    expect(camera.capture).toHaveBeenCalled();
+  });
+
+  it("turns the camera on by itself for a lesson that is played through it", async () => {
+    const camera = fakeCameraHandle();
+    const { app, layout, open } = setup({ camera, cameraLeftOff: true });
+    await open();
+    app.setProfile("p1");
+    const kinds = CAMERA_MISSION_TYPES as Set<string>;
+    kinds.add("show_and_tell");
+    try {
+      expect(needsCamera({ type: "role_play" })).toBe(false);
+      await app.startLesson({ id: "m1", type: "show_and_tell", titleVi: "Khoe đồ", goalVi: "" });
+      expect(layout.cameraToggle.checked).toBe(true);
+      expect(camera.capture).toHaveBeenCalled();
+    } finally {
+      kinds.delete("show_and_tell");
+    }
+  });
+
   it("the mission card hides by itself once it has been read", async () => {
     const { app, open, layout, seconds } = setup();
     await open();
@@ -831,10 +868,32 @@ describe("App with avatar and camera", () => {
     };
     ws().server({ ...round, percent: 79 });
     expect(layout.root.querySelector('[data-testid="pron-card"]')).not.toBeNull();
-    expect(layout.root.querySelector('[data-testid="round-card"]')).toBeNull();
-    // another kind of round is shown as usual
+    expect(layout.captions.querySelector('[data-testid="round-score"]')).toBeNull();
+    // another kind of round is noted in the chat, never as a card over the call
     ws().server({ ...round, kind: "quick" });
-    expect(layout.root.querySelector('[data-testid="round-card"]')).not.toBeNull();
+    expect(layout.captions.querySelector('[data-testid="round-score"]')).not.toBeNull();
+    expect(layout.root.querySelector(".round-card")).toBeNull();
+  });
+
+  it("opening the chat shows its last message, not where it was left", async () => {
+    const { layout, ws, open } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    ws().server({
+      type: "stt.result",
+      utteranceId: "u1",
+      text: "Hello",
+      language: "en",
+      words: [],
+    });
+    Object.defineProperty(layout.captions, "scrollHeight", { value: 900, configurable: true });
+    const wasOpen = layout.root.dataset.chat === "open";
+    if (wasOpen) layout.chatToggle.click(); // closed first, whatever the stored choice was
+    layout.captions.scrollTop = 0;
+    layout.chatToggle.click();
+    expect(layout.root.dataset.chat).toBe("open");
+    expect(layout.captions.scrollTop).toBe(900);
   });
 
   it("tells the server whenever the conversation panel opens or closes", async () => {

@@ -133,6 +133,7 @@ function setup() {
         echoCancellation: () => true,
         denoiseActive: () => options.denoise,
         health: () => ({ frames: 1, peak: 0.01, speech: 0.5, audio: "running" }),
+        everySecond: vi.fn(),
       } as unknown as MicVad;
     },
     newId: () => "id",

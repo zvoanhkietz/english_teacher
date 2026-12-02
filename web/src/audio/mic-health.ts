@@ -26,6 +26,8 @@ export interface MicReport extends MicHealth {
   readonly filter?: string;
   /** The microphone itself: "live", "muted" (the phone gives silence), "ended" or "none". */
   readonly track?: string;
+  /** How noisy the room is before the filter (RMS; decides whether the filter rests). */
+  readonly room?: number;
 }
 
 export class MicMeter {
@@ -50,9 +52,10 @@ export class MicMeter {
 }
 
 export function healthText(health: MicReport): string {
-  const { frames, peak, speech, audio, filter, track } = health;
+  const { frames, peak, speech, audio, filter, track, room } = health;
   const base = `frames=${frames} peak=${peak.toFixed(4)} speech=${speech.toFixed(2)} audio=${audio}`;
-  return `${base}${filter ? ` filter=${filter}` : ""}${track ? ` track=${track}` : ""}`;
+  const parts = `${filter ? ` filter=${filter}` : ""}${track ? ` track=${track}` : ""}`;
+  return `${base}${parts}${room === undefined ? "" : ` room=${room.toFixed(4)}`}`;
 }
 
 /** Seconds between two looks at the microphone. */

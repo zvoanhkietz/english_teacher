@@ -93,16 +93,12 @@ describe("showing the card", () => {
     expect(card.querySelector(".pron-word")?.textContent).toBe("<img src=x onerror=alert(1)>");
   });
 
-  it("replaces an older card and a round card in the same spot", () => {
+  it("replaces an older card in the same spot", () => {
     const host = document.createElement("div");
-    const round = document.createElement("div");
-    round.className = "round-card";
-    host.append(round);
     const later = vi.fn();
     showPronCard(host, TINK, later);
     showPronCard(host, CLEAR, later);
     expect(host.querySelectorAll(".pron-card")).toHaveLength(1);
-    expect(host.querySelector(".round-card")).toBeNull();
     expect(host.querySelector(".pron-tip")).toBeNull(); // the clear one has no tip
   });
 });

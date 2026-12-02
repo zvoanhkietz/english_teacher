@@ -30,6 +30,17 @@ export const MISSION_TYPE_VI: Readonly<Record<string, string>> = {
   clarify: "Hỏi lại cho rõ",
 };
 
+/**
+ * Kinds of mission that are played through the camera (show something, act something out): the
+ * camera turns on by itself for them. None of today's missions is one; a new kind that needs
+ * the camera is added here.
+ */
+export const CAMERA_MISSION_TYPES: ReadonlySet<string> = new Set<string>();
+
+export function needsCamera(mission: { readonly type: string } | null): boolean {
+  return mission !== null && CAMERA_MISSION_TYPES.has(mission.type);
+}
+
 export interface MissionCardView {
   readonly hidden: boolean;
   readonly type: string;

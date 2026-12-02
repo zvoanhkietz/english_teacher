@@ -1,6 +1,5 @@
-/** During a challenge: a card pops up after each round with its points (and the word, if any). */
-import { el } from "./dom";
-import { type LineIcon, lineIcon } from "./icons";
+/** During a challenge: what a round's result says (shown as a line in the chat, see captions.ts). */
+import type { LineIcon } from "./icons";
 
 export interface RoundShown {
   readonly kind: string;
@@ -20,8 +19,6 @@ export interface RoundCardView {
   readonly title: string;
   readonly detail: string;
 }
-
-export const ROUND_CARD_MS = 4500;
 
 export function roundCardView(r: RoundShown): RoundCardView {
   const share = r.percent !== null ? r.percent / 100 : r.points / Math.max(1, r.maxPoints);
@@ -68,28 +65,4 @@ export function roundCardView(r: RoundShown): RoundCardView {
     title: r.solved ? "Chính xác!" : "Chưa đúng",
     detail: r.item,
   };
-}
-
-export function showRoundCard(
-  host: HTMLElement,
-  r: RoundShown,
-  later: (run: () => void, ms: number) => void = (run, ms) => window.setTimeout(run, ms),
-): HTMLElement {
-  const vm = roundCardView(r);
-  const card = el(
-    "div",
-    { class: `round-card ${vm.tone}`, role: "status", "data-testid": "round-card" },
-    [
-      el("span", { class: "round-icon" }, [lineIcon(vm.icon, 22)]),
-      el("div", { class: "round-text" }, [
-        el("strong", { text: vm.title }),
-        ...(vm.detail ? [el("span", { text: vm.detail })] : []),
-      ]),
-      el("span", { class: "round-score", text: vm.score }),
-    ],
-  );
-  host.querySelector(".round-card")?.remove();
-  host.append(card);
-  later(() => card.remove(), ROUND_CARD_MS);
-  return card;
 }

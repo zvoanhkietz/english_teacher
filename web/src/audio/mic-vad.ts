@@ -12,6 +12,7 @@ import {
 } from "../config";
 import { type DenoisedStream, denoise, RNNOISE_RATE } from "./denoise";
 import { EndOfSpeech, rms } from "./end-of-speech";
+import { FilterRest } from "./filter-rest";
 import { MicMeter, type MicReport } from "./mic-health";
 import { keepAlsoAwake, wake } from "./unlock";
 
@@ -40,7 +41,27 @@ export class MicVad {
     private readonly context: () => AudioContext | null,
     private readonly source: () => { filter: string; track: string },
     private readonly wakeFilter: () => void,
+    private readonly filter: () => DenoisedStream | null,
   ) {}
+
+  private readonly filterRest = new FilterRest();
+  private restingFilter: DenoisedStream | null = null;
+
+  /**
+   * Called once a second during a lesson: listens to the room and lets the noise filter rest
+   * while it is quiet (see filter-rest.ts).
+   */
+  everySecond(): void {
+    const filter = this.filter();
+    if (!filter) return;
+    if (filter !== this.restingFilter) {
+      // the microphone was opened again: a new filter, in use
+      this.restingFilter = filter;
+      this.filterRest.reset();
+    }
+    const rest = this.filterRest.look(filter.level());
+    if (rest !== null) filter.rest(rest);
+  }
 
   static async create(callbacks: MicCallbacks, options: MicOptions): Promise<MicVad> {
     let echoCancellation = true;
@@ -128,6 +149,7 @@ export class MicVad {
               : "live",
       }),
       () => denoised?.wake(),
+      () => denoised,
     );
   }
 
@@ -148,7 +170,16 @@ export class MicVad {
 
   /** What the microphone delivered since the last call (see mic-health.ts). */
   health(): MicReport {
-    return { ...this.meter.take(), audio: this.context()?.state ?? "none", ...this.source() };
+    const parts = this.source();
+    const room = this.filterRest.room;
+    return {
+      ...this.meter.take(),
+      audio: this.context()?.state ?? "none",
+      ...parts,
+      // "resting": taken out of the path while the room is quiet; with the room's level
+      filter: this.filterRest.isResting && parts.filter === "running" ? "resting" : parts.filter,
+      ...(room === null ? {} : { room }),
+    };
   }
 
   setThresholds(t: VadThresholds): void {

@@ -26,7 +26,36 @@ function speaker(c: Caption): string {
   return c.lang === "vi" ? "Emma · Tiếng Việt" : "Emma";
 }
 
+const SCORE_ICON = { good: "sparkles", ok: "check", low: "target" } as const;
+
+/** A challenge round's points: one quiet line in the conversation (it used to be a card over
+ *  the call, in the way while talking). */
+function scoreLine(c: Caption, score: NonNullable<Caption["score"]>): HTMLElement {
+  return el(
+    "div",
+    {
+      class: `caption score ${score.tone} new`,
+      "data-key": c.id,
+      "data-testid": "round-score",
+      role: "status",
+    },
+    [
+      el("span", { class: "round-icon" }, [lineIcon(SCORE_ICON[score.tone], 16)]),
+      el("div", { class: "round-text" }, [
+        el("strong", { class: "text", text: c.text }),
+        ...(score.detail ? [el("span", { text: score.detail })] : []),
+      ]),
+      el("span", { class: "round-score", text: score.points }),
+    ],
+  );
+}
+
 function bubble(c: Caption): HTMLElement {
+  if (c.score) {
+    const line = scoreLine(c, c.score);
+    line.addEventListener("animationend", () => line.classList.remove("new"), { once: true });
+    return line;
+  }
   const node = el("div", { class: `caption ${c.who} lang-${c.lang} new`, "data-key": c.id }, [
     el("span", { class: "who", text: speaker(c) }),
     el("span", { class: "text", text: c.text }),

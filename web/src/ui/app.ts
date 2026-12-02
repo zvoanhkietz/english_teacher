@@ -32,9 +32,14 @@ import {
   qualified,
   renderProgress,
 } from "./lesson-progress";
-import { type LessonMission, missionCardView, renderMissionCard } from "./mission-card";
+import {
+  type LessonMission,
+  missionCardView,
+  needsCamera,
+  renderMissionCard,
+} from "./mission-card";
 import { showPronCard } from "./pron-card";
-import { showRoundCard } from "./round-card";
+import { roundCardView } from "./round-card";
 import { renderStatus } from "./status-bar";
 import { renderHeadCue, renderTurn, turnInfo } from "./turn-bar";
 
@@ -88,6 +93,8 @@ const CONNECT_FOR_LESSON_MS = 15_000;
 
 /** The error shown while the phone keeps the microphone's audio stopped. */
 const MIC_ASLEEP = "mic_asleep";
+/** The chat panel has its final size this long after it was opened. */
+const CHAT_SETTLE_MS = 300;
 /** How long the mission card stays up at the start of a lesson. */
 export const MISSION_CARD_S = 8;
 /** Looks at a microphone that delivers pure silence before it is opened again, unfiltered. */
@@ -318,9 +325,15 @@ export class App {
       case "round.result":
         this.rounds += 1;
         this.roundPoints += msg.points;
-        // a repeat that was just shown word by word needs no second card with the same number
+        // a repeat that was just shown word by word needs no second line with the same number
         if (!(msg.kind === "shadow" && this.deps.layout.root.querySelector(".pron-card"))) {
-          showRoundCard(this.deps.layout.root, msg);
+          const shown = roundCardView(msg);
+          this.store.dispatch({
+            type: "roundScore",
+            id: `r-${this.rounds}`,
+            title: shown.title,
+            score: { tone: shown.tone, points: shown.score, detail: shown.detail },
+          });
         }
         this.render(this.store.current);
         return;
@@ -502,6 +515,7 @@ export class App {
       // read once, it has done its job: left up, it stayed over her for the whole lesson
       if (this.missionShownS >= MISSION_CARD_S) this.missionDismissed = true;
       this.micWatch.tick();
+      this.mic?.everySecond(); // the noise filter rests while the room is quiet
       this.render(this.store.current);
     });
     this.store.dispatch({ type: "lesson", active: true }); // also clears old errors
@@ -563,7 +577,10 @@ export class App {
 
   /** Starts the camera (if the toggle is on) and sends a first view for the greeting. */
   private async startCameraIfWanted(): Promise<boolean> {
-    if (!this.vision || !this.deps.layout.cameraToggle.checked) return true;
+    const toggle = this.deps.layout.cameraToggle;
+    // a lesson played through the camera turns it on by itself; otherwise it is the learner's
+    if (this.vision && needsCamera(this.mission) && !toggle.checked) toggle.checked = true;
+    if (!this.vision || !toggle.checked) return true;
     const ok = await this.vision.enable();
     if (ok) await this.vision.sendFrame();
     return ok;
@@ -665,6 +682,20 @@ export class App {
     this.updatePrefs({ ...this.prefs, chat: !this.prefs.chat });
     this.applyChat();
     this.tellChat();
+    if (this.chatOpen()) this.showLastMessage();
+  }
+
+  /** The chat was just opened: show where the conversation is now, not where it was left. */
+  private showLastMessage(): void {
+    const { captions } = this.deps.layout;
+    const toEnd = () => {
+      captions.scrollTop = captions.scrollHeight;
+    };
+    toEnd();
+    // and again once the panel has settled: measured as it opens, the end was a few pixels
+    // short (the bar under the messages takes its place a moment later)
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(toEnd);
+    setTimeout(toEnd, CHAT_SETTLE_MS);
   }
 
   private applyChat(): void {

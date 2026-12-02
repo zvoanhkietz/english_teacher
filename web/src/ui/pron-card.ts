@@ -106,8 +106,8 @@ export function showPronCard(
       ...(vm.tip ? [el("p", { class: "pron-tip", text: vm.tip })] : []),
     ],
   );
-  // one card at a time in this spot: it replaces an older one and a round card
-  for (const old of host.querySelectorAll(".pron-card, .round-card")) old.remove();
+  // one card at a time in this spot: it replaces an older one
+  for (const old of host.querySelectorAll(".pron-card")) old.remove();
   host.append(card);
   later(() => card.remove(), PRON_CARD_MS);
   return card;

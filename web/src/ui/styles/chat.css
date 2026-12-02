@@ -105,6 +105,57 @@
   border-left: 3px solid var(--teacher-vi-edge);
 }
 
+/* a challenge round's points: a quiet line between the bubbles, not a card over the call */
+.caption.score {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 94%;
+  padding: 6px 12px 6px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 14px;
+}
+
+.caption.score .round-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #fff;
+}
+
+.caption.score.good .round-icon {
+  background: var(--good);
+}
+
+.caption.score.ok .round-icon {
+  background: var(--sun);
+}
+
+.caption.score.low .round-icon {
+  background: var(--coral);
+}
+
+.caption.score .round-text {
+  display: grid;
+  min-width: 0;
+}
+
+.caption.score .round-text span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.caption.score .round-score {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes pop {
   from {
     transform: translateY(6px);
