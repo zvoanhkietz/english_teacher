@@ -55,6 +55,11 @@ export class VisionLink {
     return this.camera?.cost?.() ?? null;
   }
 
+  /** What the camera offered and what zoom was set (null: no camera, or it does not say). */
+  lens(): string | null {
+    return this.camera?.lens ?? null;
+  }
+
   disable(): void {
     if (this.camera) this.sender.json({ type: "vision.off" }); // the server drops the last photo
     this.camera?.stop();

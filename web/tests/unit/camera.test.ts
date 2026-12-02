@@ -4,6 +4,7 @@ import {
   FACE_SHARE,
   nextLookAt,
   type Observation,
+  widestZoom,
 } from "../../src/camera/camera";
 import {
   isLookingAtScreen,
@@ -141,5 +142,17 @@ describe("the face tracker's share of the main thread", () => {
 
   it("looks at its usual pace when a look is quick", () => {
     expect(nextLookAt(1000, 5)).toBe(1050); // before the next 125 ms tick: nothing is skipped
+  });
+});
+
+describe("the selfie camera's zoom", () => {
+  it("is set as wide as the camera goes when it started closer", () => {
+    expect(widestZoom({ min: 0.6, max: 8 }, 1)).toBe(0.6);
+  });
+
+  it("is left alone when it is already at its widest, or the camera has no zoom", () => {
+    expect(widestZoom({ min: 1, max: 8 }, 1)).toBeNull();
+    expect(widestZoom(undefined, 1)).toBeNull();
+    expect(widestZoom({ min: 1, max: 4 }, undefined)).toBeNull();
   });
 });

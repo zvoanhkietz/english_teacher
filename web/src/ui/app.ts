@@ -702,7 +702,9 @@ export class App {
     const face = this.vision?.cost();
     // also the road this device's messages take: "direct host/v4" (home network) ... "socket"
     const road = (this.direct?.road ?? SOCKET_ROAD).replace(" ", ":");
-    return `${detail} ${this.loop.take()}${face ? ` face=${face}` : ""} link=${road}`;
+    const lens = this.vision?.lens(); // what the camera's zoom offered, and what was set
+    const seen = `${face ? ` face=${face}` : ""}${lens ? ` cam=${lens}` : ""}`;
+    return `${detail} ${this.loop.take()}${seen} link=${road}`;
   }
 
   /** A line in the local lesson journal about the microphone (see ClientDiag on the server). */

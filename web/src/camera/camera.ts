@@ -20,6 +20,8 @@ export interface CameraHandle {
   stop(): void;
   /** What looking for the face cost since the last call ("runs x average/worst ms"). */
   cost?(): string;
+  /** What the camera offered and what was set ("zoom:1/1-8", "zoom:none"), for the journal. */
+  readonly lens?: string;
 }
 
 /**
@@ -28,6 +30,42 @@ export interface CameraHandle {
  * often instead of holding up the lesson's sound.
  */
 export const FACE_SHARE = 0.1;
+
+/** A camera's zoom, as the browser describes it (many cameras have none). */
+export interface ZoomRange {
+  readonly min: number;
+  readonly max: number;
+}
+
+/**
+ * The zoom to set so that the camera shows as much as it can, or null when it already does
+ * (or cannot zoom). A phone held close fills the picture with a face: zoomed out all the way,
+ * the teacher sees a little more of the learner and the room.
+ */
+export function widestZoom(
+  range: ZoomRange | undefined,
+  current: number | undefined,
+): number | null {
+  if (!range || current === undefined) return null;
+  return range.min < current ? range.min : null;
+}
+
+/** Zooms `track` out as far as it goes; says what the camera offered, for the journal. */
+async function zoomOut(track: MediaStreamTrack | undefined): Promise<string> {
+  if (!track?.getCapabilities) return "zoom:none";
+  try {
+    const range = (track.getCapabilities() as { zoom?: ZoomRange }).zoom;
+    const current = (track.getSettings() as { zoom?: number }).zoom;
+    if (!range || current === undefined) return "zoom:none";
+    const target = widestZoom(range, current);
+    if (target !== null) {
+      await track.applyConstraints({ advanced: [{ zoom: target } as MediaTrackConstraintSet] });
+    }
+    return `zoom:${target ?? current}/${range.min}-${range.max}`;
+  } catch {
+    return "zoom:refused"; // the picture stays as the camera gives it
+  }
+}
 
 /** When the next look may start, after one that started at `startedAt` and took `tookMs`. */
 export function nextLookAt(startedAt: number, tookMs: number): number {
@@ -57,6 +95,7 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraHandle
     video: { width: CAMERA.width, height: CAMERA.height, facingMode: "user" },
     audio: false,
   });
+  const lens = await zoomOut(stream.getVideoTracks()[0]);
   video.srcObject = stream;
   video.muted = true;
   await video.play();
@@ -136,6 +175,7 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraHandle
       listener = cb;
     },
     cost: () => cost.take(),
+    lens,
     stop() {
       window.clearInterval(timer);
       landmarker?.close();
