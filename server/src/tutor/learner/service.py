@@ -621,6 +621,7 @@ class ServiceRecorder:
             exam=begun is not None and begun.exam,
             goal_turns=PLACEMENT_TURNS if placement else (asked.turns if asked else 0),
             goal_rounds=asked.rounds if asked and not placement else 0,
+            cefr=profile.cefr,
         )
 
     def learner_turn(self, text: str, stats: LearnerTurnStats) -> None:

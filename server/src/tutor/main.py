@@ -301,7 +301,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         recorder=app.state.learner.recorder(),
     )
     writer = asyncio.create_task(_writer(socket, orch))
-    link: DirectLink | None = None
+    inbox: Inbox | None = None
     side: list[asyncio.Task[None]] = []
     try:
         orch.send(
@@ -324,20 +324,26 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         gate = LessonGate(app, account)
         inbox = Inbox(orch, gate)
         if hello.direct and settings.direct_link:
-            link = DirectLink(inbox.direct_text, inbox.direct_frame, settings.stun_servers)
-            inbox.link = link
-            side = [
-                asyncio.create_task(inbox.drain_direct()),
-                asyncio.create_task(_invite(link, orch, settings.stun_servers)),
-            ]
+
+            def invite() -> None:
+                old = inbox.link
+                fresh = DirectLink(inbox.direct_text, inbox.direct_frame, settings.stun_servers)
+                inbox.link = fresh
+                side.append(asyncio.create_task(_invite(fresh, orch, settings.stun_servers)))
+                if old is not None:
+                    side.append(asyncio.create_task(old.close()))
+
+            side.append(asyncio.create_task(inbox.drain_direct()))
+            invite()
+            inbox.reinvite = invite
         await _reader(socket, orch, gate, inbox)
     finally:
         app.state.live.leave(orch)
         writer.cancel()
         for task in side:
             task.cancel()
-        if link is not None:
-            await link.close()
+        if inbox is not None and inbox.link is not None:
+            await inbox.link.close()
         await orch.close()
 
 
@@ -363,6 +369,10 @@ class LessonGate:
         return ErrorMsg(code=why, message_vi=text, recoverable=True)
 
 
+# connection states in which the direct path will not carry anything any more
+DIRECT_GONE = frozenset({"failed", "closed", "disconnected"})
+
+
 class Inbox:
     """Handles what a device sends, one message at a time, whichever road it came by."""
 
@@ -370,6 +380,8 @@ class Inbox:
         self._orch = orch
         self._gate = gate
         self.link: DirectLink | None = None  # set when the device was offered the direct path
+        # offers the direct path anew (set with `link`): used when it is gone as a lesson starts
+        self.reinvite: Callable[[], None] | None = None
         self._turn = asyncio.Lock()
         self._direct: asyncio.Queue[tuple[str | None, bytes | None]] = asyncio.Queue()
 
@@ -394,6 +406,14 @@ class Inbox:
             if self.link is not None:
                 await self.link.accept(msg.sdp)
             return
+        if (
+            isinstance(msg, LessonStart)
+            and self.link is not None
+            and self.reinvite is not None
+            and self.link.state in DIRECT_GONE
+        ):
+            # the direct path died while the app sat idle: a lesson deserves a fresh one
+            self.reinvite()
         if isinstance(msg, LessonStart) and not self._orch.in_lesson:
             refused = await self._gate.refusal(self._orch, msg)
             if refused is not None:

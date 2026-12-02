@@ -171,16 +171,29 @@ def exam_task(skill: str, band: int) -> ExamTask:
     )
 
 
+# The test climbs one step at a time and stops climbing where the learner stops coping. Told as
+# one fixed script, it took an A1 child from "what's your name" straight to a 30-second story
+# and a long sentence to read aloud (feedback 2026-12-02: "nhảy từ mức A1 lên câu chuyện kiểu B1").
 PLACEMENT_TASK = ExamTask(
     "free_talk",
     "Placement test",
     "Bài xếp lớp",
-    "A placement test of about 8 minutes, in four parts, each a little harder as long as they "
-    "manage. 1) Two warm-up questions about them. 2) Reading aloud: three sentences, short "
-    'to long, each as <drill text="..."/> with "Say:" before it. 3) Listening: tell a '
-    "30-second story, then ask two questions about it. 4) Speaking: ask them to talk for "
-    "about a minute about a day they remember well, then two follow-up questions that need "
-    "longer answers. Then thank them and end.",
+    "A placement test of about 8 minutes, in four parts. It finds their level by climbing: "
+    "every part starts very easy (A1) and gets one step harder only after they manage the "
+    "step before; when they fail a step twice (no answer, an answer in Vietnamese, or they "
+    "say they do not understand), do not climb further in that part, say something kind and "
+    "go on to the next part at the easy step. Never make them fail three times in a row. "
+    "1) Warm-up: two questions about them (name, age or what they like). "
+    '2) Reading aloud, each sentence as <drill text="..."/> with "Say:" before it: first '
+    "3-4 words (I like dogs.), then 5-7 words, then 8-11 words only if the second went well. "
+    "3) Listening: first a story of two short sentences with one question whose answer is "
+    "one word; only if they answer it, a story of four or five sentences with two "
+    "questions; only if they answer those, a 30-second story with two questions. "
+    "4) Speaking: first two simple questions about their day; only if they answer in "
+    "sentences, ask them to talk for about a minute about a day they remember well, then "
+    "two follow-up questions that need longer answers. "
+    "With a young child keep to the easy steps unless they are clearly beyond them. "
+    "Then thank them and end.",
 )
 
 

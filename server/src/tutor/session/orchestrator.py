@@ -79,7 +79,7 @@ from tutor.session.reducer import reduce
 from tutor.session.screening import is_backchannel, is_echo, is_unclear, save_wav
 from tutor.session.state import SessionState, TurnRules
 from tutor.session.teacher_turn import TeacherTurn, TurnIO, TurnOutcome
-from tutor.tts.base import TtsChunk
+from tutor.tts.base import TtsChunk, pace_for
 from tutor.tts.router import TtsRouter
 from tutor.tts.sentence_chunker import Segment
 
@@ -173,7 +173,8 @@ class Orchestrator:
         self._timers: dict[str, asyncio.Task[None]] = {}
         self._llm: asyncio.Future[LlmSession] | None = None
         self._teacher: tuple[int, asyncio.Task[None]] | None = None
-        self._pace = "normal"
+        self._level: str | None = None  # the learner's level: it sets how fast she speaks
+        self._slow = False  # she was asked to slow down (<pace value="slow"/>)
         self._debug_audio_dir = debug_audio_dir
         self._keep_audio = True  # the learner allows debug recordings (profile setting)
         self._short_answers = False  # a game where one-word answers are normal
@@ -291,6 +292,7 @@ class Orchestrator:
         self._journal.start_lesson()
         self._journal.write("lesson.start", avatar=avatar, lesson=info.lesson_id)
         self._keep_audio = info.keep_audio
+        self._level, self._slow = info.cefr, False
         self._short_answers = info.mission_type in SHORT_ANSWER_GAMES
         self._expected = ()
         self._shadowing = info.mission_type == "shadowing"
@@ -328,6 +330,11 @@ class Orchestrator:
         if self._engines.pron is not None:
             await self._engines.pron.warm()
         self._journal.write("models.warm", ms=round((time.monotonic() - started) * 1000))
+
+    @property
+    def _pace(self) -> str:
+        """How fast she speaks now: set by the learner's level, slower when asked."""
+        return pace_for(self._level, self._slow)
 
     async def _finish_lesson(self) -> None:
         lesson_id = await self._recorder.finish()
@@ -410,8 +417,11 @@ class Orchestrator:
         echo = (overlap and not result.is_empty and is_echo(result.text, teacher_text)) or (
             self._cue_echo(result.text, received_at)
         )
-        # also when the learner started just before her audio began (not flagged as overlap)
-        over_teacher = overlap or self.state.phase == "speaking"
+        # also when the learner started just before her audio began (not flagged as overlap),
+        # and while her very first words are still on their way: a noise as the lesson opens
+        # ("I have to go.", p 0.22, journal 2026-12-02 21:49) must not cost her greeting
+        opening = self.state.turn_id <= 1 and self.state.phase == "thinking"
+        over_teacher = overlap or self.state.phase == "speaking" or opening
         heard = not result.is_empty and not echo
         backchannel = over_teacher and heard and is_backchannel(result.text)
         unclear = over_teacher and heard and is_unclear([w.p for w in result.words])
@@ -884,7 +894,7 @@ class Orchestrator:
 
     def _on_control(self, control: Control) -> None:
         if control.name == "pace":
-            self._pace = control.get("value", "normal")
+            self._slow = control.get("value", "normal") == "slow"
         elif control.name == "look":
             self.dispatch(ev.LookRequested())
         elif control.name == "fix":
@@ -906,4 +916,5 @@ class Orchestrator:
         elif control.name == "end":
             self._goodbye = True
         elif control.name == "level":
+            self._level = control.get("cefr") or self._level  # her pace follows her estimate
             self._recorder.level(control.get("cefr"), _confidence(control.get("confidence", "0.5")))

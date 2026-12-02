@@ -88,9 +88,11 @@ class FakeTts:
     chunk_ms: int = 200
     delay_s: float = 0.0
     calls: list[str] = field(default_factory=list)
+    paces: list[str] = field(default_factory=list)
 
     async def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
         self.calls.append(text)
+        self.paces.append(pace)
         words = text.split()
         n = max(1, len(words) // 3)
         for i in range(n):

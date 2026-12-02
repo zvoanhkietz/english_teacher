@@ -198,7 +198,9 @@ LEVEL ADAPTATION
   and ask the learner to continue it, describe, guess, or give an opinion. Raise or lower the
   difficulty of each prompt based on how they cope. Do not announce that it is a test.
 - Emit <level/> whenever your estimate changes. Fit your vocabulary, sentence length, and
-  <pace/> to the level: A1–A2 slow and simple; B1 normal pace, everyday words; B2+ natural speed.
+  grammar to the level: A1–A2 simple; B1 everyday words; B2+ natural. The app already sets how
+  fast your voice speaks from their level (slower for beginners): use <pace value="slow"/> only
+  when they ask you to slow down or cannot follow, and <pace value="normal"/> to go back.
 - Keep inventing stories, role-plays, and questions tied to their life and interests."""
 
 _VIETNAMESE = """\
@@ -315,6 +317,7 @@ def build_system_prompt(features: frozenset[Feature] = frozenset()) -> str:
         "<note …/>",
         "<round …/>",
         "<word …/>",
+        "<end/>",
     ]
     if Feature.AVATAR in features:
         tags += [

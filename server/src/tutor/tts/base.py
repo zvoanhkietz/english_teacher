@@ -11,7 +11,34 @@ from typing import Any, Protocol
 from tutor.errors import TtsError
 from tutor.threading_utils import SingleThreadModel
 
-PACE = {"slow": 0.85, "normal": 1.0}
+# How fast she speaks English, as a share of her natural rate. The learner's level sets it:
+# a beginner needs every word, and the rate rises with the level until it is natural at B2.
+# "Slow" is one step slower still, for when they ask her to slow down or lose the thread.
+LEVEL_SPEED = {"A1": 0.80, "A2": 0.87, "B1": 0.94}
+NATURAL = 1.0
+SLOWER = 0.9
+# someone whose level is not known yet (the placement test) is spoken to like an A2 learner
+UNKNOWN_LEVEL = "A2"
+
+
+def pace_for(level: str | None, slow: bool = False) -> str:
+    """The name of the pace for a learner of `level` (a CEFR level, or None when unknown)."""
+    base = (level or UNKNOWN_LEVEL).upper()
+    if base not in LEVEL_SPEED:
+        return "slow" if slow else "normal"  # B2 and above: her natural rate
+    return f"{base}-slow" if slow else base
+
+
+PACE = {
+    "normal": NATURAL,
+    "slow": round(NATURAL * SLOWER, 3),
+    **dict(LEVEL_SPEED),
+    **{f"{level}-slow": round(speed * SLOWER, 3) for level, speed in LEVEL_SPEED.items()},
+}
+
+
+def speed_of(pace: str) -> float:
+    return PACE.get(pace, NATURAL)
 
 
 @dataclass(frozen=True, slots=True)

@@ -95,3 +95,30 @@ async def test_the_reader_uses_the_inbox_it_is_given():
     orch = Orch()
     await _reader(Socket(), orch, gate=None, inbox=Inbox(orch, gate=None))
     assert orch.seen == [("json", "speech.started")]
+
+
+class StatefulLink(Link):
+    def __init__(self, state):
+        super().__init__()
+        self.state = state
+
+
+async def test_a_lesson_that_starts_after_the_direct_path_died_gets_a_fresh_one():
+    orch = Orch()
+    inbox = Inbox(orch, gate=None)
+    invited = []
+    inbox.link = StatefulLink("failed")
+    inbox.reinvite = lambda: invited.append(True)
+    await inbox.handle(json.dumps({"type": "lesson.start"}), None)
+    assert invited == [True]
+    assert orch.seen == [("json", "lesson.start")]  # and the lesson starts as usual
+
+
+async def test_a_working_direct_path_is_left_alone_when_a_lesson_starts():
+    orch = Orch()
+    inbox = Inbox(orch, gate=None)
+    invited = []
+    inbox.link = StatefulLink("connected")
+    inbox.reinvite = lambda: invited.append(True)
+    await inbox.handle(json.dumps({"type": "lesson.start"}), None)
+    assert invited == []

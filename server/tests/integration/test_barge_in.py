@@ -248,3 +248,105 @@ async def test_a_goodbye_the_learner_talks_over_does_not_close_the_lesson():
     await drain(orch, until=lambda m: m.get("type") == "turn.end")
     assert not orch.state.ending and orch.state.lesson_active
     await orch.close()
+
+
+async def _say(orch, uid):
+    audio = (0.05 * np.ones(16000, dtype="<f4")).tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": uid, "sampleRate": 16000}, audio)
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+
+
+async def test_her_pace_follows_the_level_she_finds_and_slows_when_asked():
+    llm = FakeLlm(
+        replies=[
+            "Hi there! How are you today?",
+            'Nice to meet you. <level cefr="A1" confidence="0.8"/>',
+            'Sure, I will go slowly. <pace value="slow"/>',
+            'You are doing well. <pace value="normal"/><level cefr="B2" confidence="0.9"/>',
+            "Let us go on then.",
+        ]
+    )
+    tts = FakeTts()
+    engines = Engines(FakeStt(), FakeTurnDetector(), TtsRouter(tts, tts, FAKE_RATE), lambda: llm)
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30))
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert set(tts.paces) == {"A2"}  # not placed yet: like an A2 learner
+    paces = []
+    for turn in range(2, 6):
+        orch.on_json(PlaybackIdle(type="playback.idle", turn_id=turn - 1))
+        before = len(tts.paces)
+        await _say(orch, f"u{turn}")
+        paces.append(tts.paces[before:])
+    # a tag takes effect from the next sentence on (it comes at the end of these replies)
+    assert set(paces[0]) == {"A2"}
+    assert set(paces[1]) == {"A1"}
+    assert set(paces[2]) == {"A1-slow"}
+    assert set(paces[3]) == {"normal"}
+    await orch.close()
+
+
+async def test_a_lesson_starts_at_the_pace_of_the_learners_level():
+    from tutor.learner.recorder import LessonStartInfo, NullRecorder
+
+    class Placed(NullRecorder):
+        async def begin(self, profile_id, mission_id):
+            return LessonStartInfo(cefr="B1")
+
+    tts = FakeTts()
+    llm = FakeLlm(replies=["Hi! Good to see you again."])
+    engines = Engines(FakeStt(), FakeTurnDetector(), TtsRouter(tts, tts, FAKE_RATE), lambda: llm)
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30), recorder=Placed())
+    orch.on_json(LessonStart(type="lesson.start", profile_id="p1"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert set(tts.paces) == {"B1"}
+    await orch.close()
+
+
+class UnsureStt(FakeStt):
+    """Hears words, but is not sure of any of them (a noise, a voice across the room)."""
+
+    async def transcribe(self, audio, context="", expected=(), short_answers=False):
+        heard = await super().transcribe(audio, context, expected, short_answers)
+        from dataclasses import replace
+
+        return replace(heard, words=tuple(replace(w, p=0.2) for w in heard.words))
+
+
+async def test_a_noise_while_the_lesson_opens_does_not_cost_her_greeting():
+    llm = FakeLlm(replies=["Hi Keith! Good to see you. How was your day?"], delta_delay_s=0.02)
+    tts = FakeTts()
+    engines = Engines(
+        UnsureStt(text="I have to go."),
+        FakeTurnDetector(),
+        TtsRouter(tts, tts, FAKE_RATE),
+        lambda: llm,
+    )
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30))
+    orch.on_json(LessonStart(type="lesson.start"))
+    await asyncio.sleep(0.03)  # her greeting is being prepared, nothing heard yet
+    assert orch.state.phase == "thinking"
+    audio = (0.05 * np.ones(16000, dtype="<f4")).tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": "n1", "sampleRate": 16000}, audio)
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert out[-1] == {"type": "turn.end", "turnId": 1, "interrupted": False}
+    assert any(m.get("_audio") for m in out)  # she greeted them
+    assert len(llm.received) == 1  # and the noise was not answered
+    await orch.close()
+
+
+async def test_clear_words_while_the_lesson_opens_are_still_answered():
+    llm = FakeLlm(replies=["Hi Keith! Good to see you.", "My name is Emma!"], delta_delay_s=0.02)
+    tts = FakeTts()
+    stt = FakeStt(text="What's your name?")
+    engines = Engines(stt, FakeTurnDetector(), TtsRouter(tts, tts, FAKE_RATE), lambda: llm)
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30))
+    orch.on_json(LessonStart(type="lesson.start"))
+    await asyncio.sleep(0.03)
+    audio = (0.05 * np.ones(16000, dtype="<f4")).tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": "q1", "sampleRate": 16000}, audio)
+    async with asyncio.timeout(5):
+        while len(llm.received) < 2:
+            await asyncio.sleep(0.02)
+    assert "What's your name?" in llm.received[-1].text
+    await orch.close()
