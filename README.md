@@ -13,6 +13,8 @@ make start     # build giao diện, mở Chrome ở http://127.0.0.1:8787
 make dev       # như trên nhưng giao diện ở http://localhost:5173 (sửa code là thấy ngay)
 ```
 
+`make start` nạp model từ bộ nhớ đệm trên máy và không hỏi Hugging Face (`HF_HUB_OFFLINE=1`). Nếu thiếu model, nó tự thử lại có kết nối để tải về. Muốn hỏi lại Hugging Face ngay từ đầu, ví dụ để lấy bản model mới: `TUTOR_HF_ONLINE=1 make start`. Nếu `.env` có `HF_TOKEN`, token đó được dùng cho những lần phải tải model.
+
 Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Claude cá nhân, xem `.env.example`). Chỉ app đọc file này; test và công cụ dev dùng đăng nhập Claude Code trong Keychain.
 
 ## Các màn hình

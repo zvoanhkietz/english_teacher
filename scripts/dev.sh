@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-dev}"
-SERVER_URL="http://127.0.0.1:8787"
+SERVER_URL="http://127.0.0.1:${TUTOR_PORT:-8787}"
 pids=()
 
 cleanup() {
@@ -28,16 +28,55 @@ else
   APP_URL="http://localhost:5173"
 fi
 
-(cd "$ROOT/server" && exec uv run python -m tutor.main) &
-pids+=($!)
+# The models are read from this Mac's cache without asking Hugging Face whether they changed:
+# every start made some forty requests only to hear "no", and waited for them on a bad
+# connection. A start that fails that way (a model is not on this Mac yet) is tried once more
+# with the hub reachable, which downloads what is missing. TUTOR_HF_ONLINE=1 skips the cache-only
+# try, e.g. to fetch a newer model.
+# A Hugging Face token in .env (HF_TOKEN=...) is handed to the server for the times the hub is
+# asked: downloads are then not rate-limited as an anonymous visitor's. It is never printed.
+hf_token="${HF_TOKEN:-}"
+if [[ -z "$hf_token" ]]; then
+  hf_token="$(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?HF_TOKEN[[:space:]]*=[[:space:]]*//p' "$ROOT/.env" | tail -1)"
+  hf_token="${hf_token%$'\r'}"
+  hf_token="${hf_token%\"}"; hf_token="${hf_token#\"}"
+  hf_token="${hf_token%\'}"; hf_token="${hf_token#\'}"
+fi
 
-echo "Đang nạp model (lần đầu có thể mất vài phút để tải)…"
-for _ in $(seq 1 600); do
-  if curl -sf "$SERVER_URL/health" >/dev/null 2>&1; then break; fi
-  if ! kill -0 "${pids[0]}" 2>/dev/null; then echo "Server dừng bất thường, xem log ở trên." >&2; exit 1; fi
-  sleep 1
-done
-curl -sf "$SERVER_URL/health" >/dev/null || { echo "Server không khởi động được." >&2; exit 1; }
+start_server() {  # $1: offline | online
+  (
+    cd "$ROOT/server"
+    if [[ -n "$hf_token" ]]; then export HF_TOKEN="$hf_token"; fi
+    if [[ "$1" == "offline" ]]; then export HF_HUB_OFFLINE=1; fi
+    exec uv run python -m tutor.main
+  ) &
+  server_pid=$!
+  pids+=("$server_pid")
+}
+
+server_ready() {  # 0 once /health answers, 1 if the server died or never answered
+  for _ in $(seq 1 600); do
+    if curl -sf "$SERVER_URL/health" >/dev/null 2>&1; then return 0; fi
+    if ! kill -0 "$server_pid" 2>/dev/null; then return 1; fi
+    sleep 1
+  done
+  return 1
+}
+
+hub="offline"
+if [[ "${TUTOR_HF_ONLINE:-}" == "1" ]]; then hub="online"; fi
+start_server "$hub"
+echo "Đang nạp model…"
+if ! server_ready; then
+  if [[ "$hub" == "offline" ]] && ! kill -0 "$server_pid" 2>/dev/null; then
+    echo "Không khởi động được chỉ với model trên máy. Thử lại có kết nối Hugging Face (có thể phải tải model, mất vài phút)…"
+    start_server online
+    server_ready || { echo "Server không khởi động được, xem log ở trên." >&2; exit 1; }
+  else
+    echo "Server không khởi động được, xem log ở trên." >&2
+    exit 1
+  fi
+fi
 
 if [[ "$MODE" != "start" ]]; then
   (cd "$ROOT/web" && exec pnpm -s dev) &
