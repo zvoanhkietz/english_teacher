@@ -25,6 +25,7 @@ from tutor.api.speak import router as speak_router
 from tutor.api.web_files import WebFiles
 from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
+from tutor.direct_link import DirectLink
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
@@ -47,6 +48,8 @@ from tutor.protocol import (
     LessonGoal,
     LessonStart,
     Ready,
+    RtcAnswer,
+    RtcOffer,
     StateMsg,
     decode_binary,
     parse_client_json,
@@ -298,6 +301,8 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         recorder=app.state.learner.recorder(),
     )
     writer = asyncio.create_task(_writer(socket, orch))
+    link: DirectLink | None = None
+    side: list[asyncio.Task[None]] = []
     try:
         orch.send(
             Ready(
@@ -316,10 +321,23 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         )
         orch.send(StateMsg(state="idle"))
         app.state.live.join(account.key, orch)
-        await _reader(socket, orch, LessonGate(app, account))
+        gate = LessonGate(app, account)
+        inbox = Inbox(orch, gate)
+        if hello.direct and settings.direct_link:
+            link = DirectLink(inbox.direct_text, inbox.direct_frame, settings.stun_servers)
+            inbox.link = link
+            side = [
+                asyncio.create_task(inbox.drain_direct()),
+                asyncio.create_task(_invite(link, orch, settings.stun_servers)),
+            ]
+        await _reader(socket, orch, gate, inbox)
     finally:
         app.state.live.leave(orch)
         writer.cancel()
+        for task in side:
+            task.cancel()
+        if link is not None:
+            await link.close()
         await orch.close()
 
 
@@ -345,7 +363,61 @@ class LessonGate:
         return ErrorMsg(code=why, message_vi=text, recoverable=True)
 
 
-async def _reader(socket: WebSocket, orch: Orchestrator, gate: LessonGate) -> None:
+class Inbox:
+    """Handles what a device sends, one message at a time, whichever road it came by."""
+
+    def __init__(self, orch: Orchestrator, gate: LessonGate) -> None:
+        self._orch = orch
+        self._gate = gate
+        self.link: DirectLink | None = None  # set when the device was offered the direct path
+        self._turn = asyncio.Lock()
+        self._direct: asyncio.Queue[tuple[str | None, bytes | None]] = asyncio.Queue()
+
+    async def handle(self, text: str | None, data: bytes | None, via: str = "socket") -> None:
+        async with self._turn:
+            try:
+                await self._handle(text, data, via)
+            except TutorError as exc:
+                log.warning("ws.bad_message", code=exc.code, detail=str(exc)[:120])
+                self._orch.send_error(exc)
+            except Exception:  # a bug handling one message must not drop the learner's lesson
+                log.exception("ws.message_failed")
+
+    async def _handle(self, text: str | None, data: bytes | None, via: str) -> None:
+        if data is not None:
+            self._orch.on_binary(*decode_binary(data), via=via)
+            return
+        if text is None:
+            return
+        msg = parse_client_json(text)
+        if isinstance(msg, RtcAnswer):
+            if self.link is not None:
+                await self.link.accept(msg.sdp)
+            return
+        if isinstance(msg, LessonStart) and not self._orch.in_lesson:
+            refused = await self._gate.refusal(self._orch, msg)
+            if refused is not None:
+                self._orch.send(refused)
+                return
+        self._orch.on_json(msg)
+
+    # ---------- the direct path: its messages are queued, then handled in order ----------
+    def direct_text(self, text: str) -> None:
+        self._direct.put_nowait((text, None))
+
+    def direct_frame(self, frame: bytes) -> None:
+        self._direct.put_nowait((None, frame))
+
+    async def drain_direct(self) -> None:
+        while True:
+            text, data = await self._direct.get()
+            await self.handle(text, data, via="direct")
+
+
+async def _reader(
+    socket: WebSocket, orch: Orchestrator, gate: LessonGate, inbox: Inbox | None = None
+) -> None:
+    inbox = inbox or Inbox(orch, gate)
     while True:
         try:
             message = await socket.receive()
@@ -353,22 +425,15 @@ async def _reader(socket: WebSocket, orch: Orchestrator, gate: LessonGate) -> No
             return
         if message["type"] == "websocket.disconnect":
             return
-        try:
-            if message.get("bytes") is not None:
-                orch.on_binary(*decode_binary(message["bytes"]))
-            elif message.get("text") is not None:
-                msg = parse_client_json(message["text"])
-                if isinstance(msg, LessonStart) and not orch.in_lesson:
-                    refused = await gate.refusal(orch, msg)
-                    if refused is not None:
-                        orch.send(refused)
-                        continue
-                orch.on_json(msg)
-        except TutorError as exc:
-            log.warning("ws.bad_message", code=exc.code, detail=str(exc)[:120])
-            orch.send_error(exc)
-        except Exception:  # a bug handling one message must not drop the learner's lesson
-            log.exception("ws.message_failed")
+        await inbox.handle(message.get("text"), message.get("bytes"))
+
+
+async def _invite(link: DirectLink, orch: Orchestrator, stun: tuple[str, ...]) -> None:
+    """Offer the device the direct path (gathering this Mac's addresses can take a moment)."""
+    try:
+        orch.send(RtcOffer(sdp=await link.offer(), stun=stun))
+    except Exception:  # no direct path: the socket carries everything, as before
+        log.exception("direct.offer_failed")
 
 
 async def _writer(socket: WebSocket, orch: Orchestrator) -> None:

@@ -22,6 +22,15 @@ class LessonEndRequested:
 
 
 @dataclass(frozen=True, slots=True)
+class TeacherSaidGoodbye:
+    """The learner asked to stop and the teacher's reply was her goodbye (<end/>): the lesson
+    closes once it has played, with no second goodbye."""
+
+    turn_id: int
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
 class HintRequested:
     now: float
 
@@ -37,12 +46,14 @@ class UtteranceReceived:
 class SttDone:
     utterance_id: str
     result: SttResult
+    now: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
 class TurnScored:
     utterance_ids: tuple[str, ...]
     probability: float
+    now: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +161,7 @@ class LookRequested:
 Event = (
     LessonStarted
     | LessonEndRequested
+    | TeacherSaidGoodbye
     | HintRequested
     | CameraOff
     | UtteranceReceived

@@ -69,6 +69,8 @@ CONTROL_TAGS: dict[str, TagSpec] = {
     # one finished challenge round; the app computes its points (learner/challenges.py)
     "round": TagSpec(("kind",), (("kind", ("vocab", "quick", "question", "story", "clarify")),)),
     "look": TagSpec(),
+    # the learner asked to stop and she said goodbye: the lesson closes after her words
+    "end": TagSpec(),
 }
 
 

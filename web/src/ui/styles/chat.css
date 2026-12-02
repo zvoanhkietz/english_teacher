@@ -278,7 +278,8 @@
   }
 
   .camera {
-    top: 64px;
+    /* below the two rows of pills: beside them it hid the lesson's progress */
+    top: 112px;
     right: 10px;
     bottom: auto;
     width: 84px;
@@ -310,11 +311,8 @@
     flex-wrap: wrap;
   }
 
-  .mission-card {
-    top: 112px;
-  }
-
-  .round-card {
-    top: 180px;
+  /* the controls are two rows tall here: the cards sit above them */
+  .call {
+    --card-bottom: 186px;
   }
 }

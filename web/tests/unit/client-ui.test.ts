@@ -10,6 +10,7 @@ import {
 import { buildLayout } from "../../src/ui/layout";
 import { renderStatus, statusText } from "../../src/ui/status-bar";
 import { type SocketHandlers, TutorSocket } from "../../src/ws/client";
+import type { DirectChannel } from "../../src/ws/direct-link";
 
 class FakeWs {
   static OPEN = 1;
@@ -31,7 +32,7 @@ class FakeWs {
   }
 }
 
-function socketSetup() {
+function socketSetup(direct?: DirectChannel) {
   vi.stubGlobal("WebSocket", FakeWs);
   const sockets: FakeWs[] = [];
   const scheduled: (() => void)[] = [];
@@ -50,8 +51,34 @@ function socketSetup() {
     },
     fetchToken: async () => "tok",
     schedule: (fn) => scheduled.push(fn),
+    direct,
   });
   return { socket, sockets, scheduled, handlers };
+}
+
+/** A direct path that is open or not, and remembers what it was given. */
+function fakeDirect(open: boolean) {
+  const texts: string[] = [];
+  const frames: ArrayBuffer[] = [];
+  const direct = {
+    open,
+    closed: 0,
+    sendText(text: string): boolean {
+      if (!this.open) return false;
+      texts.push(text);
+      return true;
+    },
+    sendFrame(frame: ArrayBuffer): boolean {
+      if (!this.open) return false;
+      frames.push(frame);
+      return true;
+    },
+    close(): void {
+      this.closed += 1;
+      this.open = false;
+    },
+  };
+  return { direct, texts, frames };
 }
 
 describe("TutorSocket", () => {
@@ -65,6 +92,7 @@ describe("TutorSocket", () => {
       clientVersion: "1",
       token: "tok",
       headphones: true,
+      direct: false, // no direct path in this browser
     });
     ws.onmessage?.({ data: '{"type":"turn.pending"}' });
     expect(handlers.onJson).toHaveBeenCalledWith({ type: "turn.pending" });
@@ -79,6 +107,37 @@ describe("TutorSocket", () => {
     expect(handlers.onAudio).toHaveBeenCalledOnce();
     socket.sendBinary(new ArrayBuffer(4));
     expect(ws.sent).toHaveLength(2);
+  });
+
+  it("sends by the direct path while it is open, except what sets the connection up", async () => {
+    const { direct, texts, frames } = fakeDirect(true);
+    const { socket, sockets } = socketSetup(direct);
+    await socket.connect(false);
+    const ws = sockets[0] as FakeWs;
+    ws.open();
+    expect(JSON.parse(ws.sent[0] as string)).toMatchObject({ type: "hello", direct: true });
+    expect(texts).toEqual([]); // the hello never goes by the direct path
+    socket.sendJson({ type: "rtc.answer", sdp: "v=0" });
+    expect(ws.sent).toHaveLength(2);
+    socket.sendJson({ type: "speech.started" });
+    socket.sendBinary(new ArrayBuffer(4));
+    expect(texts).toEqual(['{"type":"speech.started"}']);
+    expect(frames).toHaveLength(1);
+    expect(ws.sent).toHaveLength(2); // nothing more on the socket
+  });
+
+  it("sends on the socket while the direct path is not open, and closes it with the socket", async () => {
+    const { direct, texts } = fakeDirect(false);
+    const { socket, sockets } = socketSetup(direct);
+    await socket.connect(false);
+    const ws = sockets[0] as FakeWs;
+    ws.open();
+    socket.sendJson({ type: "speech.started" });
+    socket.sendBinary(new ArrayBuffer(4));
+    expect(texts).toEqual([]);
+    expect(ws.sent).toHaveLength(3);
+    ws.close();
+    expect(direct.closed).toBeGreaterThan(0);
   });
 
   it("does not send before open", async () => {
@@ -218,6 +277,10 @@ describe("rendering", () => {
       statusText(state({ connection: "connected", lessonActive: true, phase: "speaking" })),
     ).toBe("Đang nói");
     expect(statusText(state({ connection: "connected" }))).toBe("Chưa bắt đầu");
+    // a slow connection is said in a few words while Emma listens, not while she talks
+    const lesson = { connection: "connected", lessonActive: true, slowLink: true } as const;
+    expect(statusText(state({ ...lesson, phase: "listening" }))).toBe("Đường truyền chậm…");
+    expect(statusText(state({ ...lesson, phase: "speaking" }))).toBe("Đang nói");
   });
 
   it("status bar enables controls by state", () => {

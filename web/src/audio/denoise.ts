@@ -6,39 +6,41 @@ import { loadRnnoise, RnnoiseWorkletNode } from "@sapphi-red/web-noise-suppresso
 import rnnoiseWasmUrl from "@sapphi-red/web-noise-suppressor/rnnoise.wasm?url";
 import rnnoiseSimdUrl from "@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url";
 import rnnoiseWorkletUrl from "@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url";
-import { keepAlsoAwake } from "./unlock";
+import { wake } from "./unlock";
 
-/** RNNoise is trained for 48 kHz audio. */
-const RNNOISE_RATE = 48000;
+/** RNNoise is trained for 48 kHz audio: the context it runs in must have this rate. */
+export const RNNOISE_RATE = 48000;
 
 export interface DenoisedStream {
   readonly stream: MediaStream;
+  /** The state of the audio context the filter runs in: while it is stopped it passes silence. */
+  state(): string;
+  /** Resume that audio if the phone stopped it. */
+  wake(): void;
   close(): void;
 }
 
-export async function denoise(raw: MediaStream): Promise<DenoisedStream> {
-  const ctx = new AudioContext({ sampleRate: RNNOISE_RATE });
-  // made after the tap that started the lesson: a phone keeps it stopped until the next tap
-  // (awaiting resume() here could wait forever), so it is woken with the teacher's voice
-  const forget = keepAlsoAwake(ctx);
-  try {
-    const wasmBinary = await loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdUrl });
-    await ctx.audioWorklet.addModule(rnnoiseWorkletUrl);
-    const source = ctx.createMediaStreamSource(raw);
-    const rnnoise = new RnnoiseWorkletNode(ctx, { wasmBinary, maxChannels: 1 });
-    const out = ctx.createMediaStreamDestination();
-    source.connect(rnnoise).connect(out);
-    return {
-      stream: out.stream,
-      close: () => {
-        forget();
-        rnnoise.destroy();
-        void ctx.close();
-      },
-    };
-  } catch (err) {
-    forget();
-    void ctx.close();
-    throw err;
-  }
+/**
+ * Filters `raw` inside `ctx`, the voice detector's own audio context. The filter used to have
+ * a context of its own, which a phone kept suspended while the detector's ran: the detector
+ * then got pure silence and Emma heard nothing (journals 2026-12-02 20:31, 20:38, 20:48:
+ * "filter=suspended"). One context for both cannot be half asleep.
+ */
+export async function denoise(raw: MediaStream, ctx: AudioContext): Promise<DenoisedStream> {
+  const wasmBinary = await loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdUrl });
+  await ctx.audioWorklet.addModule(rnnoiseWorkletUrl);
+  const source = ctx.createMediaStreamSource(raw);
+  const rnnoise = new RnnoiseWorkletNode(ctx, { wasmBinary, maxChannels: 1 });
+  const out = ctx.createMediaStreamDestination();
+  source.connect(rnnoise).connect(out);
+  return {
+    stream: out.stream,
+    state: () => ctx.state,
+    wake: () => wake(ctx),
+    close: () => {
+      source.disconnect();
+      rnnoise.disconnect();
+      rnnoise.destroy();
+    },
+  };
 }

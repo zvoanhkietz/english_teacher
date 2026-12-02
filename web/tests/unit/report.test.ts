@@ -3,7 +3,13 @@ import type { Lesson, LessonDetail } from "../../src/api/schemas";
 import { lessonDetailSchema } from "../../src/api/schemas";
 import { historyView, renderHistory, trendSummary } from "../../src/pages/history";
 import { homeView, renderHome } from "../../src/pages/home";
-import { measuredFacts, renderReport, reportView } from "../../src/pages/report";
+import {
+  measuredFacts,
+  practiceRow,
+  renderReport,
+  reportView,
+  soundText,
+} from "../../src/pages/report";
 import { chartGeometry, lineChart } from "../../src/ui/chart";
 
 const NOW = new Date(2026, 11, 2, 20, 30);
@@ -176,6 +182,59 @@ describe("lesson report", () => {
     expect(parsed.report?.ai?.focus_vi).toEqual([]);
     expect(parsed.report?.ai?.cefr).toBe("");
     expect(lessonDetailSchema.parse({ ...parsed, report: "junk" }).report).toBeNull();
+  });
+});
+
+describe("pronunciation practice in the report", () => {
+  const said = [
+    { text: "I think so.", tries: 2, first: 62, last: 88, weak: [] },
+    { text: "He went home.", tries: 1, first: 70, last: 70, weak: ["t→∅", "θ→t"] },
+    { text: "It is a bird.", tries: 3, first: 80, last: 55, weak: ["∅→ə"] },
+  ];
+
+  it("names what happened to a sound in plain words", () => {
+    expect([soundText("θ→t"), soundText("t→∅"), soundText("∅→ə")]).toEqual([
+      "/θ/ nghe như /t/",
+      "mất âm /t/",
+      "thừa âm /ə/",
+    ]);
+  });
+
+  it("shows each sentence with its first and last try, and what is still off", () => {
+    expect(said.map(practiceRow)).toEqual([
+      {
+        text: "I think so.",
+        detail: "2 lần nói: 62% → 88% (đã sửa tốt hơn) · rõ",
+        percent: "88%",
+        tone: "good",
+      },
+      {
+        text: "He went home.",
+        detail: "1 lần nói · còn lệch: mất âm /t/, /θ/ nghe như /t/",
+        percent: "70%",
+        tone: "fair",
+      },
+      {
+        text: "It is a bird.",
+        detail: "3 lần nói: 80% → 55% · còn lệch: thừa âm /ə/",
+        percent: "55%",
+        tone: "weak",
+      },
+    ]);
+  });
+
+  it("is a section of the report, with the part of the score it makes", () => {
+    const vm = reportView({ ...graded, pronunciation: said });
+    const page = renderReport(vm, vi.fn());
+    const box = page.querySelector("[data-testid=practice]");
+    expect(box?.querySelectorAll("li")).toHaveLength(3);
+    expect(box?.textContent).toContain("Luyện phát âm");
+    expect(renderReport(reportView(graded), vi.fn()).querySelector("[data-testid=practice]")).toBe(
+      null,
+    );
+    expect(measuredFacts({ ...metrics, pron_percent: 71.2, pron_sentences: 3 })).toContain(
+      "phát âm đúng 71% (3 câu luyện)",
+    );
   });
 });
 

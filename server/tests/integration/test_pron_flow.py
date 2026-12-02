@@ -250,9 +250,24 @@ async def test_a_sentence_said_in_two_parts_is_measured_whole():
     llm.delta_delay_s = 0.0
     out = await drain(orch, lambda m: m.get("type") == "turn.end" and not m["interrupted"])
     # the answer that stands was given knowing how the whole sentence sounded
-    assert scorer.calls[-1] == (24000, "I think so.")  # both recordings, her sentence
-    assert 'pron: asked "I think so."' in llm.received[-1].text
+    # both recordings, her sentence (the fake hears the whole sentence in each recording)
+    assert scorer.calls[-1] == (24000, "I think so. I think so.")
+    assert 'pron: asked "I think so.' in llm.received[-1].text
     assert pron_of(out) and recorder.percents
+    await orch.close()
+
+
+async def test_she_asks_in_her_own_words_and_the_sentence_is_measured_without_a_tag():
+    orch, llm, scorer, recorder = make(
+        ['Nice! Say it like this: "I think so."', "Great! One more time.", "Perfect!"]
+    )
+    await start(orch)
+    out = await say(orch, "u1")
+    assert scorer.calls[0][1] == "I think so."
+    assert len(pron_of(out)) == 1 and len(recorder.percents) == 1
+    # "One more time." names no sentence: the same one is measured again
+    await say(orch, "u2")
+    assert scorer.calls[1][1] == "I think so." and len(recorder.percents) == 2
     await orch.close()
 
 

@@ -1,5 +1,5 @@
 /** The grade of one lesson: overall, speaking, listening, what went well, what to practise. */
-import type { LessonDetail, Metrics } from "../api/schemas";
+import type { LessonDetail, Metrics, Practised } from "../api/schemas";
 import {
   type CompetencyCardView,
   type EvidenceShown,
@@ -19,6 +19,8 @@ export interface ScoreBar {
 }
 
 export interface ReportView {
+  /** Sentences Emma corrected and had the learner say, with how the sounds came out. */
+  readonly practice: readonly PracticeRow[];
   readonly state: ReportState;
   readonly overall: number | null;
   readonly speaking: number | null;
@@ -121,11 +123,21 @@ const LABELS: Readonly<Record<string, string>> = {
   interaction: "Tương tác",
   coherence: "Mạch lạc",
   volume: "Lượng nói",
+  pronunciation: "Phát âm",
   comprehension: "Hiểu ý",
   reaction: "Phản xạ",
   independence: "Tự lực",
 };
-const SPEAKING = ["fluency", "clarity", "accuracy", "range", "interaction", "coherence", "volume"];
+const SPEAKING = [
+  "fluency",
+  "clarity",
+  "pronunciation",
+  "accuracy",
+  "range",
+  "interaction",
+  "coherence",
+  "volume",
+];
 const LISTENING = ["comprehension", "reaction", "independence"];
 
 const NOTES: Readonly<Record<ReportState, string | null>> = {
@@ -147,6 +159,38 @@ function bars(parts: Readonly<Record<string, number>>, keys: readonly string[]):
 }
 
 /** Plain-language numbers measured on this Mac. */
+export interface PracticeRow {
+  readonly text: string;
+  readonly detail: string;
+  readonly percent: string;
+  readonly tone: "good" | "fair" | "weak";
+}
+
+/** At or above: the sentence was said clearly (the server's CLEAR_PERCENT). */
+const CLEAR_PERCENT = 85;
+const FAIR_PERCENT = 70;
+
+/** "θ→t" -> "/θ/ nghe như /t/"; "t→∅" -> "mất âm /t/"; "∅→ə" -> "thừa âm /ə/". */
+export function soundText(weak: string): string {
+  const [want = "", got = ""] = weak.split("→");
+  if (got === "∅" || got === "") return `mất âm /${want}/`;
+  if (want === "∅") return `thừa âm /${got}/`;
+  return `/${want}/ nghe như /${got}/`;
+}
+
+export function practiceRow(p: Practised): PracticeRow {
+  const tries = p.tries > 1 ? `${p.tries} lần nói: ${p.first}% → ${p.last}%` : "1 lần nói";
+  const gain = p.tries > 1 && p.last > p.first ? " (đã sửa tốt hơn)" : "";
+  const off = p.weak.length > 0 ? ` · còn lệch: ${p.weak.map(soundText).join(", ")}` : "";
+  const clear = p.last >= CLEAR_PERCENT && p.weak.length === 0 ? " · rõ" : "";
+  return {
+    text: p.text,
+    detail: `${tries}${gain}${clear}${off}`,
+    percent: `${p.last}%`,
+    tone: p.last >= CLEAR_PERCENT ? "good" : p.last >= FAIR_PERCENT ? "fair" : "weak",
+  };
+}
+
 export function measuredFacts(m: Metrics | null): string[] {
   if (m === null) return [];
   const facts = [`${m.learner_turns} lượt nói`, `${m.words} từ`];
@@ -156,6 +200,9 @@ export function measuredFacts(m: Metrics | null): string[] {
     facts.push(`phản xạ ${(m.median_latency_ms / 1000).toFixed(1).replace(".", ",")} giây`);
   }
   if (m.talk_share !== null) facts.push(`bạn nói ${Math.round(m.talk_share * 100)}% thời gian`);
+  if (m.pron_percent != null) {
+    facts.push(`phát âm đúng ${Math.round(m.pron_percent)}% (${m.pron_sentences ?? 0} câu luyện)`);
+  }
   if (m.hints > 0) facts.push(`${m.hints} lần gợi ý`);
   if (m.vi_turns > 0) facts.push(`${m.vi_turns} lượt tiếng Việt`);
   return facts;
@@ -184,6 +231,7 @@ export function reportView(detail: LessonDetail): ReportView {
     level: ai?.cefr || null,
     evidence: detail.evidence,
     radar: lessonRadarView(detail.competency ?? null, detail.evidence),
+    practice: (detail.pronunciation ?? []).map(practiceRow),
     challenge: detail.report?.challenge
       ? {
           score: detail.report.challenge.score,
@@ -244,6 +292,27 @@ function scoreGroup(title: string, value: number | null, parts: readonly ScoreBa
     ),
   ]);
   return details;
+}
+
+/** The sentences Emma had the learner say, with how their sounds came out. */
+function practiceBox(rows: readonly PracticeRow[]): HTMLElement {
+  return el("section", { class: "challenge-box practice-box", "data-testid": "practice" }, [
+    el("div", { class: "challenge-top" }, [
+      el("span", { class: "icon-badge violet" }, [lineIcon("audio", 18)]),
+      el("span", { text: "Luyện phát âm: câu Emma sửa và bạn nói lại" }),
+    ]),
+    el(
+      "ul",
+      { class: "round-list" },
+      rows.map((r) =>
+        el("li", {}, [
+          el("strong", { text: r.text }),
+          el("span", { class: "muted", text: r.detail }),
+          el("span", { class: `pts ${r.tone}`, text: r.percent }),
+        ]),
+      ),
+    ),
+  ]);
 }
 
 function challengeBox(c: NonNullable<ReportView["challenge"]>): HTMLElement {
@@ -324,6 +393,7 @@ export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement
     children.push(again);
   }
   if (vm.challenge) children.push(challengeBox(vm.challenge));
+  if (vm.practice.length > 0) children.push(practiceBox(vm.practice));
   const changes = skillChangeList(vm.evidence);
   if (changes) children.push(changes);
   // at a glance: one line each; everything else waits behind "Xem nhận xét chi tiết"

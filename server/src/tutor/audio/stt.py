@@ -9,7 +9,7 @@ from typing import Protocol
 import numpy as np
 import structlog
 
-from tutor.audio.pcm import Audio
+from tutor.audio.pcm import STT_SAMPLE_RATE, Audio
 from tutor.audio.whisper_single_pass import (
     RawTranscript,
     RawWord,
@@ -72,6 +72,10 @@ class SttEngine(Protocol):
         expected: tuple[str, ...] = (),
         short_answers: bool = False,
     ) -> SttResult: ...
+
+    async def warm(self) -> None:
+        """Get ready to answer quickly (called when a lesson starts)."""
+        ...
 
 
 _WORD = re.compile(r"[\w']+", re.UNICODE)
@@ -235,6 +239,16 @@ class MlxWhisperStt:
 
     def wait_loaded(self) -> None:
         self._model.wait_loaded()
+
+    async def warm(self) -> None:
+        """Runs the model once on silence. Unused for hours, its first answer took 8.6 s
+        (journal 2026-12-02 19:29); done while Emma greets, the learner's first words do not
+        wait for it."""
+        silence = np.zeros(STT_SAMPLE_RATE, dtype=np.float32)
+        try:
+            await self._model.call(lambda m: m.transcribe(silence))
+        except Exception:  # only a head start: the lesson goes on without it
+            log.exception("stt.warm_failed")
 
     async def transcribe(
         self,

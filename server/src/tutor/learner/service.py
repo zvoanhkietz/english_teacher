@@ -56,6 +56,7 @@ from tutor.learner.notebook import (
     collect_words,
     review_brief,
 )
+from tutor.learner.practice import Practised, practised
 from tutor.learner.recorder import LearnerTurnStats, LessonStartInfo, Notify, RoundNotify
 from tutor.learner.report import CEFR_ORDER, AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
@@ -109,6 +110,7 @@ class LessonDetail:
     badges: tuple[EarnedBadge, ...] = ()
     evidence: tuple[EvidenceRow, ...] = ()  # what this lesson showed about each skill
     competency: CompetencyView | None = None  # the skills today, for those it did not measure
+    practised: tuple[Practised, ...] = ()  # the sentences Emma had them say, sound by sound
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,6 +427,7 @@ class LearnerService:
             badges,
             await self.competency.lesson_evidence(lesson_id) if self.competency else (),
             await self.competency.view(lesson.profile_id) if self.competency else None,
+            practised(await self.lessons.find_pron_attempts(lesson_id)),
         )
 
     async def review_words(self, profile_id: str, n: int = 8) -> str:

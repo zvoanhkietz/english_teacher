@@ -3,6 +3,7 @@ import {
   decodeBinary,
   encodeBinary,
   MAX_HEADER_BYTES,
+  opusUtteranceFrame,
   parseServerJson,
   parseSpeechAudio,
   utteranceFrame,
@@ -43,6 +44,28 @@ describe("binary codec", () => {
       overlap: false,
     });
     expect([...new Float32Array(payload)]).toEqual([0.5, -0.25]);
+  });
+
+  it("marks a compressed utterance so the server decodes it", () => {
+    const ogg = new Uint8Array(new ArrayBuffer(16), 4, 3); // a view inside a larger buffer
+    ogg.set([1, 2, 3]);
+    const { header, payload } = decodeBinary(opusUtteranceFrame("u1", ogg, true));
+    expect(header).toEqual({
+      type: "utterance.audio",
+      utteranceId: "u1",
+      sampleRate: 16000,
+      overlap: true,
+      codec: "opus",
+    });
+    expect([...new Uint8Array(payload)]).toEqual([1, 2, 3]);
+  });
+
+  it("reads the server's word that a recording arrived", () => {
+    expect(parseServerJson('{"type":"utterance.received","utteranceId":"u1","ok":false}')).toEqual({
+      type: "utterance.received",
+      utteranceId: "u1",
+      ok: false,
+    });
   });
 });
 

@@ -262,9 +262,20 @@ def _is_short(state: SessionState, text: str) -> bool:
     return 0 < len(text.split()) < state.rules.short_turn_words
 
 
-def _wait(state: SessionState, base_s: float) -> fx.StartTimer:
-    """Wait for more words: at least `base_s`, longer for a learner who pauses long."""
-    return fx.StartTimer(fx.FORCE_COMMIT_TIMER, patience(state.rules, state.pauses, base_s))
+MIN_WAIT_S = 0.2
+
+
+def _wait(state: SessionState, base_s: float, now: float = 0.0) -> fx.StartTimer:
+    """Wait for more words: at least `base_s`, longer for a learner who pauses long.
+
+    The wait counts from when their last recording arrived (`now` given): the second or so
+    spent recognising its words was silence too, and waiting it again only made her slow
+    (median 1.2 s on 6 turns in 10, journals 2026-12-02)."""
+    total = patience(state.rules, state.pauses, base_s)
+    if now > 0 and state.utterances:
+        waited = max(0.0, now - state.utterances[-1].received_at)
+        total = max(MIN_WAIT_S, total - waited)
+    return fx.StartTimer(fx.FORCE_COMMIT_TIMER, round(total, 2))
 
 
 def _still_talking(state: SessionState) -> bool:
@@ -272,7 +283,7 @@ def _still_talking(state: SessionState) -> bool:
     return not state.forced and (state.speech_open or state.holding)
 
 
-def _try_commit(state: SessionState) -> Result:
+def _try_commit(state: SessionState, now: float = 0.0) -> Result:
     utts = state.utterances
     if not utts or any(u.stt is None for u in utts) or _still_talking(state):
         return state, ()
@@ -280,10 +291,10 @@ def _try_commit(state: SessionState) -> Result:
         return state, ()
     text = _turn_text(utts)
     if not state.forced and ends_unfinished(text):
-        return state, (_wait(state, state.rules.unfinished_wait_s),)
+        return state, (_wait(state, state.rules.unfinished_wait_s, now),)
     if not state.forced and _is_short(state, text):
         # "And", "So I": probably a pause mid-thought. Commit only if nothing follows soon.
-        return state, (_wait(state, state.rules.short_turn_wait_s),)
+        return state, (_wait(state, state.rules.short_turn_wait_s, now),)
     ids = tuple(u.utterance_id for u in utts)
     last_at = utts[-1].received_at
     if not text:
@@ -369,6 +380,28 @@ def _lesson_end(state: SessionState, e: ev.LessonEndRequested) -> Result:
     return state, (*cancel, fx.DropAudio(ids), *effects)
 
 
+def _teacher_said_goodbye(state: SessionState, e: ev.TeacherSaidGoodbye) -> Result:
+    """Her reply was the goodbye: from here the lesson only waits for it to be heard."""
+    if not state.lesson_active or state.ending or e.turn_id != state.turn_id:
+        return state, ()
+    ids = tuple(u.utterance_id for u in state.utterances)
+    state = replace(
+        state,
+        ending=True,
+        ending_since=e.now,
+        utterances=(),
+        score=None,
+        forced=False,
+        holding=False,
+        cued=False,
+    )
+    return state, (
+        fx.DropAudio(ids),
+        fx.CancelTimer(fx.FORCE_COMMIT_TIMER),
+        fx.CancelTimer(fx.SILENCE_TIMER),
+    )
+
+
 def _utterance(state: SessionState, e: ev.UtteranceReceived) -> Result:
     if state.ending:
         return state, (fx.DropAudio((e.utterance_id,)),)
@@ -450,7 +483,7 @@ def _stt_done(state: SessionState, e: ev.SttDone) -> Result:
     )
     if utts == state.utterances:
         return state, ()
-    return _try_commit(replace(state, utterances=utts))
+    return _try_commit(replace(state, utterances=utts), e.now)
 
 
 def _scored(state: SessionState, e: ev.TurnScored) -> Result:
@@ -458,7 +491,7 @@ def _scored(state: SessionState, e: ev.TurnScored) -> Result:
     if e.utterance_ids != current:
         return state, ()  # learner kept talking; a newer score is coming
     state = replace(state, score=e.probability)
-    committed, effects = _try_commit(state)
+    committed, effects = _try_commit(state, e.now)
     if committed.utterances and e.probability < state.rules.complete_threshold:
         others = tuple(x for x in effects if not isinstance(x, fx.StartTimer))
         if _still_talking(committed):
@@ -466,7 +499,7 @@ def _scored(state: SessionState, e: ev.TurnScored) -> Result:
         # "I have experience in": mid-sentence, give them time to find the next word
         unfinished = ends_unfinished(_turn_text(committed.utterances))
         base = state.rules.unfinished_wait_s if unfinished else state.rules.force_commit_s
-        return committed, (*others, fx.SendClient(TurnPending()), _wait(committed, base))
+        return committed, (*others, fx.SendClient(TurnPending()), _wait(committed, base, e.now))
     return committed, effects
 
 
@@ -673,6 +706,7 @@ _ALWAYS_HANDLED = (ev.LessonStarted, ev.FrameReceived, ev.FaceObserved)
 _HANDLERS: dict[type[Any], Callable[[SessionState, Any], Result]] = {
     ev.LessonStarted: _lesson_started,
     ev.LessonEndRequested: _lesson_end,
+    ev.TeacherSaidGoodbye: _teacher_said_goodbye,
     ev.UtteranceReceived: _utterance,
     ev.SttDone: _stt_done,
     ev.TurnScored: _scored,

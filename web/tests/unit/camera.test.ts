@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { CameraHandle, Observation } from "../../src/camera/camera";
+import {
+  type CameraHandle,
+  FACE_SHARE,
+  nextLookAt,
+  type Observation,
+} from "../../src/camera/camera";
 import {
   isLookingAtScreen,
   meanAbsDiff,
@@ -125,5 +130,16 @@ describe("VisionLink", () => {
     );
     expect(await link.enable()).toBe(false);
     expect(link.active).toBe(false);
+  });
+});
+
+describe("the face tracker's share of the main thread", () => {
+  it("waits nine times as long as a look took before the next one", () => {
+    expect(FACE_SHARE).toBe(0.1);
+    expect(nextLookAt(1000, 100)).toBe(2000); // 100 ms of work, then 900 ms for the lesson
+  });
+
+  it("looks at its usual pace when a look is quick", () => {
+    expect(nextLookAt(1000, 5)).toBe(1050); // before the next 125 ms tick: nothing is skipped
   });
 });

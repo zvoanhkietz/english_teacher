@@ -50,6 +50,11 @@ export class VisionLink {
     if (frame) this.sender.binary(visionFrame(frame));
   }
 
+  /** What looking for the face cost lately (null: no camera, or it does not say). */
+  cost(): string | null {
+    return this.camera?.cost?.() ?? null;
+  }
+
   disable(): void {
     if (this.camera) this.sender.json({ type: "vision.off" }); // the server drops the last photo
     this.camera?.stop();

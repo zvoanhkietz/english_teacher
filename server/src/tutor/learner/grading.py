@@ -39,6 +39,7 @@ from tutor.learner.evaluator import EvalInput, Evaluator
 from tutor.learner.metrics import LessonMetrics, compute_metrics
 from tutor.learner.missions import EXAM_KINDS
 from tutor.learner.models import Evaluation, Lesson, LessonStatus, Mistake, Profile, normalize
+from tutor.learner.practice import practised
 from tutor.learner.report import AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.scoring import LessonScores, score_lesson
@@ -147,12 +148,14 @@ class Grader:
         events = await self._lessons.find_events(lesson.id)
         extra = await self.context(lesson, profile)
         corrected = await self._lessons.find_mistakes(lesson.id)
+        sounds = await self._lessons.find_pron_attempts(lesson.id)
         metrics = compute_metrics(
             turns,
             events,
             lesson.duration_s,
             shadowing=extra.mission_type == "shadowing",
             grammar_mistakes=sum(1 for m in corrected if m.kind == "grammar"),
+            pron=sounds,
         )
         rounds = await self._lessons.find_rounds(lesson.id)
         challenge = _challenge(rounds, extra)
@@ -186,6 +189,7 @@ class Grader:
             profile.interests,
             profile.occupation,
             rounds,
+            practised(sounds),
         )
         try:
             ai: AiReport | None = await self._evaluator.evaluate(data)

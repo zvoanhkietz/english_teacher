@@ -32,6 +32,8 @@ class Hello(_Msg):
     client_version: str
     token: str
     headphones: bool = False
+    # the app can open a direct path to this Mac for what it sends (see direct_link.py)
+    direct: bool = False
 
 
 class LessonStart(_Msg):
@@ -53,6 +55,8 @@ class UtteranceAudioHeader(_Msg):
     sample_rate: Literal[16000]
     # the learner started speaking while the teacher's audio was playing
     overlap: bool = False
+    # "f32": raw float32 samples; "opus": an Ogg Opus file (much smaller on a weak connection)
+    codec: Literal["f32", "opus"] = "f32"
 
 
 class SpeechStarted(_Msg):
@@ -75,6 +79,13 @@ class TurnHold(_Msg):
 
     type: Literal["turn.hold"]
     on: bool
+
+
+class RtcAnswer(_Msg):
+    """The device's answer to `rtc.offer`: its side of the direct path."""
+
+    type: Literal["rtc.answer"]
+    sdp: str = Field(max_length=20_000)
 
 
 class VisionOff(_Msg):
@@ -144,6 +155,7 @@ ClientJson = Annotated[
     | HintRequest
     | UiChat
     | VisionOff
+    | RtcAnswer
     | PlaybackSegmentEnd
     | PlaybackIdle
     | VisionObservation,
@@ -165,6 +177,9 @@ class Ready(_Msg):
     type: Literal["ready"] = "ready"
     models: dict[str, str]
     lesson_goal: LessonGoal | None = None
+    # this server reads recordings sent as Ogg Opus (an app talking to an older server that
+    # does not say so keeps sending raw samples)
+    opus: bool = True
 
 
 class LessonInfo(_Msg):
@@ -340,6 +355,24 @@ class Metrics(_Msg):
     e2e_ms: int | None = Field(default=None, alias="e2eMs")
 
 
+class RtcOffer(_Msg):
+    """An invitation to send straight to this Mac instead of through the socket: the server's
+    side of a peer connection, and the servers that tell a device its public address."""
+
+    type: Literal["rtc.offer"] = "rtc.offer"
+    sdp: str
+    stun: tuple[str, ...] = ()
+
+
+class UtteranceArrived(_Msg):
+    """A recording reached the server: the app measures how long its upload took. `ok` false:
+    it could not be read, send it again as raw samples."""
+
+    type: Literal["utterance.received"] = "utterance.received"
+    utterance_id: str
+    ok: bool = True
+
+
 class ErrorMsg(_Msg):
     type: Literal["error"] = "error"
     code: str
@@ -349,6 +382,8 @@ class ErrorMsg(_Msg):
 
 ServerMsg = (
     BargeConfirm
+    | RtcOffer
+    | UtteranceArrived
     | AvatarMood
     | AvatarGesture
     | VisionRequest

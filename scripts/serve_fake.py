@@ -23,5 +23,6 @@ if __name__ == "__main__":
         db_path=None,  # in memory: every run starts with no profiles
         eval_min_turns=1,  # e2e lessons are short: grade them anyway
         eval_min_seconds=0,
+        stun_servers=(),  # the direct path uses this Mac's own addresses: tests stay offline
     )
     uvicorn.run(create_app(settings), host="127.0.0.1", port=port)

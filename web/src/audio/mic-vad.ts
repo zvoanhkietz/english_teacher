@@ -10,8 +10,10 @@ import {
   VENDOR_ORT_PATH,
   VENDOR_VAD_PATH,
 } from "../config";
-import { type DenoisedStream, denoise } from "./denoise";
+import { type DenoisedStream, denoise, RNNOISE_RATE } from "./denoise";
 import { EndOfSpeech, rms } from "./end-of-speech";
+import { MicMeter, type MicReport } from "./mic-health";
+import { keepAlsoAwake, wake } from "./unlock";
 
 export interface MicOptions {
   /** Remove background noise with RNNoise before voice detection. */
@@ -34,6 +36,10 @@ export class MicVad {
     readonly denoiseActive: () => boolean,
     private readonly cleanup: () => void,
     private readonly ending: EndOfSpeech,
+    private readonly meter: MicMeter,
+    private readonly context: () => AudioContext | null,
+    private readonly source: () => { filter: string; track: string },
+    private readonly wakeFilter: () => void,
   ) {}
 
   static async create(callbacks: MicCallbacks, options: MicOptions): Promise<MicVad> {
@@ -44,6 +50,20 @@ export class MicVad {
       denoised = null;
     };
     let vadRef: MicVAD | null = null;
+    let track: MediaStreamTrack | null = null;
+    const meter = new MicMeter();
+    // The detector's own audio context. The library makes one and never resumes it: on a phone
+    // that suspends it the detector gets no audio at all, while Emma (whose context every tap
+    // resumes) talks on (journal 2026-12-02 10:40: a whole lesson without one voice event).
+    // So it runs on ours, made once the microphone is open and resumed like hers.
+    let context: AudioContext | null = null;
+    let forget = (): void => undefined;
+    const close = () => {
+      release();
+      forget();
+      void context?.close();
+      context = null;
+    };
     const ending = new EndOfSpeech(VAD_LISTENING, (t) => vadRef?.setOptions({ ...t }));
     const vad = await MicVAD.new({
       model: "v6",
@@ -61,11 +81,18 @@ export class MicVad {
             autoGainControl: true,
           },
         });
-        echoCancellation = stream.getAudioTracks()[0]?.getSettings().echoCancellation === true;
+        track = stream.getAudioTracks()[0] ?? null;
+        echoCancellation = track?.getSettings().echoCancellation === true;
+        if (!context && vadRef) {
+          // the noise filter runs in it too, and needs this rate
+          context = new AudioContext({ sampleRate: RNNOISE_RATE });
+          forget = keepAlsoAwake(context);
+          vadRef.options.audioContext = context;
+        }
         release(); // a resumed stream replaces the previous denoiser
-        if (!options.denoise) return stream;
+        if (!options.denoise || !context) return stream;
         try {
-          denoised = await denoise(stream);
+          denoised = await denoise(stream, context);
           return denoised.stream;
         } catch {
           return stream; // denoiser unavailable: keep teaching with the browser's own filter
@@ -75,24 +102,53 @@ export class MicVad {
       onSpeechRealStart: callbacks.onSpeechRealStart,
       onVADMisfire: callbacks.onMisfire,
       onSpeechEnd: callbacks.onSpeechEnd,
-      onFrameProcessed: (probs, frame) => ending.frame(probs.isSpeech, rms(frame)),
+      onFrameProcessed: (probs, frame) => {
+        const level = rms(frame);
+        meter.frame(probs.isSpeech, level);
+        ending.frame(probs.isSpeech, level);
+      },
     });
     vadRef = vad;
     return new MicVad(
       vad,
       () => echoCancellation,
       () => denoised !== null,
-      release,
+      close,
       ending,
+      meter,
+      () => context,
+      () => ({
+        filter: denoised?.state() ?? "off",
+        track: !track
+          ? "none"
+          : track.readyState !== "live"
+            ? track.readyState
+            : track.muted
+              ? "muted"
+              : "live",
+      }),
+      () => denoised?.wake(),
     );
   }
 
   async start(): Promise<void> {
     await this.vad.start();
+    this.wake();
+  }
+
+  /** Resume the detector's audio if the phone stopped it (works best inside a tap). */
+  wake(): void {
+    wake(this.context());
+    this.wakeFilter(); // stopped, the noise filter passes pure silence to the detector
   }
 
   async pause(): Promise<void> {
     await this.vad.pause();
+  }
+
+  /** What the microphone delivered since the last call (see mic-health.ts). */
+  health(): MicReport {
+    return { ...this.meter.take(), audio: this.context()?.state ?? "none", ...this.source() };
   }
 
   setThresholds(t: VadThresholds): void {

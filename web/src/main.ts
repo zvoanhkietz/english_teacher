@@ -1,6 +1,7 @@
 import { SESSION_EXPIRED } from "./api/account-schema";
 import { ApiClient } from "./api/client";
 import { MicVad } from "./audio/mic-vad";
+import { encodeOpus } from "./audio/opus-encode";
 import { PcmPlayer } from "./audio/pcm-player";
 import { keepAwake, madeSpeechContext, speechContext, whenSpeechBlocked } from "./audio/unlock";
 import { startCamera } from "./camera/camera";
@@ -98,6 +99,11 @@ const app = new App({
   createMic: (callbacks, options) => MicVad.create(callbacks, options),
   newId: () => crypto.randomUUID(),
   nowMs: () => performance.now(),
+  encodeUtterance: (audio) => encodeOpus(audio, 16000),
+  createPeer:
+    typeof RTCPeerConnection === "undefined"
+      ? undefined
+      : (stun) => new RTCPeerConnection({ iceServers: stun.length ? [{ urls: [...stun] }] : [] }),
   createAvatar: async (node, preset) =>
     (await import("./avatar/live2d-avatar")).createLive2DAvatar(node, preset),
   preferences: loadPreferences(storage(), location.search),

@@ -1,7 +1,7 @@
 /* ---------- after a practice sentence: how each word sounded ---------- */
 .pron-card {
   position: absolute;
-  top: 140px;
+  bottom: var(--card-bottom, 112px); /* over her clothes, not her face (see call.css) */
   left: 50%;
   z-index: 8;
   display: grid;
@@ -84,12 +84,6 @@
   color: var(--muted);
   font-size: 14px;
   line-height: 1.45;
-}
-
-@media (max-width: 720px) {
-  .pron-card {
-    top: 180px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

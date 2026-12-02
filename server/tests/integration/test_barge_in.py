@@ -6,7 +6,14 @@ import numpy as np
 
 from tutor.errors import LlmAuthError
 from tutor.fakes import FAKE_RATE, FakeLlm, FakeStt, FakeTts, FakeTurnDetector
-from tutor.protocol import BargeIn, LessonStart, PlaybackIdle, decode_binary, encode_binary
+from tutor.protocol import (
+    BargeIn,
+    LessonStart,
+    PlaybackIdle,
+    PlaybackSegmentEnd,
+    decode_binary,
+    encode_binary,
+)
 from tutor.session.orchestrator import Engines, Orchestrator
 from tutor.session.state import TurnRules
 from tutor.tts.router import TtsRouter
@@ -113,4 +120,131 @@ async def test_a_listening_cue_plays_aside_and_its_echo_is_not_the_learner():
     assert orch._cue_echo("go on", time.monotonic())
     assert not orch._cue_echo("I go to school", time.monotonic())
     assert len(llm.received) == 1  # Claude was not asked
+    await orch.close()
+
+
+def _utterance(orch, uid):
+    audio = np.zeros(16000, dtype="<f4").tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": uid, "sampleRate": 16000}, audio)
+
+
+async def test_her_reply_is_held_while_the_learner_speaks_and_dropped_when_they_go_on():
+    from tutor.protocol import SpeechStarted
+
+    orch, llm = make(tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    _utterance(orch, "u1")
+    await drain(orch, until=lambda m: m.get("type") == "state" and m["state"] == "thinking")
+    orch.on_json(SpeechStarted(type="speech.started"))  # they carry on while she prepares
+    out = await drain(orch, timeout=0.5)
+    # her reply is ready, but nothing of it is sent while they speak
+    assert not [m for m in out if m.get("type") in ("speech.audio", "speech.segment")]
+    assert orch.state.phase == "thinking"
+    _utterance(orch, "u2")  # real words: that reply is dropped, both parts answered together
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end" and not m["interrupted"])
+    spoken = {m["turnId"] for m in out if m.get("type") == "speech.audio"}
+    assert spoken == {3}  # turn 2 was never heard
+    assert "resumed:" in llm.received[-1].text
+    assert 'interrupted_after: "' not in llm.received[-1].text  # nothing of it was heard
+    await orch.close()
+
+
+async def test_her_held_reply_goes_out_when_the_sound_was_only_noise():
+    from tutor.protocol import SpeechStarted
+
+    orch, llm = make(tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    _utterance(orch, "u1")
+    await drain(orch, until=lambda m: m.get("type") == "state" and m["state"] == "thinking")
+    orch.on_json(SpeechStarted(type="speech.started"))
+    assert not [m for m in await drain(orch, timeout=0.5) if m.get("type") == "speech.audio"]
+    orch._engines.stt.text = ""  # the sound had no words in it
+    _utterance(orch, "n1")
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert {m["turnId"] for m in out if m.get("type") == "speech.audio"} == {2}
+    assert out[-1] == {"type": "turn.end", "turnId": 2, "interrupted": False}
+    assert len(llm.received) == 2  # the same reply, not a new one
+    await orch.close()
+
+
+async def test_idle_between_two_sentences_does_not_end_her_turn():
+    # journal 2026-12-02: the phone's queue ran empty before a long sentence arrived; its "idle"
+    # was believed, and she was nudged for silence 10 s into a 20 s greeting
+    orch, _ = make(tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    last = max(m["segmentId"] for m in out if m.get("_audio"))
+    assert last > 0
+    orch.on_json(PlaybackSegmentEnd(type="playback.segment_end", turn_id=1, segment_id=0))
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))  # sent before the rest arrived
+    assert orch.state.phase == "speaking"
+    assert "silence" not in orch._timers
+    orch.on_json(PlaybackSegmentEnd(type="playback.segment_end", turn_id=1, segment_id=last))
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    assert orch.state.phase == "listening"
+    await orch.close()
+
+
+async def test_a_device_that_never_says_it_finished_is_not_waited_for_for_ever(monkeypatch):
+    # journal 2026-12-02 21:20: the goodbye had played, its "idle" was taken as early, and the
+    # lesson stayed open until "stop" was pressed again
+    import tutor.session.orchestrator as module
+
+    monkeypatch.setattr(module, "HEARD_GRACE_S", 0.05)
+    orch, _ = make(tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert max(m["segmentId"] for m in out if m.get("_audio")) > 0
+    orch.on_json(PlaybackSegmentEnd(type="playback.segment_end", turn_id=1, segment_id=0))
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))  # the last report it ever sends
+    assert orch.state.phase == "speaking"
+    # the fake voice's audio is short: once it has had time to play, the turn counts as heard
+    async with asyncio.timeout(5):
+        while orch.state.phase != "listening":
+            await asyncio.sleep(0.05)
+    assert "silence" in orch._timers  # and the lesson goes on from there
+    await orch.close()
+
+
+async def test_her_own_goodbye_closes_the_lesson_without_stop_being_pressed():
+    llm = FakeLlm(replies=["Hi! How are you?", "Okay, bye bye! See you next time! <end/>"])
+    orch, _ = make(llm=llm, tts_delay=0.0)
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    audio = (0.05 * np.ones(16000, dtype="<f4")).tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": "u1", "sampleRate": 16000}, audio)
+    out = await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    said = " ".join(m.get("text", "") for m in out if m.get("type") == "speech.segment")
+    assert "bye bye" in said and "<end" not in said  # the tag is never spoken or shown
+    assert orch.state.ending and orch.state.lesson_active  # her words are still playing
+    orch.on_binary({"type": "utterance.audio", "utteranceId": "u2", "sampleRate": 16000}, audio)
+    await asyncio.sleep(0.05)
+    assert len(llm.received) == 2  # what is said over the goodbye is not answered
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=2))
+    out = await drain(orch, until=lambda m: m.get("type") == "state" and m.get("state") == "idle")
+    assert not orch.state.lesson_active
+    assert not any(m.get("type") == "speech.segment" for m in out)  # no second goodbye
+    await orch.close()
+
+
+async def test_a_goodbye_the_learner_talks_over_does_not_close_the_lesson():
+    llm = FakeLlm(
+        replies=["Hi! How are you?", "Okay, bye bye! See you next time! " * 6 + "<end/>"],
+        delta_delay_s=0.01,
+    )
+    orch, _ = make(llm=llm, tts_delay=0.05)
+    orch.on_json(LessonStart(type="lesson.start"))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    audio = (0.05 * np.ones(16000, dtype="<f4")).tobytes()
+    orch.on_binary({"type": "utterance.audio", "utteranceId": "u1", "sampleRate": 16000}, audio)
+    await drain(orch, until=lambda m: m.get("_audio"))
+    orch.on_json(BargeIn(type="barge_in", turn_id=2, segment_id=0, played_ms=200))
+    await drain(orch, until=lambda m: m.get("type") == "turn.end")
+    assert not orch.state.ending and orch.state.lesson_active
     await orch.close()

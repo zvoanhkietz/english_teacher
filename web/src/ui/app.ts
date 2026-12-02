@@ -1,17 +1,21 @@
 /** Wires store, socket, microphone, camera, avatar and speech playback to the layout. */
 
 import { BargeInController } from "../audio/barge-in";
+import { type MicReport, MicWatch } from "../audio/mic-health";
 import type { MicVad } from "../audio/mic-vad";
 import { type AudioOut, SpeechQueue } from "../audio/speech-queue";
+import { type Encode, UtteranceUpload } from "../audio/utterance-upload";
 import { type Acting, moodNow, segmentActing } from "../avatar/speech-cues";
 import type { AvatarHandle } from "../avatar/types";
 import type { CameraHandle } from "../camera/camera";
 import { VisionLink } from "../camera/vision-link";
 import { AVATARS, type AvatarPreset, BACKGROUNDS } from "../config";
-import { type ServerJson, type SpeechAudio, utteranceFrame } from "../protocol";
+import { LoopMeter } from "../perf/load-meter";
+import type { ServerJson, SpeechAudio } from "../protocol";
 import { defaultPreferences, type Preferences } from "../state/preferences";
 import { Store, type UiState } from "../state/store";
 import { TutorSocket } from "../ws/client";
+import { DirectLink, SOCKET_ROAD } from "../ws/direct-link";
 import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
 import { type BusyCode, busyText, isBusy } from "./connection";
 import { HoldControl, holdView, renderHold } from "./hold";
@@ -64,6 +68,11 @@ export interface AppDeps {
   readonly onExit?: () => void;
   /** Runs `tick` every second during a lesson; returns how to stop it. */
   readonly everySecond?: (tick: () => void) => () => void;
+  /** Compresses a recording before it is sent; without it recordings go as raw samples. */
+  readonly encodeUtterance?: Encode;
+  /** Makes a peer connection for the direct path to the teacher's computer; without it
+   *  everything goes through the socket (see ws/direct-link.ts). */
+  readonly createPeer?: (stun: readonly string[]) => RTCPeerConnection;
 }
 
 export interface LookChoices {
@@ -77,12 +86,25 @@ const RELEASE_AFTER_MS = 30_000; // leaving the call screen briefly keeps the co
 const REPORT_WAIT_MS = 180_000; // a lesson's grade usually comes well within this
 const CONNECT_FOR_LESSON_MS = 15_000;
 
+/** The error shown while the phone keeps the microphone's audio stopped. */
+const MIC_ASLEEP = "mic_asleep";
+/** How long the mission card stays up at the start of a lesson. */
+export const MISSION_CARD_S = 8;
+/** Looks at a microphone that delivers pure silence before it is opened again, unfiltered. */
+const SILENT_LOOKS_TO_REOPEN = 3;
+
 export class App {
   readonly store = new Store();
   private readonly socket: TutorSocket;
   private queue: SpeechQueue | null = null;
   private bargeIn: BargeInController | null = null;
   private learnerTalking = false;
+  /** The sound being recorded began before the lesson did. */
+  private spokenBeforeLesson = false;
+  /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
+  private reopenedSilentMic = false;
+  /** The noise filter is left out until the app is opened again: with it the mic was silent. */
+  private withoutFilter = false;
   /** Gestures waiting for their words to play, by "turn:segment". */
   /** What she does as each spoken segment starts to be heard, by "turn:segment". */
   private readonly cues = new Map<string, Acting>();
@@ -92,6 +114,22 @@ export class App {
     mood: null,
   };
   private mic: MicVad | null = null;
+  private readonly micWatch = new MicWatch({
+    health: () => this.mic?.health() ?? null,
+    expected: () => !document.hidden && this.socket.isOpen,
+    report: (what, detail) => this.diag(what, what === "mic" ? this.withLoad(detail) : detail),
+    revive: (health) => this.reviveMic(health),
+    recovered: () => {
+      if (this.store.current.error?.code === MIC_ASLEEP)
+        this.store.dispatch({ type: "clearError" });
+    },
+    silent: (health, looks) => this.onSilentMic(health, looks),
+  });
+  private readonly upload: UtteranceUpload;
+  /** The direct path for what this device sends (null: this browser cannot, socket only). */
+  private readonly direct: DirectLink | null;
+  /** How much the page's main thread is held up (written with each microphone report). */
+  private readonly loop = new LoopMeter();
   private out: AudioOut | null = null;
   private avatar: AvatarHandle | null = null;
   private readonly avatarReady: Promise<AvatarHandle | null>;
@@ -102,6 +140,8 @@ export class App {
   private mission: LessonMission | null = null; // what the current lesson practises
   private nextMission: LessonMission | null = null; // set by startLesson, used once
   private missionDismissed = false;
+  /** Seconds the mission card has been up in this lesson (it hides by itself). */
+  private missionShownS = 0;
   private goal: LessonGoal = DEFAULT_GOAL; // when a lesson counts (the server says)
   private ask: MissionAsk | null = null; // what this lesson's mission asks (the server says)
   /** Exam conditions: the chat stays closed and no hint can be asked for. */
@@ -130,6 +170,26 @@ export class App {
   constructor(private readonly deps: AppDeps) {
     this.prefs = deps.preferences ?? defaultPreferences();
     this.applyBackground();
+    this.upload = new UtteranceUpload({
+      encode: deps.encodeUtterance,
+      send: (frame) => {
+        if (this.store.current.lessonActive) this.socket.sendBinary(frame);
+      },
+      now: deps.nowMs,
+      after: (ms, run) => {
+        setTimeout(run, ms);
+      },
+      report: (what, detail) => this.diag(what, detail),
+      weak: (weak) => this.onWeakConnection(weak),
+    });
+    const createPeer = deps.createPeer;
+    this.direct = createPeer
+      ? new DirectLink({
+          createPeer,
+          answer: (sdp) => this.socket.sendJson({ type: "rtc.answer", sdp }),
+          changed: (road) => this.diag("link", road),
+        })
+      : null;
     this.socket = new TutorSocket(
       deps.wsUrl,
       {
@@ -146,6 +206,7 @@ export class App {
         schedule: (fn, ms) => {
           setTimeout(fn, ms);
         },
+        direct: this.direct ?? undefined,
       },
     );
     let wasInLesson = false;
@@ -201,6 +262,7 @@ export class App {
       return;
     }
     if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
+    if (msg.type === "ready") this.upload.serverReadsCompressed(msg.opus);
     if (msg.type === "lesson.info") {
       this.ask = { turns: msg.turns, rounds: msg.rounds };
       this.setExam(msg.exam);
@@ -227,6 +289,12 @@ export class App {
         return;
       case "vision.request":
         void this.vision?.sendFrame();
+        return;
+      case "rtc.offer":
+        void this.direct?.accept(msg.sdp, msg.stun);
+        return;
+      case "utterance.received":
+        this.upload.received(msg.utteranceId, msg.ok);
         return;
       case "barge.confirm":
         if (this.queue?.activeTurn === msg.turnId) this.bargeIn?.confirm();
@@ -423,7 +491,19 @@ export class App {
         const id = window.setInterval(tick, 1000);
         return () => window.clearInterval(id);
       });
-    this.stopTicking = every(() => this.render(this.store.current));
+    this.micWatch.reset();
+    this.reopenedSilentMic = false;
+    this.upload.reset();
+    this.loop.restart();
+    this.missionShownS = 0;
+    this.stopTicking = every(() => {
+      this.loop.tick(this.deps.nowMs());
+      this.missionShownS += 1;
+      // read once, it has done its job: left up, it stayed over her for the whole lesson
+      if (this.missionShownS >= MISSION_CARD_S) this.missionDismissed = true;
+      this.micWatch.tick();
+      this.render(this.store.current);
+    });
     this.store.dispatch({ type: "lesson", active: true }); // also clears old errors
     if (!cameraOk) {
       this.store.dispatch({
@@ -538,6 +618,7 @@ export class App {
       this.mic = await this.deps.createMic(
         {
           onSpeechStart: () => {
+            this.spokenBeforeLesson = !this.store.current.lessonActive;
             this.diag("vad.start", `playing=${this.queue?.playing ?? false}`);
             this.bargeIn?.onSpeechStart();
             // hold still and listen, unless she is talking (that sound may be her own echo)
@@ -545,7 +626,8 @@ export class App {
           },
           onSpeechRealStart: () => {
             this.diag("vad.real", `playing=${this.queue?.playing ?? false}`);
-            this.bargeIn?.onSpeechRealStart();
+            // a sound from before the lesson is dropped (see onUtterance): not announced either
+            if (!this.spokenBeforeLesson) this.bargeIn?.onSpeechRealStart();
           },
           onMisfire: () => {
             this.diag("vad.misfire");
@@ -554,7 +636,7 @@ export class App {
           },
           onSpeechEnd: (audio) => this.onUtterance(audio),
         },
-        { denoise: this.prefs.denoise },
+        { denoise: this.prefs.denoise && !this.withoutFilter },
       );
     }
   }
@@ -615,6 +697,14 @@ export class App {
     this.avatar?.controls.think(this.store.current.phase === "thinking");
   }
 
+  /** The microphone report, with how well this device is keeping up (see load-meter.ts). */
+  private withLoad(detail: string): string {
+    const face = this.vision?.cost();
+    // also the road this device's messages take: "direct host/v4" (home network) ... "socket"
+    const road = (this.direct?.road ?? SOCKET_ROAD).replace(" ", ":");
+    return `${detail} ${this.loop.take()}${face ? ` face=${face}` : ""} link=${road}`;
+  }
+
   /** A line in the local lesson journal about the microphone (see ClientDiag on the server). */
   private diag(what: string, detail = ""): void {
     if (this.store.current.lessonActive) this.socket.sendJson({ type: "diag", what, detail });
@@ -625,9 +715,16 @@ export class App {
     this.bargeIn?.onSpeechEnd();
     const open = this.socket.isOpen;
     this.diag("vad.end", `s=${(audio.length / 16000).toFixed(2)} open=${open}`);
+    const early = this.spokenBeforeLesson;
+    this.spokenBeforeLesson = false;
     if (!this.store.current.lessonActive) return;
-    const overlap = this.bargeIn?.lastOverlap ?? false;
-    this.socket.sendBinary(utteranceFrame(this.deps.newId(), audio, overlap));
+    if (early) {
+      // words said while the lesson was still opening are not an answer to Emma: they were
+      // taken as Helen's first answer (journal 2026-12-02 19:29, "What's your name?")
+      this.diag("vad.early");
+      return;
+    }
+    this.upload.push(this.deps.newId(), audio, this.bargeIn?.lastOverlap ?? false);
     void this.vision?.sendFrame(); // fresh view in case the teacher needs to look
   }
 
@@ -646,6 +743,7 @@ export class App {
 
   private onSocketClosed(_code: number, willRetry: boolean): void {
     this.queue?.reset();
+    this.upload.reset(); // what was on its way is lost with the connection
     void this.mic?.pause();
     this.store.dispatch({ type: "connection", value: willRetry ? "connecting" : "disconnected" });
   }
@@ -714,6 +812,44 @@ export class App {
       if (document.hidden) void this.mic?.pause();
       else void this.mic?.start();
     });
+  }
+
+  /** The learner's voice takes seconds to arrive: the status line says why Emma is slow. */
+  private onWeakConnection(weak: boolean): void {
+    this.store.dispatch({ type: "slowLink", on: weak });
+  }
+
+  /**
+   * The microphone delivered nothing for a while. If the phone stopped its audio, only a tap
+   * can start it again: ask for one (any tap resumes it). Otherwise open the microphone anew.
+   */
+  private reviveMic(health: MicReport): void {
+    if (health.audio === "running" || health.audio === "none") {
+      void this.rebuildMic();
+      return;
+    }
+    this.mic?.wake();
+    this.store.dispatch({
+      type: "localError",
+      code: MIC_ASLEEP,
+      message:
+        "Điện thoại đang tạm dừng micro nên Emma chưa nghe được bạn. " +
+        "Chạm vào màn hình một lần để bật lại.",
+    });
+  }
+
+  /**
+   * The microphone runs but hears nothing at all. First its audio is woken (a stopped noise
+   * filter passes silence); if that goes on, it is opened again once without the noise filter,
+   * the part most likely to be stuck.
+   */
+  private onSilentMic(health: MicReport, looks: number): void {
+    this.mic?.wake();
+    if (looks !== SILENT_LOOKS_TO_REOPEN || this.reopenedSilentMic) return;
+    this.reopenedSilentMic = true;
+    this.diag("mic.silent", `reopen filter=${health.filter ?? "?"} track=${health.track ?? "?"}`);
+    this.withoutFilter = true;
+    void this.rebuildMic();
   }
 
   /** Recreate the microphone pipeline (e.g. noise filter switched) without ending the lesson. */

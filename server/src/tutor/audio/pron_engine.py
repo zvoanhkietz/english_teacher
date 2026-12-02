@@ -44,6 +44,10 @@ class PronScorer(Protocol):
         """How clearly `text` was said in `audio` (16 kHz), or None when it cannot be judged."""
         ...
 
+    async def warm(self) -> None:
+        """Get ready to answer quickly (called when a lesson starts)."""
+        ...
+
 
 def spoken_words(text: str) -> tuple[str, ...]:
     """The words of a sentence as they are written, without punctuation."""
@@ -153,6 +157,15 @@ class Wav2VecPronScorer:
 
     def wait_loaded(self) -> None:
         self._model.wait_loaded()
+
+    async def warm(self) -> None:
+        """Unused for hours, its first measurement missed its 2 s limit and was skipped
+        (journal 2026-12-02 19:29): run it once on silence when a lesson starts."""
+        silence = np.zeros(STT_SAMPLE_RATE, dtype=np.float32)
+        try:
+            await self._model.call(lambda loaded: loaded.score(silence, "hello"))
+        except Exception:  # only a head start
+            log.exception("pron.warm_failed")
 
     async def score(self, audio: Audio, text: str) -> PronResult | None:
         try:

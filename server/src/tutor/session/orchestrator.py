@@ -12,7 +12,7 @@ from typing import Any
 
 import structlog
 
-from tutor.audio.pcm import Audio, concat, f32_from_bytes
+from tutor.audio.pcm import Audio, concat, f32_from_bytes, opus_from_bytes
 from tutor.audio.pron_engine import PronScorer
 from tutor.audio.pron_feedback import focus, teacher_line
 from tutor.audio.pronunciation import PronResult
@@ -21,6 +21,7 @@ from tutor.audio.stt import SttResult as Transcript
 from tutor.audio.turn_detector import TurnDetector
 from tutor.errors import LlmError, ProtocolError, TutorError
 from tutor.learner.challenges import attempted, model_sentence
+from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
 from tutor.llm.avatar_looks import avatar_look
 from tutor.llm.base import LlmSession, UserTurn
@@ -39,6 +40,7 @@ from tutor.protocol import (
     LessonStart,
     Metrics,
     PlaybackIdle,
+    PlaybackSegmentEnd,
     PronPhoneOut,
     PronResultMsg,
     PronTipOut,
@@ -52,6 +54,8 @@ from tutor.protocol import (
     TurnForceEnd,
     TurnHold,
     UiChat,
+    UtteranceArrived,
+    UtteranceAudioHeader,
     VisionFrameHeader,
     VisionObservation,
     VisionOff,
@@ -61,7 +65,16 @@ from tutor.protocol import (
 )
 from tutor.session import effects as fx
 from tutor.session import events as ev
+from tutor.session.held_output import HeldOutput
 from tutor.session.journal import Journal, NullJournal
+from tutor.session.playback import (
+    Playback,
+    audio_sent,
+    heard_by,
+    idle_is_early,
+    segment_played,
+    segment_sent,
+)
 from tutor.session.reducer import reduce
 from tutor.session.screening import is_backchannel, is_echo, is_unclear, save_wav
 from tutor.session.state import SessionState, TurnRules
@@ -75,6 +88,9 @@ log = structlog.get_logger(__name__)
 SHORT_ANSWER_GAMES = ("vocab_guess", "quick_fire", "listen_story", "clarify")
 MAX_EXPECTED_CHARS = 60
 MAX_UTTERANCE_S = 60
+# After all the audio of a turn has had time to play, a device that still has not said it
+# finished is waited for this much longer, then the turn counts as heard.
+HEARD_GRACE_S = 2.0
 MAX_PENDING_UTTERANCES = 20
 STT_CONTEXT_CHARS = 400  # Whisper's prompt holds ~224 tokens; keep the most recent words
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -182,6 +198,10 @@ class Orchestrator:
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
         self._cue: tuple[str, float] | None = None  # the last listening cue and when it began
+        self._screening = 0  # recordings being checked for real words right now
+        self._goodbye = False  # this reply closes the lesson (the teacher's <end/>)
+        self._held: tuple[int, HeldOutput] | None = None  # the current reply's output gate
+        self._playback = Playback()  # how far the device is with playing her words
         self._cue_audio: dict[tuple[str, str], tuple[TtsChunk, ...]] = {}  # synthesized once
 
     # ---------- inbound ----------
@@ -234,7 +254,14 @@ class Orchestrator:
                 self._journal.write("hint.request")
                 self._recorder.event("hint")
                 self.dispatch(ev.HintRequested(now=now))
+            case PlaybackSegmentEnd(turn_id=turn_id, segment_id=segment_id):
+                self._playback = segment_played(self._playback, turn_id, segment_id)
             case PlaybackIdle(turn_id=turn_id):
+                if idle_is_early(self._playback, turn_id):
+                    # its queue ran empty between two sentences: she is still talking
+                    self._journal.write("idle.early", turn=turn_id)
+                    self._spawn(self._heard_later(turn_id), f"heard-{turn_id}")
+                    return
                 self._idle_at = now
                 self.dispatch(ev.PlaybackIdle(turn_id))
             case VisionObservation(face_present=present, looking_at_screen=looking):
@@ -282,6 +309,8 @@ class Orchestrator:
         self._practice = self._drill = ""
         self._practice_audio.clear()
         self._idle_at = None
+        self._playback = Playback()
+        self._spawn(self._warm_models(), "warm-models")
         self.dispatch(
             ev.LessonStarted(
                 now=now,
@@ -292,36 +321,83 @@ class Orchestrator:
             )
         )
 
+    async def _warm_models(self) -> None:
+        """Models unused for hours answer slowly the first time: wake them while Emma greets."""
+        started = time.monotonic()
+        await self._engines.stt.warm()
+        if self._engines.pron is not None:
+            await self._engines.pron.warm()
+        self._journal.write("models.warm", ms=round((time.monotonic() - started) * 1000))
+
     async def _finish_lesson(self) -> None:
         lesson_id = await self._recorder.finish()
         if lesson_id is not None:
             self.send(LessonSaved(lesson_id=lesson_id))
 
-    def on_binary(self, header: dict[str, Any], payload: bytes) -> None:
+    def on_binary(self, header: dict[str, Any], payload: bytes, via: str = "socket") -> None:
+        """`via`: the road it came by, "socket" or "direct" (written in the journal)."""
         head = parse_binary_header(header)
         if isinstance(head, VisionFrameHeader):
             self._on_frame(head, payload)
             return
-        audio = f32_from_bytes(payload)
-        if len(audio) > MAX_UTTERANCE_S * head.sample_rate:
-            raise ProtocolError("utterance too long")
+        audio = self._recording(head, payload)
+        if audio is None:
+            return
         if head.utterance_id in self._audio or len(self._audio) >= MAX_PENDING_UTTERANCES:
             raise ProtocolError("duplicate or too many pending utterances")
+        self.send(UtteranceArrived(utterance_id=head.utterance_id))
         self._audio[head.utterance_id] = audio
         if self._engines.pron is not None:
             self._keep_for_practice(head.utterance_id, audio)
         seconds = len(audio) / head.sample_rate
         self._journal.write(
-            "utterance", id=head.utterance_id[:8], seconds=round(seconds, 2), overlap=head.overlap
+            "utterance",
+            id=head.utterance_id[:8],
+            seconds=round(seconds, 2),
+            overlap=head.overlap,
+            codec=head.codec,
+            kb=round(len(payload) / 1024, 1),
+            via=via,
         )
         if self._debug_audio_dir is not None and self._keep_audio:
             save_wav(self._debug_audio_dir, head.utterance_id, audio, head.sample_rate)
         received_at = time.monotonic()
         self.dispatch(ev.SpeechEnded())
+        self._screening += 1
         self._spawn(
-            self._screen(head.utterance_id, seconds, received_at, head.overlap),
+            self._screened(head.utterance_id, seconds, received_at, head.overlap),
             f"screen-{head.utterance_id}",
         )
+
+    def _recording(self, head: UtteranceAudioHeader, payload: bytes) -> Audio | None:
+        """The learner's voice as samples. A compressed recording that cannot be read is asked
+        for again as raw samples (None): the lesson goes on."""
+        if head.codec == "f32":
+            audio = f32_from_bytes(payload)
+            if len(audio) > MAX_UTTERANCE_S * head.sample_rate:
+                raise ProtocolError("utterance too long")
+            return audio
+        try:
+            return opus_from_bytes(payload, MAX_UTTERANCE_S)
+        except ValueError as exc:
+            self._journal.write("utterance.unreadable", id=head.utterance_id[:8], why=str(exc)[:80])
+            self.send(UtteranceArrived(utterance_id=head.utterance_id, ok=False))
+            return None
+
+    async def _screened(self, uid: str, seconds: float, received_at: float, overlap: bool) -> None:
+        try:
+            await self._screen(uid, seconds, received_at, overlap)
+        finally:
+            self._screening -= 1
+            self._release_held()  # noise: her held words go out (real words cancelled them)
+
+    def _learner_may_be_speaking(self) -> bool:
+        """A "speech started" not yet resolved into words or noise."""
+        return self.state.speech_open or self._screening > 0
+
+    def _release_held(self) -> None:
+        if self._held is not None:
+            self._held[1].release()
 
     async def _screen(self, uid: str, seconds: float, received_at: float, overlap: bool) -> None:
         """Transcribe first: only real words (not noise, not the teacher's echo) join the turn,
@@ -364,6 +440,8 @@ class Orchestrator:
         self.dispatch(ev.FrameReceived(head.scene_changed))
 
     async def close(self) -> None:
+        if self.in_lesson:
+            self._journal.write("socket.closed")  # the connection dropped in mid-lesson
         tasks = [*self._tasks, *self._timers.values()]
         for task in tasks:
             task.cancel()
@@ -401,6 +479,7 @@ class Orchestrator:
                 self._llm = asyncio.get_running_loop().create_future()
                 self._spawn(self._start_llm(self._llm), "llm-start")
             case fx.CloseLlm():
+                self._journal.write("lesson.closed")  # her last words were heard: it is over
                 self._spawn(self._close_llm(), "llm-close")
                 self._spawn(self._finish_lesson(), "lesson-finish")
             case fx.RunStt(utterance_id=uid):
@@ -427,6 +506,8 @@ class Orchestrator:
                 self._journal.write("teacher.cancel", turn=tid)
                 if resend:
                     self._recorder.retract_learner_turn()
+                if self._held and self._held[0] == tid:
+                    self._held[1].drop()  # held words of a cancelled reply are never heard
                 if self._teacher and self._teacher[0] == tid:
                     self._teacher[1].cancel()
             case fx.StartTimer(name=name, seconds=seconds):
@@ -512,7 +593,7 @@ class Orchestrator:
                     ),
                 )
             )
-        self.dispatch(ev.SttDone(uid, result))
+        self.dispatch(ev.SttDone(uid, result, time.monotonic()))
 
     async def _score(self, ids: tuple[str, ...]) -> None:
         audio = concat(tuple(self._audio[i] for i in ids if i in self._audio))
@@ -523,7 +604,7 @@ class Orchestrator:
             prob = 1.0  # fail open: answer rather than hang
         log.info("turn.scored", utterances=len(ids), probability=round(prob, 3))
         self._journal.write("turn.score", utterances=len(ids), p=round(prob, 3))
-        self.dispatch(ev.TurnScored(ids, prob))
+        self.dispatch(ev.TurnScored(ids, prob, time.monotonic()))
 
     def _start_timer(self, name: str, seconds: float) -> None:
         old = self._timers.pop(name, None)
@@ -540,6 +621,7 @@ class Orchestrator:
             elif name == fx.SPEECH_TIMER:
                 self._journal.write("speech.stale")
                 self.dispatch(ev.SpeechStale(now=time.monotonic()))
+                self._release_held()
             elif name == fx.FACE_AWAY_TIMER:
                 self.dispatch(ev.FaceAwayTimeout(now=time.monotonic()))
 
@@ -580,20 +662,58 @@ class Orchestrator:
             self.dispatch(ev.TeacherTurnFinished(effect.turn_id, False, "", False))
             return
         turn_id = effect.turn_id
+        held = HeldOutput(self._learner_may_be_speaking)
+        self._held = (turn_id, held)
+
+        def first_audio() -> None:
+            self.dispatch(ev.TeacherAudioStarted(turn_id, time.monotonic()))
+
         io = TurnIO(
-            send_json=self.send,
-            send_audio=self.send_audio,
-            on_first_audio=lambda: self.dispatch(ev.TeacherAudioStarted(turn_id, time.monotonic())),
+            send_json=lambda msg: held.send(lambda: self.send(msg)),
+            send_audio=lambda header, pcm: held.send(
+                lambda: self._send_speech(header, pcm), audio=bool(pcm)
+            ),
+            on_first_audio=lambda: held.send(first_audio),
             on_control=self._on_control,
             pace=lambda: self._pace,
         )
         turn = TeacherTurn(turn_id, self._llm, self._engines.tts, io)
         jpeg = self._frame if effect.attach_image else None
-        run = self._run_teacher(effect, turn, jpeg, self._practice)
+        run = self._run_teacher(effect, turn, jpeg, self._practice, held)
         self._teacher = (turn_id, self._spawn(run, f"teacher-{turn_id}"))
 
+    async def _heard_later(self, turn_id: int) -> None:
+        """An "idle" was taken as early. If the device never says more, the turn counts as
+        heard once all the audio sent for it has had time to play (see playback.py)."""
+        while self._playback.turn_id == turn_id and idle_is_early(self._playback, turn_id):
+            due = heard_by(self._playback)
+            wait = HEARD_GRACE_S if due is None else due + HEARD_GRACE_S - time.monotonic()
+            if wait <= 0 and not self.state.teacher_busy:
+                self._journal.write("idle.assumed", turn=turn_id)
+                self._idle_at = time.monotonic()
+                self.dispatch(ev.PlaybackIdle(turn_id))
+                return
+            await asyncio.sleep(max(wait, 0.2))
+
+    def _send_speech(self, header: SpeechAudioHeader, pcm: bytes) -> None:
+        self._playback = audio_sent(
+            self._playback,
+            header.turn_id,
+            len(pcm) / 2 / header.sample_rate,
+            time.monotonic(),
+        )
+        """Her words go out; the last chunk of a segment is noted (see playback.py)."""
+        if header.last:
+            self._playback = segment_sent(self._playback, header.turn_id, header.segment_id)
+        self.send_audio(header, pcm)
+
     async def _run_teacher(
-        self, effect: fx.RunTeacherTurn, turn: TeacherTurn, jpeg: bytes | None, practice: str
+        self,
+        effect: fx.RunTeacherTurn,
+        turn: TeacherTurn,
+        jpeg: bytes | None,
+        practice: str,
+        held: HeldOutput,
     ) -> None:
         try:
             user = await self._user_turn(effect, jpeg, practice)
@@ -606,9 +726,22 @@ class Orchestrator:
         self._speaking = turn
         self._saw_text = self._chat_open  # from here on, for the learner's next turn
         outcome = await turn.run(user)
+        try:
+            await held.settled()  # her words may be waiting for the learner to stop speaking
+        except asyncio.CancelledError:
+            outcome.interrupted = True  # the learner went on: this reply is dropped unheard
+        if outcome.interrupted and not held.heard:
+            held.drop()
+            outcome = replace(outcome, spoken=[], spoken_en=[], had_audio=False)
+            self._journal.write("teacher.unheard", turn=effect.turn_id)
         self._log_reply(effect, turn, outcome)
         self._record_reply(effect, outcome)
         said = "".join(outcome.spoken)
+        if self._goodbye and not outcome.interrupted and effect.event != "lesson_end":
+            # she closed the lesson herself (<end/>): no "stop" needed, no second goodbye
+            self._journal.write("lesson.end", by="teacher")
+            self.dispatch(ev.TeacherSaidGoodbye(effect.turn_id, time.monotonic()))
+        self._goodbye = False
         self.dispatch(
             ev.TeacherTurnFinished(effect.turn_id, outcome.interrupted, said, outcome.had_audio)
         )
@@ -665,7 +798,9 @@ class Orchestrator:
             return None
         t0 = time.monotonic()
         try:
-            result = await asyncio.wait_for(scorer.score(audio, practice), PRON_TIMEOUT_S)
+            # "say it two or three times" comes as one recording: compare it that many times
+            target = " ".join([practice] * times_said(practice, effect.learner_text or ""))
+            result = await asyncio.wait_for(scorer.score(audio, target), PRON_TIMEOUT_S)
         except TimeoutError:  # the scorer is busy or still loading: answer without it
             log.warning("turn.pron_timeout")
             result = None
@@ -690,17 +825,17 @@ class Orchestrator:
 
     def _next_practice(self, effect: fx.RunTeacherTurn, english: str, interrupted: bool) -> None:
         """What the learner is asked to say after this turn of hers: the sentence of her
-        <drill/> tag, or in a shadowing lesson her "Say: …" sentence."""
+        <drill/> tag, or the one she asks for in her own words ("Say it like this: …")."""
         drill, self._drill = self._drill, ""
         if interrupted:
             # she was cut off (the learner kept talking, or spoke over her): half a sentence
             # is not a new sentence, and the recordings so far belong to the turn that comes
             return
-        said = model_sentence(english) if self._shadowing else ""
+        said = model_sentence(english) if self._shadowing else asked_sentence(english)
         nudge = effect.learner_text is None and effect.event != "lesson_start"
-        # a nudge, a hint, or "One more time!" in a shadowing lesson names no new sentence:
-        # the one she asked for before still stands
-        keep = self._practice if (nudge or self._shadowing) else ""
+        # a nudge, a hint or "One more time!" names no new sentence: the one she asked for
+        # before still stands
+        keep = self._practice if (nudge or self._shadowing or asks_again(english)) else ""
         self._practice = (drill or said or keep)[:MAX_PRACTICE_CHARS]
         self._practice_audio.clear()
         if bool(self._practice) != self.state.practicing:
@@ -768,5 +903,7 @@ class Orchestrator:
             self._drill = " ".join(control.get("text").split())
         elif control.name == "word":
             self._expected = (control.get("text")[:MAX_EXPECTED_CHARS],)
+        elif control.name == "end":
+            self._goodbye = True
         elif control.name == "level":
             self._recorder.level(control.get("cefr"), _confidence(control.get("confidence", "0.5")))

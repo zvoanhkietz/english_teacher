@@ -7,6 +7,7 @@ import {
   type ServerJson,
   type SpeechAudio,
 } from "../protocol";
+import type { DirectChannel } from "./direct-link";
 
 export interface SocketHandlers {
   onOpen: () => void;
@@ -20,7 +21,12 @@ export interface SocketDeps {
   readonly createSocket: (url: string) => WebSocket;
   readonly fetchToken: () => Promise<string>;
   readonly schedule: (fn: () => void, ms: number) => void;
+  /** A direct path for what this device sends, used whenever it is open (see direct-link.ts). */
+  readonly direct?: DirectChannel | undefined;
 }
+
+/** Sent on the socket itself, always: they set the connection up. */
+const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set(["hello", "rtc.answer"]);
 
 /** Close codes the server uses for permanent refusals: never retry those. */
 const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help
@@ -73,6 +79,7 @@ export class TutorSocket {
         clientVersion: CLIENT_VERSION,
         token,
         headphones: this.headphones,
+        direct: this.deps.direct !== undefined,
       });
       this.handlers.onOpen();
     };
@@ -104,6 +111,7 @@ export class TutorSocket {
 
   /** Forget a socket without telling anyone (its late events are ignored). */
   private drop(ws: WebSocket): void {
+    this.deps.direct?.close(); // it belongs to this connection
     ws.onopen = ws.onmessage = ws.onclose = null;
     try {
       ws.close();
@@ -118,11 +126,16 @@ export class TutorSocket {
   }
 
   sendJson(msg: ClientJson): void {
-    if (this.isOpen) this.ws?.send(JSON.stringify(msg));
+    if (!this.isOpen) return;
+    const text = JSON.stringify(msg);
+    if (!SOCKET_ONLY.has(msg.type) && this.deps.direct?.sendText(text)) return;
+    this.ws?.send(text);
   }
 
   sendBinary(frame: ArrayBuffer): void {
-    if (this.isOpen) this.ws?.send(frame);
+    if (!this.isOpen) return;
+    if (this.deps.direct?.sendFrame(frame)) return;
+    this.ws?.send(frame);
   }
 
   /** Not needed any more: close quietly, no retry, no "connection lost". */
@@ -148,6 +161,7 @@ export class TutorSocket {
 
   private onClose(code: number): void {
     this.ws = null;
+    this.deps.direct?.close(); // it belongs to this connection
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempts, RECONNECT_DELAYS_MS.length - 1)];
     const willRetry = !this.stopped && !PERMANENT_CLOSE.has(code);
     this.handlers.onClose(code, willRetry);

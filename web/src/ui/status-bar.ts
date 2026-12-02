@@ -15,6 +15,8 @@ export function statusText(state: UiState): string {
   if (state.holding) return "Emma đang chờ bạn suy nghĩ";
   if (state.pending) return "Emma đang chờ bạn nói tiếp…";
   if (!state.lessonActive) return "Chưa bắt đầu";
+  // said here, in a few words: as a message box it covered the lesson (2026-12-02)
+  if (state.slowLink && state.phase !== "speaking") return "Đường truyền chậm…";
   return PHASE_LABEL[state.phase];
 }
 

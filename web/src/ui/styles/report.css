@@ -1456,7 +1456,7 @@
 /* ---------- during a challenge: the round card ---------- */
 .round-card {
   position: absolute;
-  top: 140px;
+  bottom: var(--card-bottom, 112px); /* over her clothes, not her face (see call.css) */
   left: 50%;
   z-index: 8;
   display: flex;
@@ -1560,6 +1560,14 @@
   grid-column: 2;
   align-self: center;
   font-weight: 800;
+}
+
+.round-list .pts.good {
+  color: var(--good);
+}
+
+.round-list .pts.weak {
+  color: var(--coral, #d9534f);
 }
 
 @media (max-width: 760px) {

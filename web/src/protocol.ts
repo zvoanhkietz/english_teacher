@@ -14,6 +14,8 @@ const serverJson = z.discriminatedUnion("type", [
       .object({ seconds: z.number(), turns: z.number(), rounds: z.number() })
       .nullable()
       .default(null),
+    // the server reads compressed recordings (an older one does not say so)
+    opus: z.boolean().default(false),
   }),
   // sent when a lesson with a profile begins: what it asks, and whether it is an exam
   z.object({
@@ -53,6 +55,14 @@ const serverJson = z.discriminatedUnion("type", [
   z.object({ type: z.literal("avatar.gesture"), name: z.string() }),
   z.object({ type: z.literal("vision.request") }),
   z.object({ type: z.literal("barge.confirm"), turnId: z.number().int() }),
+  // an invitation to send straight to the teacher's computer (see ws/direct-link.ts)
+  z.object({
+    type: z.literal("rtc.offer"),
+    sdp: z.string(),
+    stun: z.array(z.string()).default([]),
+  }),
+  // a recording arrived (`ok` false: unreadable, send it again as raw samples)
+  z.object({ type: z.literal("utterance.received"), utteranceId: z.string(), ok: z.boolean() }),
   z.object({ type: z.literal("turn.end"), turnId: z.number().int(), interrupted: z.boolean() }),
   z.object({ type: z.literal("lesson.saved"), lessonId: z.string() }),
   z.object({ type: z.literal("lesson.report_ready"), lessonId: z.string() }),
@@ -130,7 +140,8 @@ export interface SpeechAudio {
 }
 
 export type ClientJson =
-  | { type: "hello"; clientVersion: string; token: string; headphones: boolean }
+  | { type: "hello"; clientVersion: string; token: string; headphones: boolean; direct?: boolean }
+  | { type: "rtc.answer"; sdp: string }
   | { type: "lesson.start"; avatar?: string; profileId?: string; missionId?: string }
   | { type: "lesson.end" }
   | { type: "speech.started" }
@@ -198,6 +209,18 @@ export function utteranceFrame(
   return encodeBinary(
     { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap },
     copy.buffer,
+  );
+}
+
+/** The same recording as an Ogg Opus file: a thirteenth of the bytes (see utterance-upload). */
+export function opusUtteranceFrame(
+  utteranceId: string,
+  ogg: Uint8Array,
+  overlap = false,
+): ArrayBuffer {
+  return encodeBinary(
+    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap, codec: "opus" },
+    new Uint8Array(ogg).buffer,
   );
 }
 

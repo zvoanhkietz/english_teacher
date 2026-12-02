@@ -20,6 +20,7 @@ from tutor.errors import EvaluationError
 from tutor.learner.challenges import Round
 from tutor.learner.metrics import LessonMetrics
 from tutor.learner.models import Mistake, Turn
+from tutor.learner.practice import Practised
 from tutor.learner.report import AiReport, json_schema
 from tutor.llm.usage import usage_from
 
@@ -42,6 +43,8 @@ class EvalInput:
     occupation: str = ""
     # the challenge rounds Emma marked live, in order (the grader checks each one)
     rounds: tuple[Round, ...] = ()
+    # sentences the learner was asked to say, measured sound by sound by the app
+    practised: tuple[Practised, ...] = ()
 
 
 class Evaluator(Protocol):
@@ -90,7 +93,11 @@ varies the wording, some idiom; C1 broad and precise.
 the conversation going; B1 starts, keeps up and closes a simple conversation, asks back, checks \
 understanding; B2 takes turns naturally, develops and links ideas; C1 steers the conversation \
 smoothly and builds on what the other said.
-Do not estimate pronunciation: you cannot hear it.
+Do not estimate pronunciation: you cannot hear it. When the prompt lists "pronunciation
+practice", those numbers were measured from the audio by the app: you may use them in
+summary_vi, strengths_vi and focus_vi (a sentence that got clearer after Emma's correction is a
+strength; a sound still off at the last try is a thing to practise, named the way a learner
+knows it: "âm th trong think", "âm cuối t trong went"), and nowhere else.
 cefr and confidence (0..1): the learner's overall spoken level, from these estimates.
 A child learner is judged by the same scale; write to them in a way fit for their age.
 
@@ -189,6 +196,11 @@ def build_eval_prompt(data: EvalInput) -> str:
         parts.append(f"mission: {data.mission}")
     if data.skills:
         parts.append("skills: " + "; ".join(f"{sid} = {can}" for sid, can in data.skills))
+    if data.practised:
+        parts.append(
+            "pronunciation practice (share of sounds right, measured by the app):\n"
+            + "\n".join(_practice_line(p) for p in data.practised)
+        )
     if data.rounds:
         listed = "\n".join(_round_line(n, r) for n, r in enumerate(data.rounds, start=1))
         parts.append(f"rounds (as Emma marked them live; check each):\n{listed}")
@@ -197,6 +209,12 @@ def build_eval_prompt(data: EvalInput) -> str:
         parts.append(f"already corrected by Emma: {fixed}")
     parts += ["transcript:", transcript_lines(data.turns)]
     return f"<lesson>\n{_escape(chr(10).join(parts))}\n</lesson>"
+
+
+def _practice_line(p: Practised) -> str:
+    tries = "1 try" if p.tries == 1 else f"{p.tries} tries"
+    line = f'- "{p.text}": {p.first}% at first, {p.last}% at the last try ({tries})'
+    return line + (f"; still off: {', '.join(p.weak)}" if p.weak else "")
 
 
 def _round_line(number: int, r: Round) -> str:

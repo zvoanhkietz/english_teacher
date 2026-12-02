@@ -5,6 +5,7 @@
  */
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 import { CAMERA, SCENE } from "../config";
+import { WorkMeter } from "../perf/load-meter";
 import type { VisionFrame } from "../protocol";
 import { isLookingAtScreen, SceneTracker, StableValue, toGray } from "./scene";
 
@@ -17,6 +18,20 @@ export interface CameraHandle {
   capture(): Promise<VisionFrame | null>;
   onObservation(cb: (o: Observation) => void): void;
   stop(): void;
+  /** What looking for the face cost since the last call ("runs x average/worst ms"). */
+  cost?(): string;
+}
+
+/**
+ * Looking for the face runs on the page's main thread. It may take at most this share of it:
+ * after a look that took 100 ms the next one waits 900 ms, so a slow or hot phone looks less
+ * often instead of holding up the lesson's sound.
+ */
+export const FACE_SHARE = 0.1;
+
+/** When the next look may start, after one that started at `startedAt` and took `tookMs`. */
+export function nextLookAt(startedAt: number, tookMs: number): number {
+  return startedAt + tookMs / FACE_SHARE;
 }
 
 // MediaPipe face mesh landmark indices
@@ -57,11 +72,18 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraHandle
   const stable = new StableValue<Observation>(SCENE.stableSamples);
   let listener: (o: Observation) => void = () => undefined;
   let lastVideoTime = -1;
+  let notBefore = 0;
+  const cost = new WorkMeter();
 
   const observe = () => {
+    const startedAt = performance.now();
+    if (startedAt < notBefore) return; // the last look was slow: give the lesson its time
     if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
     lastVideoTime = video.currentTime;
-    const result = landmarker.detectForVideo(video, performance.now());
+    const result = landmarker.detectForVideo(video, startedAt);
+    const took = performance.now() - startedAt;
+    cost.add(took);
+    notBefore = nextLookAt(startedAt, took);
     const face = result.faceLandmarks[0];
     const nose = face?.[NOSE_TIP];
     const left = face?.[LEFT_EYE_OUTER];
@@ -113,6 +135,7 @@ export async function startCamera(video: HTMLVideoElement): Promise<CameraHandle
     onObservation(cb) {
       listener = cb;
     },
+    cost: () => cost.take(),
     stop() {
       window.clearInterval(timer);
       landmarker?.close();

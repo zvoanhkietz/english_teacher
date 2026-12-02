@@ -575,21 +575,33 @@ select:focus-visible {
 }
 
 /* today's mission, above the avatar (hidden with ×) */
+/*
+ * Cards about the lesson (its mission, how a sentence sounded, a round's points) sit in the
+ * lower third, over her clothes and above the controls: near the top they covered her face
+ * (2026-12-02). `--card-bottom` is where the controls end.
+ */
+.call {
+  --card-bottom: 112px;
+}
+
 .mission-card {
   position: absolute;
-  top: 74px;
-  left: 50%;
+  bottom: var(--card-bottom);
+  /* centred without `left: 50%`, which left it only half the width and four lines tall */
+  left: 0;
+  right: 0;
   z-index: 3;
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  max-width: min(520px, 86%);
+  width: fit-content;
+  max-width: min(520px, 92%);
+  margin-inline: auto;
   padding: 10px 12px 10px 16px;
   border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   box-shadow: var(--shadow);
   backdrop-filter: blur(8px);
-  transform: translateX(-50%);
 }
 
 .mission-card[hidden] {

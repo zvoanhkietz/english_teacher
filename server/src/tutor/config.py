@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     fake: bool = False
     # Reached through Cloudflare Access (e.g. from a phone): its team domain and the
     # application's AUD tag, used to check the login token Cloudflare sends with each request.
+    # a direct path (WebRTC) for what the device sends, beside the socket (see direct_link.py)
+    direct_link: bool = True
+    # tell a device and this Mac their public addresses, so they also meet across networks
+    stun_servers: tuple[str, ...] = (
+        "stun:stun.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478",
+    )
     cf_team_domain: str | None = None  # "<team>.cloudflareaccess.com"
     cf_aud: str | None = None
     # the account that owns the profiles made before accounts existed, and this Mac's own page

@@ -4,7 +4,7 @@ import type { AudioOut } from "../../src/audio/speech-queue";
 import type { AvatarHandle } from "../../src/avatar/types";
 import type { CameraHandle } from "../../src/camera/camera";
 import { decodeBinary, encodeBinary, type SpeechAudio } from "../../src/protocol";
-import { App } from "../../src/ui/app";
+import { App, MISSION_CARD_S } from "../../src/ui/app";
 import { buildLayout } from "../../src/ui/layout";
 
 class FakeWs {
@@ -55,6 +55,8 @@ interface SetupOpts {
   onReportReady?: (lessonId: string) => void;
   onExit?: () => void;
   onBusy?: (code: string, text: string) => void;
+  encodeUtterance?: (audio: Float32Array) => Promise<Uint8Array | null>;
+  createPeer?: (stun: readonly string[]) => RTCPeerConnection;
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -63,12 +65,16 @@ function setup(opts: SetupOpts = {}) {
   document.body.replaceChildren(layout.root);
   const sockets: FakeWs[] = [];
   let mic: MicCallbacks | null = null;
+  let tick: () => void = () => undefined;
+  const micOptions: { denoise: boolean }[] = [];
   const micApi = {
+    wake: vi.fn(),
     start: vi.fn(async () => undefined),
     pause: vi.fn(async () => undefined),
     setThresholds: vi.fn(),
     destroy: vi.fn(async () => undefined),
     echoCancellation: () => opts.aec ?? true,
+    health: () => ({ frames: 1, peak: 0.01, speech: 0.5, audio: "running" }),
   };
   const out = new FakeOut();
   const app = new App({
@@ -81,9 +87,10 @@ function setup(opts: SetupOpts = {}) {
       return ws as unknown as WebSocket;
     },
     createAudio: async () => out,
-    createMic: async (cb) => {
+    createMic: async (cb, options) => {
       if (opts.micFails) throw new Error("denied");
       mic = cb;
+      micOptions.push(options);
       return micApi as unknown as MicVad;
     },
     newId: () => "id-1",
@@ -106,7 +113,12 @@ function setup(opts: SetupOpts = {}) {
     onReportReady: opts.onReportReady,
     onExit: opts.onExit,
     onBusy: opts.onBusy,
-    everySecond: () => () => undefined,
+    encodeUtterance: opts.encodeUtterance,
+    createPeer: opts.createPeer,
+    everySecond: (run) => {
+      tick = run;
+      return () => undefined;
+    },
   });
   const ws = () => sockets[0] as FakeWs;
   const open = async () => {
@@ -114,12 +126,29 @@ function setup(opts: SetupOpts = {}) {
     ws().readyState = 1;
     ws().onopen?.();
   };
-  return { app, layout, ws, open, out, micApi, mic: () => mic as MicCallbacks, sockets };
+  const seconds = (n: number) => {
+    for (let i = 0; i < n; i += 1) tick();
+  };
+  return {
+    app,
+    layout,
+    ws,
+    open,
+    out,
+    micApi,
+    micOptions,
+    seconds,
+    mic: () => mic as MicCallbacks,
+    sockets,
+  };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("App", () => {
   it("connects, starts a lesson and plays the teacher's turn", async () => {
@@ -157,6 +186,167 @@ describe("App", () => {
     expect(micApi.setThresholds).toHaveBeenCalled(); // echo guard while teacher talks
     out.ended.shift()?.();
     expect(ws().json().at(-1)).toEqual({ type: "playback.idle", turnId: 1 });
+  });
+
+  it("sends a recording compressed when the browser can, and notes when it arrived", async () => {
+    const ogg = Uint8Array.from([79, 103, 103, 83, 9]);
+    const { layout, ws, open, mic } = setup({ encodeUtterance: async () => ogg });
+    await open();
+    ws().server({ type: "ready", models: {}, opus: true });
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onSpeechRealStart();
+    mic().onSpeechEnd(new Float32Array(1600));
+    await flush();
+    const bin = ws().sent.find((d): d is ArrayBuffer => d instanceof ArrayBuffer);
+    const { header, payload } = decodeBinary(bin as ArrayBuffer);
+    expect(header).toMatchObject({ utteranceId: "id-1", codec: "opus", overlap: false });
+    expect([...new Uint8Array(payload)]).toEqual([...ogg]);
+    ws().server({ type: "utterance.received", utteranceId: "id-1", ok: true });
+    expect(ws().json().at(-1)).toMatchObject({
+      type: "diag",
+      what: "upload",
+      detail: expect.stringMatching(/^ms=0 held=0 kb=0\.\d codec=opus$/),
+    });
+  });
+
+  it("sends raw samples to a server that does not read compressed recordings", async () => {
+    const encode = vi.fn(async () => Uint8Array.from([1]));
+    const { layout, ws, open, mic } = setup({ encodeUtterance: encode });
+    await open();
+    ws().server({ type: "ready", models: {} }); // an older server says nothing about it
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    const bin = ws().sent.find((d): d is ArrayBuffer => d instanceof ArrayBuffer);
+    const { header, payload } = decodeBinary(bin as ArrayBuffer);
+    expect((header as { codec?: string }).codec).toBeUndefined();
+    expect(payload.byteLength).toBe(8);
+    expect(encode).not.toHaveBeenCalled();
+  });
+
+  it("does not send words that were being said while the lesson was still opening", async () => {
+    const { layout, ws, open, mic, micApi } = setup();
+    await open();
+    // the microphone opens before the lesson does: someone in the room is already talking
+    micApi.start.mockImplementation(async () => {
+      mic().onSpeechStart();
+      return undefined;
+    });
+    layout.startButton.click();
+    await flush();
+    const binaries = () => ws().sent.filter((d) => d instanceof ArrayBuffer).length;
+    const announced = () =>
+      ws()
+        .json()
+        .filter((m) => m.type === "speech.started").length;
+    // the lesson is open by now, but this sound is not part of it: announcing it would make
+    // Emma hold her greeting for a recording that never comes (journal 2026-12-02 19:58)
+    mic().onSpeechRealStart();
+    expect(announced()).toBe(0);
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    expect(binaries()).toBe(0);
+    expect(ws().json().at(-1)).toMatchObject({ type: "diag", what: "vad.early" });
+    mic().onSpeechStart(); // said during the lesson: announced and sent as before
+    mic().onSpeechRealStart();
+    expect(announced()).toBe(1);
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    expect(binaries()).toBe(1);
+  });
+
+  it("answers the server's offer of a direct path and notes the road in the journal", async () => {
+    const offers: string[] = [];
+    const peer = {
+      iceGatheringState: "complete",
+      localDescription: { sdp: "my answer" },
+      ondatachannel: null,
+      onicegatheringstatechange: null,
+      setRemoteDescription: async (d: { sdp: string }) => {
+        offers.push(d.sdp);
+      },
+      createAnswer: async () => ({ type: "answer", sdp: "my answer" }),
+      setLocalDescription: async () => undefined,
+      close: () => undefined,
+    };
+    const stuns: (readonly string[])[] = [];
+    const { layout, ws, open, seconds } = setup({
+      createPeer: (stun) => {
+        stuns.push(stun);
+        return peer as unknown as RTCPeerConnection;
+      },
+    });
+    await open();
+    expect(ws().json()[0]).toMatchObject({ type: "hello", direct: true });
+    ws().server({ type: "rtc.offer", sdp: "the offer", stun: ["stun:a"] });
+    await flush();
+    expect(offers).toEqual(["the offer"]);
+    expect(stuns).toEqual([["stun:a"]]);
+    expect(ws().json().at(-1)).toEqual({ type: "rtc.answer", sdp: "my answer" });
+    // the channel never opened here: the lesson's reports say it goes by the socket
+    layout.startButton.click();
+    await flush();
+    seconds(3);
+    const report = ws()
+      .json()
+      .find((m) => m.type === "diag" && (m as { what?: string }).what === "mic");
+    expect((report as { detail?: string } | undefined)?.detail).toMatch(/ link=socket$/);
+  });
+
+  it("opens a microphone that hears pure silence again, without the noise filter", async () => {
+    const { layout, ws, open, micApi, micOptions, seconds } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(micOptions).toEqual([{ denoise: true }]);
+    micApi.health = () => ({
+      frames: 312,
+      peak: 0,
+      speech: 0,
+      audio: "running",
+      filter: "suspended",
+      track: "live",
+    });
+    seconds(3 + 10); // two looks: its audio is woken, nothing else yet
+    await flush();
+    expect(micApi.wake).toHaveBeenCalledTimes(2);
+    expect(micOptions).toHaveLength(1);
+    seconds(10); // the third look
+    await flush();
+    expect(micApi.destroy).toHaveBeenCalledOnce();
+    expect(micOptions).toEqual([{ denoise: true }, { denoise: false }]);
+    expect(
+      ws()
+        .json()
+        .some((m) => m.type === "diag" && (m as { what?: string }).what === "mic.silent"),
+    ).toBe(true);
+    seconds(30); // still silent: it is not opened over and over
+    await flush();
+    expect(micOptions).toHaveLength(2);
+  });
+
+  it("says the connection is weak while a recording is long on its way", async () => {
+    const { app, layout, ws, open, mic } = setup();
+    await open();
+    ws().server({ type: "ready", models: {}, opus: true });
+    layout.startButton.click();
+    await flush();
+    vi.useFakeTimers();
+    mic().onSpeechStart();
+    mic().onSpeechRealStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    vi.advanceTimersByTime(1900);
+    expect(app.store.current.slowLink).toBe(false);
+    vi.advanceTimersByTime(200);
+    // a few words in the status line, never a box over the lesson
+    expect(app.store.current.slowLink).toBe(true);
+    expect(app.store.current.error).toBeNull();
+    expect(layout.status.textContent).toBe("Đường truyền chậm…");
+    expect(layout.error.hidden).toBe(true);
+    ws().server({ type: "utterance.received", utteranceId: "id-1", ok: true });
+    expect(app.store.current.slowLink).toBe(false);
+    expect(layout.status.textContent).not.toBe("Đường truyền chậm…");
   });
 
   it("sends finished utterances as binary frames", async () => {
@@ -340,6 +530,18 @@ describe("App inside the shell", () => {
     expect(ws().json()).toHaveLength(sent);
     ws().server({ type: "lesson.saved", lessonId: "l42" });
     expect(onLessonSaved).toHaveBeenCalledWith("l42");
+  });
+
+  it("the mission card hides by itself once it has been read", async () => {
+    const { app, open, layout, seconds } = setup();
+    await open();
+    app.setProfile("p1");
+    await app.startLesson({ id: "m1", type: "role_play", titleVi: "Đi chợ", goalVi: "Hỏi giá" });
+    expect(layout.missionCard.hidden).toBe(false);
+    seconds(MISSION_CARD_S - 1);
+    expect(layout.missionCard.hidden).toBe(false);
+    seconds(1);
+    expect(layout.missionCard.hidden).toBe(true);
   });
 
   it("a lesson with a mission sends it and shows the mission card until closed", async () => {

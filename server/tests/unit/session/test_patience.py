@@ -213,3 +213,23 @@ def test_saying_the_sentence_she_gave_gets_no_cue():
     state, _ = run(state, ev.PracticeChanged(False))
     _, effects = run(state, ev.ForceEnd())
     assert of(effects, fx.SpeakCue)  # outside practice: "Go on." as before
+
+
+# ---------- the wait counts from when the recording arrived ----------
+def test_time_spent_recognising_the_words_counts_as_waiting():
+    state = started()
+    state, _ = run(state, ev.UtteranceReceived("u1", 2.0, 110.0))
+    state, _ = run(state, ev.SttDone("u1", stt("I work in a bank."), 110.75))
+    # unsure score 0.85 s after the recording arrived: 1.2 s in all, so 0.35 s more
+    state, effects = run(state, ev.TurnScored(("u1",), 0.05, 110.85))
+    assert force_wait(effects) == [0.35]
+    # recognition slower than the whole wait: a short pause, never an instant answer
+    state, _ = run(started(), ev.UtteranceReceived("u1", 2.0, 110.0))
+    state, _ = run(state, ev.SttDone("u1", stt("I work in a bank."), 112.0))
+    _, effects = run(state, ev.TurnScored(("u1",), 0.05, 112.1))
+    assert force_wait(effects) == [0.2]
+    # a sentence that stops in the middle keeps its longer wait, counted the same way
+    state, _ = run(started(), ev.UtteranceReceived("u1", 2.0, 110.0))
+    state, _ = run(state, ev.SttDone("u1", stt("I work in a"), 110.8))
+    _, effects = run(state, ev.TurnScored(("u1",), 0.9, 110.9))
+    assert force_wait(effects)[-1] == round(RULES.unfinished_wait_s - 0.9, 2)

@@ -32,6 +32,9 @@ SPEAKING_PARTS = {
     "interaction": 0.15,
     "coherence": 0.10,
     "shadowing": 0.20,  # only in shadowing lessons
+    # the sentences Emma asked for, sound by sound, at the last try of each: fixing a sound
+    # after her correction is what raises it (only in lessons with such practice)
+    "pronunciation": 0.20,
     "volume": 0.15,  # how much of the talking the learner did
 }
 # listening parts and their weights
@@ -42,6 +45,8 @@ WPM_CURVE = ((20.0, 0.0), (40.0, 20.0), (80.0, 60.0), (110.0, 85.0), (140.0, 100
 TURN_WORDS_CURVE = ((1.0, 5.0), (2.0, 20.0), (6.0, 60.0), (12.0, 90.0), (18.0, 100.0))
 CLARITY_CURVE = ((0.3, 0.0), (0.5, 20.0), (0.7, 60.0), (0.85, 85.0), (0.95, 100.0))
 SHADOW_CURVE = ((0.3, 0.0), (0.6, 50.0), (0.85, 85.0), (1.0, 100.0))
+# share of a practised sentence's sounds that were right (85%: "said clearly")
+PRON_SCORE_CURVE = ((40.0, 0.0), (60.0, 35.0), (75.0, 60.0), (85.0, 85.0), (95.0, 100.0))
 LATENCY_CURVE = ((1000.0, 100.0), (2500.0, 80.0), (5000.0, 50.0), (10000.0, 10.0))
 # the learner's share of all the speaking (theirs and Emma's)
 TALK_SHARE_CURVE = ((0.05, 0.0), (0.15, 30.0), (0.3, 60.0), (0.45, 85.0), (0.6, 100.0))
@@ -108,6 +113,8 @@ def measured_parts(m: LessonMetrics) -> dict[str, float]:
         parts["clarity"] = curve(m.clarity, CLARITY_CURVE)
     if m.shadow_match is not None:
         parts["shadowing"] = curve(m.shadow_match, SHADOW_CURVE)
+    if m.pron_percent is not None:
+        parts["pronunciation"] = curve(m.pron_percent, PRON_SCORE_CURVE)
     if m.median_latency_ms is not None:
         parts["reaction"] = curve(m.median_latency_ms, LATENCY_CURVE)
     if m.talk_share is not None and m.learner_turns > 0:

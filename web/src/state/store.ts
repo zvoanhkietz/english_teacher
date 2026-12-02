@@ -34,6 +34,8 @@ export interface UiState {
   readonly corrections: readonly CorrectionCard[];
   readonly level: { readonly cefr: string; readonly confidence: number } | null;
   readonly error: { readonly code: string; readonly message: string } | null;
+  /** The learner's voice is taking seconds to reach the server (said in the status line). */
+  readonly slowLink: boolean;
   readonly lastE2eMs: number | null;
   readonly e2eHistory: readonly number[];
   readonly showMetrics: boolean;
@@ -51,6 +53,7 @@ export const initialState: UiState = {
   corrections: [],
   level: null,
   error: null,
+  slowLink: false,
   lastE2eMs: null,
   e2eHistory: [],
   showMetrics: false,
@@ -63,6 +66,7 @@ export type Action =
   | { type: "headphones"; value: boolean }
   | { type: "learnerSpeaking"; value: boolean }
   | { type: "hold"; on: boolean }
+  | { type: "slowLink"; on: boolean }
   | { type: "toggleMetrics" }
   | { type: "localError"; code: string; message: string }
   | { type: "clearError" };
@@ -152,7 +156,7 @@ export function reduce(state: UiState, action: Action): UiState {
     case "lesson":
       return action.active
         ? { ...state, lessonActive: true, captions: [], corrections: [], error: null }
-        : { ...state, lessonActive: false, holding: false };
+        : { ...state, lessonActive: false, holding: false, slowLink: false };
     case "headphones":
       return { ...state, headphones: action.value };
     case "learnerSpeaking":
@@ -166,6 +170,8 @@ export function reduce(state: UiState, action: Action): UiState {
           };
     case "hold":
       return state.holding === action.on ? state : { ...state, holding: action.on };
+    case "slowLink":
+      return state.slowLink === action.on ? state : { ...state, slowLink: action.on };
     case "toggleMetrics":
       return { ...state, showMetrics: !state.showMetrics };
     case "localError":

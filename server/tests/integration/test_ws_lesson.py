@@ -218,7 +218,8 @@ def test_echo_and_noise_never_interrupt_the_teacher(client, fakes):
         ws.send_bytes(overlap_utterance("real1"))
         seen = until(ws, lambda m: m["type"] == "barge.confirm")
         assert seen[-1] == {"type": "barge.confirm", "turnId": 1}
-        assert not any(m.get("utteranceId") in ("echo1", "noise1", "hi1") for m in seen)
+        heard = [m for m in seen if m["type"] != "utterance.received"]  # arrival is not hearing
+        assert not any(m.get("utteranceId") in ("echo1", "noise1", "hi1") for m in heard)
 
 
 def test_short_sound_that_began_before_her_audio_does_not_stop_her(client, fakes):
@@ -232,7 +233,8 @@ def test_short_sound_that_began_before_her_audio_does_not_stop_her(client, fakes
         fakes["stt"].text = "Can you repeat that?"
         ws.send_bytes(utterance("real2"))
         seen = until(ws, lambda m: m["type"] == "barge.confirm")
-        assert not any(m.get("utteranceId") == "cq1" for m in seen)
+        heard = [m for m in seen if m["type"] != "utterance.received"]
+        assert not any(m.get("utteranceId") == "cq1" for m in heard)
 
 
 def test_a_lesson_for_a_profile_shows_up_in_its_history(client, fakes):
@@ -264,3 +266,41 @@ def test_a_lesson_for_a_profile_shows_up_in_its_history(client, fakes):
     assert detail["lesson"]["cefr"] == "A2"
     assert detail["lesson"]["status"] == "skipped"  # one learner turn: too short to grade
     assert detail["metrics"]["learner_turns"] == 1
+
+
+def test_an_app_that_can_is_offered_the_direct_path(fakes):
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        journal_dir=None,
+        debug_audio_dir=None,
+        db_path=None,
+        stun_servers=(),  # tests stay off the network: this Mac's own addresses only
+    )
+
+    def factory(_s):
+        return Engines(
+            fakes["stt"],
+            fakes["turn"],
+            TtsRouter(FakeTts(), FakeTts(), FAKE_RATE),
+            lambda: fakes["llm"],
+        )
+
+    app = create_app(settings, factory, web_dist=None, evaluator_factory=fake_grader)
+    with TestClient(app, base_url="http://localhost") as client, connect(client) as ws:
+        ws.send_text(
+            json.dumps(
+                {"type": "hello", "clientVersion": "1", "token": token(client), "direct": True}
+            )
+        )
+        seen = until(ws, lambda m: m["type"] == "rtc.offer")
+        offer = seen[-1]
+        assert "webrtc-datachannel" in offer["sdp"]
+        assert offer["stun"] == []
+
+
+def test_an_older_app_is_not_offered_it(client):
+    with connect(client) as ws:
+        hello(ws, token(client))
+        ws.send_text(json.dumps({"type": "lesson.start"}))
+        seen = until(ws, lambda m: m["type"] == "turn.end")
+        assert not any(m["type"] == "rtc.offer" for m in seen)

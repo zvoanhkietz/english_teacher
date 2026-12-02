@@ -10,7 +10,8 @@ from typing import Any
 
 from tutor.audio.speech_stats import SpeechStats, combine
 from tutor.learner.lexical import lexical_stats
-from tutor.learner.models import Turn
+from tutor.learner.models import PronAttempt, Turn
+from tutor.learner.practice import mean_percent, practised
 
 TEACHER_WORDS_PER_SECOND = 2.5  # Emma speaks ~150 words a minute
 # The learner asks to hear something again, or says they did not understand.
@@ -58,6 +59,11 @@ class LessonMetrics:
     errors_per_100: float | None = None
     # share of the learner's turns answered with the transcript on screen; None: not recorded
     saw_text_share: float | None = None
+    # sentences Emma asked them to say, measured sound by sound (learner/practice.py)
+    pron_sentences: int = 0
+    pron_tries: int = 0
+    pron_percent: float | None = None  # how clearly, at the last try of each sentence
+    pron_first_percent: float | None = None  # and at the first try
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -69,7 +75,10 @@ def compute_metrics(
     duration_s: float,
     shadowing: bool = False,
     grammar_mistakes: int = 0,
+    pron: tuple[PronAttempt, ...] = (),
 ) -> LessonMetrics:
+    said = practised(pron)
+    at_first, at_last = mean_percent(said, first=True), mean_percent(said)
     learner = [t for t in turns if t.who == "learner"]
     english = [t for t in learner if t.lang == "en"]
     speech = _speech(english)
@@ -105,6 +114,10 @@ def compute_metrics(
         rare_share=lexical.rare_share,
         errors_per_100=_per_100(grammar_mistakes, lexical.words),
         saw_text_share=_saw_text_share(learner),
+        pron_sentences=len(said),
+        pron_tries=len(pron),
+        pron_percent=round(at_last, 1) if at_last is not None else None,
+        pron_first_percent=round(at_first, 1) if at_first is not None else None,
     )
 
 

@@ -643,6 +643,16 @@ class RulesOut(_Api):
     note: str
 
 
+class PractisedOut(_Api):
+    """One sentence Emma had the learner say: how clearly at the first and the last try."""
+
+    text: str
+    tries: int
+    first: int
+    last: int
+    weak: tuple[str, ...]
+
+
 class LessonDetailOut(_Api):
     lesson: LessonOut
     turns: tuple[TurnOut, ...]
@@ -655,6 +665,7 @@ class LessonDetailOut(_Api):
     badges: tuple[BadgeOut, ...]
     evidence: tuple[EvidenceOut, ...]
     competency: CompetencyOut | None = None
+    pronunciation: tuple[PractisedOut, ...] = ()
 
     @classmethod
     def of(cls, d: LessonDetail) -> LessonDetailOut:
@@ -669,6 +680,10 @@ class LessonDetailOut(_Api):
             badges=BadgeOut.many(d.badges),
             evidence=tuple(EvidenceOut.of(r) for r in d.evidence),
             competency=CompetencyOut.of(d.competency) if d.competency else None,
+            pronunciation=tuple(
+                PractisedOut(text=p.text, tries=p.tries, first=p.first, last=p.last, weak=p.weak)
+                for p in d.practised
+            ),
         )
 
 

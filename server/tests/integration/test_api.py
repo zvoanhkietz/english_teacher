@@ -1,5 +1,7 @@
 """REST API: who may call it, what it validates and what it returns."""
 
+from datetime import UTC, date, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -181,7 +183,8 @@ def test_roadmap_topics_and_missions(client, auth):
         (2, "standard", 70),
     ]
     assert ideas[0]["type"] == "shadowing" and ideas[0]["targetSkill"] == "pronunciation"
-    assert {i["dueOn"] for i in ideas} == {"2026-12-01"} and ideas[0]["band"] is None
+    today = datetime.now(UTC).date().isoformat()  # the app's own day (not a fixed date)
+    assert {i["dueOn"] for i in ideas} == {today} and ideas[0]["band"] is None
     road = client.get(f"/api/profiles/{pid}/roadmap", headers=auth).json()["data"]
     assert road["current"] == "A1" and [lv["state"] for lv in road["levels"]] == [
         "open",
@@ -362,7 +365,8 @@ def test_wallet_course_quote_start_extend_and_abandon(client, auth):
     too_far = client.post(f"{course_url}/extend", json={"until": "2027-05-01"}, headers=auth)
     assert too_far.status_code == 422  # more than a month past the end
     longer = client.post(f"{course_url}/extend", json={"days": 10}, headers=auth).json()["data"]
-    assert longer["extraDays"] == 10 and longer["endsOn"] == "2027-04-09"
+    ten_on = (date.fromisoformat(before["endsOn"]) + timedelta(days=10)).isoformat()
+    assert longer["extraDays"] == 10 and longer["endsOn"] == ten_on
     assert longer["fundLeft"] == 5400 and longer["canExtend"] is False
     again = client.post(f"{course_url}/extend", json={"days": 1}, headers=auth)
     assert again.status_code == 422  # once

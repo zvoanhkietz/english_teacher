@@ -28,6 +28,10 @@ class FakeStt:
     calls: int = 0
     contexts: list[str] = field(default_factory=list)
     expected: list[tuple[str, ...]] = field(default_factory=list)
+    warmed: int = 0
+
+    async def warm(self) -> None:
+        self.warmed += 1
 
     async def transcribe(
         self,
@@ -51,6 +55,10 @@ class FakePronScorer:
     """Hears every word clearly, except the "th" of a word that has one (heard as /t/)."""
 
     calls: list[tuple[int, str]] = field(default_factory=list)  # (samples, sentence)
+    warmed: int = 0
+
+    async def warm(self) -> None:
+        self.warmed += 1
 
     async def score(self, audio: Audio, text: str) -> PronResult | None:
         self.calls.append((len(audio), text))

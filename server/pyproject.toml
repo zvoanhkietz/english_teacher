@@ -24,6 +24,7 @@ dependencies = [
     "vieneu>=3.8",
     "wordfreq>=3.1",
     "pyjwt[crypto]>=2.10",
+    "aiortc>=1.14",
 ]
 
 [dependency-groups]

@@ -276,6 +276,9 @@ export const metricsSchema = z.object({
   hints: z.number().default(0),
   vi_turns: z.number().default(0),
   repeat_requests: z.number().default(0),
+  // sentences Emma asked for, measured sound by sound (share of sounds right, 0..100)
+  pron_sentences: z.number().optional(),
+  pron_percent: z.number().nullable().optional(),
 });
 export type Metrics = z.infer<typeof metricsSchema>;
 
@@ -391,7 +394,21 @@ export const lessonDetailSchema = z.object({
   evidence: z.array(evidenceSchema).catch([]).default([]),
   /** The skills today, for those this lesson did not measure. */
   competency: competencySchema.nullable().optional().catch(null),
+  /** Sentences Emma had the learner say: how clearly at the first and at the last try. */
+  pronunciation: z
+    .array(
+      z.object({
+        text: z.string(),
+        tries: z.number(),
+        first: z.number(),
+        last: z.number(),
+        weak: z.array(z.string()).catch([]),
+      }),
+    )
+    .optional()
+    .catch([]),
 });
+export type Practised = NonNullable<z.infer<typeof lessonDetailSchema>["pronunciation"]>[number];
 export type LessonDetail = z.infer<typeof lessonDetailSchema>;
 
 export const trendPointSchema = z.object({
