@@ -124,11 +124,22 @@ export interface FrameFit {
  * Place the model (anchored at its top centre) so it fills `fill` x the view height starting at
  * `top` x height: values > 1 crop the legs, giving a video-call (waist-up) framing.
  */
+/** Taller than wide by this much: framed as on a phone held upright (Live2DFraming.portrait). */
+export const PORTRAIT_RATIO = 1.2;
+
 export function fitModel(
   view: { width: number; height: number },
   modelHeight: number,
-  framing: { fill: number; top: number; x?: number },
+  framing: {
+    fill: number;
+    top: number;
+    x?: number;
+    portrait?: { readonly fill: number; readonly top: number };
+  },
 ): FrameFit {
-  const scale = (view.height * framing.fill) / Math.max(1, modelHeight);
-  return { scale, x: view.width * (0.5 + (framing.x ?? 0)), y: view.height * framing.top };
+  // a phone held upright: the view is clearly taller than wide
+  const upright = framing.portrait && view.height > view.width * PORTRAIT_RATIO;
+  const { fill, top } = upright && framing.portrait ? framing.portrait : framing;
+  const scale = (view.height * fill) / Math.max(1, modelHeight);
+  return { scale, x: view.width * (0.5 + (framing.x ?? 0)), y: view.height * top };
 }

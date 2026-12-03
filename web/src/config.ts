@@ -71,6 +71,11 @@ export interface Live2DFraming {
   readonly top: number;
   /** Horizontal offset as a fraction of the view width (0 = centred). */
   readonly x?: number;
+  /**
+   * On a tall, narrow view (a phone held upright) she is framed this way instead: the landscape
+   * framing cut her hands off at both sides, under the call's buttons.
+   */
+  readonly portrait?: { readonly fill: number; readonly top: number };
   /** Teacher gesture name -> index into the model's "TapBody" motions. */
   readonly gestures?: Readonly<Record<string, number>>;
 }
@@ -93,6 +98,7 @@ export const AVATARS = {
     framing: {
       fill: 3.6,
       top: -0.05,
+      portrait: { fill: 2.7, top: 0.03 },
       // Mao's gestures are drawn from her arm parameters (avatar/live2d-gestures.ts); these
       // motions are only a fallback
       gestures: { thumbup: 0, ok: 0, handup: 1, wave: 1, index: 1, shrug: 2 },

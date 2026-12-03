@@ -75,6 +75,16 @@ describe("listening and motion", () => {
     expect(fit.scale).toBeCloseTo((600 * 1.9) / 3000);
     expect(fit.x).toBe(400);
     expect(fitModel({ width: 800, height: 600 }, 3000, { fill: 1, top: 0, x: 0.1 }).x).toBe(480);
+    // a phone held upright: framed smaller, so both her hands show above the call's buttons
+    const framing = { fill: 3.6, top: -0.05, portrait: { fill: 2.7, top: 0.03 } };
+    const phone = fitModel({ width: 390, height: 700 }, 3000, framing);
+    expect(phone.scale).toBeCloseTo((700 * 2.7) / 3000);
+    expect(phone.y).toBeCloseTo(700 * 0.03);
+    const desk = fitModel({ width: 800, height: 600 }, 3000, framing);
+    expect(desk.scale).toBeCloseTo((600 * 3.6) / 3000); // landscape: as before
+    expect(fitModel({ width: 500, height: 560 }, 3000, framing).scale).toBeCloseTo(
+      (560 * 3.6) / 3000,
+    );
   });
 });
 
