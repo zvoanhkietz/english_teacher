@@ -669,3 +669,93 @@
 .shell[data-support="on"] a[href="#/settings"] {
   display: none;
 }
+
+/* ---------- where each problem stands ---------- */
+.status-select.is-new {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+}
+
+.status-select.is-doing {
+  border-color: var(--sun);
+  background: var(--sun-soft);
+}
+
+.status-select.is-done {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+}
+
+.status-select.is-ignored {
+  color: var(--muted);
+}
+
+/* solved or set aside: still listed, quieter */
+.admin-table tr.is-closed td:not(:last-child) {
+  opacity: 0.55;
+}
+
+.admin-table .breakdown {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- what the code says about a note ---------- */
+.admin-table .status-cell {
+  min-width: 170px;
+}
+
+.admin-table .flag {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-table .flag.recurred {
+  background: var(--coral-soft);
+  color: var(--bad);
+}
+
+.admin-table .flag.suggested {
+  background: var(--violet-soft);
+  color: var(--ink);
+}
+
+.admin-table .solved {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.admin-table .commit {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.admin-table a.commit {
+  color: var(--accent);
+}
+
+.admin-table .suggestion {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+
+.admin-table .suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* a solved row is quieter, but what solved it stays readable */
+.admin-table tr.is-closed td.status-cell {
+  opacity: 1;
+}

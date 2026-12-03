@@ -172,6 +172,16 @@ Thêm nhân vật Live2D khác (mua hoặc thuê vẽ, file `.model3.json` + th�
 `ten: { label: "Tên", url: "/live2d/Ten/Ten.model3.json", framing: { fill: 1.9, top: 0.03, gestures: {} } }`.
 `fill` > 1 là phóng to để cắt ngang eo (khung gọi video); `gestures` gán tên cử chỉ tay (`wave`, `thumbup`, `index`, `open`, `shrug`…) vào số thứ tự động tác trong nhóm `TapBody`. Nhân vật cần tham số chuẩn `ParamAngleX/Y/Z`, `ParamBodyAngleX/Y/Z`, `ParamMouthOpenY`, `ParamMouthForm`.
 
+## Ghi chú trong trang quản trị và mã nguồn
+
+Ghi chú (#số trong tab Góp ý) được nối với các commit:
+
+- **Commit ghi tên ghi chú nó sửa** trên một dòng riêng của message: `Ghi chú: #32 #33`. Lần `make start` tiếp theo, các ghi chú đó thành **Xong**, kèm commit (bấm vào mở trên GitHub) và ngày sửa.
+- **Commit không ghi tên ghi chú nào:** lúc khởi động, Claude được hỏi một lần cho cả loạt commit mới xem chúng có thể đã sửa ghi chú nào. Ghi chú đó hiện "Có thể đã xong" kèm lý do, chờ bạn bấm "Đúng, xong rồi" hoặc "Không phải". Lần khởi động đầu tiên chỉ ghi nhận lịch sử, không hỏi Claude.
+- **Tái diễn:** một ghi chú đã Xong mà sau ngày sửa lại có ghi chú mới cùng loại và cùng khu vực (bộ chấm tự tạo sau mỗi buổi) thì được gắn nhãn "Tái diễn", và nhóm của nó đếm số lần tái diễn. Khu vực do bộ chấm tự đặt tên nên hai ghi chú cùng một chuyện mà khác tên khu vực sẽ không được nối với nhau.
+
+Chỉ chạy với cơ sở dữ liệu thật (`data/tutor.db`), không chạy trong kiểm thử hay app giả (`server/src/tutor/learner/code_links.py`).
+
 ## Emma chờ ai, và khi nào tự đóng buổi học
 
 Bên phải đầu Emma có một đám mây cho biết cô đang làm gì và bạn làm được gì: đang nói, đang nghĩ, đến lượt bạn, đang nghe bạn, chờ bạn nghĩ ("Đợi đã"), "Sẵn sàng chưa?", "Bạn còn đó không?", "Hẹn gặp lại!". Đám mây hiện cả khi khung chat đóng và trên điện thoại; nó chỉ nêu trạng thái, không hiện lời của bài học (`web/src/ui/head-cue.ts`).

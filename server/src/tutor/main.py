@@ -220,6 +220,12 @@ def create_app(
             usage_repo=SqliteAiUsageRepository(db),
         )
         await learner.startup()
+        # a real database only: a throwaway one (tests, the fake app) has no notes worth it
+        if learner.feedback is not None and not settings.fake and settings.db_path is not None:
+            from tutor.learner.code_links import GitSource
+
+            # notes named in new commits are done; Claude suggests for the other commits
+            learner.spawn(learner.feedback.sync_code(GitSource(PROJECT_ROOT)), "code-links")
         pruned = prune_debug_audio(settings.debug_audio_dir)
         if pruned:
             log.info("app.debug_audio_pruned", files=pruned)

@@ -44,13 +44,39 @@ export const TAB_LABEL: Readonly<Record<AdminTab, string>> = {
   costs: "Chi phí AI",
 };
 
+export type NoteFilter = "open" | "all" | Status;
+export const NOTE_FILTERS: readonly NoteFilter[] = [
+  "open",
+  "new",
+  "doing",
+  "done",
+  "ignored",
+  "all",
+];
+export const NOTE_FILTER_LABEL: Readonly<Record<NoteFilter, string>> = {
+  open: "Chưa xử lý",
+  new: "Mới",
+  doing: "Đang xử lý",
+  done: "Xong",
+  ignored: "Bỏ qua",
+  all: "Tất cả",
+};
+const OPEN: readonly Status[] = ["new", "doing"];
+
+export function matchesStatus(status: Status, f: NoteFilter): boolean {
+  if (f === "all") return true;
+  if (f === "open") return OPEN.includes(status);
+  return status === f;
+}
+
 export interface AdminFilters {
   readonly tab: AdminTab;
   /** Learners whose name or account contains this (case and accents ignored). */
   readonly query: string;
   readonly period: Period;
   readonly kind: Kind | null; // null: every kind
-  readonly openOnly: boolean; // "Mới" and "Đang xử lý"
+  /** Which notes are listed: still open ("Mới" and "Đang xử lý"), all, or one status. */
+  readonly status: NoteFilter;
   readonly shown: number; // items shown ("Xem thêm" adds a page)
 }
 
@@ -59,7 +85,7 @@ export const DEFAULT_FILTERS: AdminFilters = {
   query: "",
   period: 30,
   kind: null,
-  openOnly: true,
+  status: "open",
   shown: ITEMS_PAGE,
 };
 
@@ -79,11 +105,26 @@ export interface LowRatingRow {
   readonly analysing: boolean;
 }
 
+/** The commit that solved a note, or that may have: how it is shown and where it links. */
+export interface CommitLink {
+  readonly short: string;
+  readonly url: string | null;
+}
+
+export function commitLink(sha: string, base: string | null): CommitLink | null {
+  if (!sha) return null;
+  return { short: sha.slice(0, 7), url: base ? `${base}/commit/${sha}` : null };
+}
+
 export interface ItemRow extends FeedbackItem {
   readonly kindLabel: string;
   readonly tone: string;
   readonly when: string;
   readonly sourceLabel: string;
+  /** "Đã sửa 03/12 · fix: …" for a solved note; "" otherwise. */
+  readonly solvedText: string;
+  readonly solvedBy: CommitLink | null;
+  readonly suggestion: CommitLink | null;
 }
 
 export interface LearnerRow {
@@ -116,6 +157,8 @@ export interface AdminView {
   readonly groups: readonly Group[];
   readonly items: readonly ItemRow[];
   readonly moreItems: boolean;
+  /** How many notes each filter chip would list. */
+  readonly noteCounts: Readonly<Record<NoteFilter, number>>;
   readonly learners: readonly LearnerRow[];
   readonly digest: Digest | null;
   /** What Claude costs per learner; null from a server that does not count it. */
@@ -130,9 +173,7 @@ export function starBars(stars: Readonly<Record<string, number>>): readonly Star
 
 export function filterItems(items: readonly FeedbackItem[], f: AdminFilters): FeedbackItem[] {
   return items.filter(
-    (i) =>
-      (f.kind === null || i.kind === f.kind) &&
-      (!f.openOnly || i.status === "new" || i.status === "doing"),
+    (i) => (f.kind === null || i.kind === f.kind) && matchesStatus(i.status, f.status),
   );
 }
 
@@ -140,14 +181,25 @@ export function filterGroups(groups: readonly Group[], kind: Kind | null): Group
   return groups.filter((g) => kind === null || g.kind === kind);
 }
 
-function itemRow(item: FeedbackItem, now: Date): ItemRow {
+function solvedText(item: FeedbackItem, now: Date): string {
+  if (item.status !== "done") return "";
+  const when = item.resolvedAt ? dateText(item.resolvedAt, now) : "";
+  const what = item.resolvedNote || (item.resolvedBy ? "" : "đánh dấu tay");
+  return ["Đã sửa", when, what].filter(Boolean).join(" · ");
+}
+
+function itemRow(item: FeedbackItem, now: Date, base: string | null): ItemRow {
   const look = KIND_LOOK[item.kind];
+  const open = item.status === "new" || item.status === "doing";
   return {
     ...item,
     kindLabel: look.label,
     tone: look.tone,
     when: item.at ? dateText(item.at, now) : "",
     sourceLabel: item.source === "rating" ? "từ đánh giá thấp" : "từ bài chấm",
+    solvedText: solvedText(item, now),
+    solvedBy: item.status === "done" ? commitLink(item.resolvedBy, base) : null,
+    suggestion: open ? commitLink(item.suggestedBy, base) : null,
   };
 }
 
@@ -206,6 +258,7 @@ const EMPTY_VIEW = {
   groups: [],
   items: [],
   moreItems: false,
+  noteCounts: { open: 0, new: 0, doing: 0, done: 0, ignored: 0, all: 0 },
   learners: [],
   digest: null,
   aiUsage: null,
@@ -238,8 +291,9 @@ export function adminView(
     bars: starBars(data.ratings.stars),
     low: data.ratings.low.map((r) => lowRow(r, now)),
     groups: filterGroups(data.groups, filters.kind),
-    items: items.slice(0, filters.shown).map((i) => itemRow(i, now)),
+    items: items.slice(0, filters.shown).map((i) => itemRow(i, now, data.commitBase)),
     moreItems: items.length > filters.shown,
+    noteCounts: noteCounts(data.items, filters.kind),
     learners: [...data.learners]
       .sort((a, b) => (b.lastLessonAt ?? "").localeCompare(a.lastLessonAt ?? ""))
       .map((l) => learnerRow(l, now, data.aiUsage)),
@@ -248,8 +302,58 @@ export function adminView(
   };
 }
 
-/** The overview after one note's status changed (in place, no reload). */
+/** How many notes of each filter there are (for the counts on the filter chips). */
+export function noteCounts(
+  items: readonly FeedbackItem[],
+  kind: Kind | null,
+): Readonly<Record<NoteFilter, number>> {
+  const shown = items.filter((i) => kind === null || i.kind === kind);
+  const count = (f: NoteFilter) => shown.filter((i) => matchesStatus(i.status, f)).length;
+  return Object.fromEntries(NOTE_FILTERS.map((f) => [f, count(f)])) as Record<NoteFilter, number>;
+}
+
+/** One word for a whole group: still open (being worked on, or new), or closed (done, ignored). */
+export function groupStatus(g: Group): Status {
+  const n = (s: Status) => g.statuses[s] ?? 0;
+  if (g.open > 0) return n("doing") > 0 ? "doing" : "new";
+  return n("done") >= n("ignored") ? "done" : "ignored";
+}
+
+/** "2 mới · 1 xong" when a group's notes do not all stand in the same place; else "". */
+export function groupBreakdown(g: Group): string {
+  const parts = STATUS_ORDER.flatMap((s) => {
+    const n = g.statuses[s] ?? 0;
+    return n > 0 ? [`${n} ${STATUS_LABEL[s].toLowerCase()}`] : [];
+  });
+  return parts.length > 1 ? parts.join(" · ") : "";
+}
+const STATUS_ORDER: readonly Status[] = ["new", "doing", "done", "ignored"];
+
+/** The overview after notes changed status (in place, no reload): the notes and their groups. */
+export function withStatuses(data: Overview, itemIds: readonly number[], status: Status): Overview {
+  const changed = new Set(itemIds);
+  const items = data.items.map((i) => (changed.has(i.id) ? { ...i, status } : i));
+  const groups = data.groups.map((g) => {
+    if (!g.itemIds.some((id) => changed.has(id))) return g;
+    const statuses: Record<string, number> = {};
+    for (const id of g.itemIds) {
+      const now = changed.has(id) ? status : items.find((i) => i.id === id)?.status;
+      if (now) statuses[now] = (statuses[now] ?? 0) + 1;
+    }
+    const open = (statuses.new ?? 0) + (statuses.doing ?? 0);
+    return { ...g, statuses, open };
+  });
+  return { ...data, items, groups };
+}
+
+/** The overview after one note's status changed. */
 export function withStatus(data: Overview, itemId: number, status: Status): Overview {
-  const items = data.items.map((i) => (i.id === itemId ? { ...i, status } : i));
-  return { ...data, items };
+  return withStatuses(data, [itemId], status);
+}
+
+/** The overview after one action of the digest changed status. */
+export function withActionStatus(data: Overview, index: number, status: Status): Overview {
+  if (!data.digest) return data;
+  const actions = data.digest.actions.map((a, n) => (n === index ? { ...a, status } : a));
+  return { ...data, digest: { ...data.digest, actions } };
 }

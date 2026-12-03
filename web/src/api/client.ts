@@ -128,6 +128,23 @@ export class ApiClient {
     await this.request("PATCH", `/api/admin/feedback/${itemId}`, { status });
   }
 
+  /** Every note of a group at once. */
+  async adminSetStatuses(itemIds: readonly number[], status: Status): Promise<void> {
+    await this.request("PATCH", "/api/admin/feedback", { ids: itemIds, status });
+  }
+
+  /** Where one action of the latest digest stands; returns the digest. */
+  async adminSetActionStatus(index: number, status: Status): Promise<Digest> {
+    return digestSchema.parse(
+      (await this.request("PATCH", `/api/admin/digest/actions/${index}`, { status })).data,
+    );
+  }
+
+  /** Confirm (the note is done, by that commit) or dismiss what Claude suggested. */
+  async adminAnswerSuggestion(itemId: number, accept: boolean): Promise<void> {
+    await this.request("POST", `/api/admin/feedback/${itemId}/suggestion`, { accept });
+  }
+
   async adminDigest(days: number): Promise<Digest> {
     return digestSchema.parse((await this.request("POST", `/api/admin/digest?days=${days}`)).data);
   }

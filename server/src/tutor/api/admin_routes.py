@@ -99,14 +99,18 @@ def _overview_out(v: Overview) -> dict[str, Any]:
                 "learners": g.learners,
                 "open": g.open,
                 "latestVi": g.latest.text_vi,
+                "itemIds": list(g.ids),
+                "statuses": dict(g.statuses),
+                "recurred": g.recurred,
+                "suggested": g.suggested,
             }
             for g in v.groups
         ],
-        "items": [_item(i) for i in v.items[:200]],
+        "items": [_item(i, i.id in v.recurred) for i in v.items[:200]],
     }
 
 
-def _item(i: Any) -> dict[str, Any]:
+def _item(i: Any, came_back: bool = False) -> dict[str, Any]:
     d = asdict(i)
     return {
         "id": d["id"],
@@ -119,6 +123,12 @@ def _item(i: Any) -> dict[str, Any]:
         "source": d["source"],
         "status": d["status"],
         "at": d["created_at"],
+        "resolvedAt": d["resolved_at"],
+        "resolvedBy": d["resolved_by"],
+        "resolvedNote": d["resolved_note"],
+        "suggestedBy": d["suggested_by"],
+        "suggestedWhy": d["suggested_why"],
+        "recurred": came_back,
     }
 
 
@@ -163,6 +173,7 @@ async def overview(service: Service, days: Days = 30) -> dict[str, Any]:
     data["learners"] = await _learners(service, view, days)
     data["digest"] = await _feedback(service).latest_digest()
     data["aiUsage"] = await ai_costs(service, days)
+    data["commitBase"] = _feedback(service).commit_base
     return envelope(data)
 
 
@@ -171,6 +182,39 @@ async def set_status(
     item_id: Annotated[int, Path(ge=1)], body: StatusIn, service: Service
 ) -> dict[str, Any]:
     await _feedback(service).set_status(item_id, body.status)
+    return envelope(None)
+
+
+class StatusesIn(_Api):
+    ids: list[Annotated[int, Field(ge=1)]] = Field(min_length=1, max_length=200)
+    status: Literal["new", "doing", "done", "ignored"]
+
+
+@admin.patch("/feedback")
+async def set_statuses(body: StatusesIn, service: Service) -> dict[str, Any]:
+    """Every note of a group at once."""
+    changed = await _feedback(service).set_statuses(tuple(body.ids), body.status)
+    return envelope({"changed": changed})
+
+
+@admin.patch("/digest/actions/{index}")
+async def set_action_status(
+    index: Annotated[int, Path(ge=0, le=99)], body: StatusIn, service: Service
+) -> dict[str, Any]:
+    """Where one action of the latest digest stands."""
+    return envelope(await _feedback(service).set_action_status(index, body.status))
+
+
+class SuggestionIn(_Api):
+    accept: bool
+
+
+@admin.post("/feedback/{item_id}/suggestion")
+async def answer_suggestion(
+    item_id: Annotated[int, Path(ge=1)], body: SuggestionIn, service: Service
+) -> dict[str, Any]:
+    """Confirm (the note is done, by that commit) or dismiss what Claude suggested."""
+    await _feedback(service).answer_suggestion(item_id, body.accept)
     return envelope(None)
 
 

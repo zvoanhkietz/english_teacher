@@ -1,25 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   type Digest,
+  type FeedbackItem,
   type LearnerCard,
   type Overview,
   overviewSchema,
+  type Status,
 } from "../../src/api/admin-schemas";
 import { ApiClient, ApiError } from "../../src/api/client";
 import { AdminPage, renderAdmin } from "../../src/pages/admin";
 import {
   type AdminTab,
   adminView,
+  commitLink,
   DEFAULT_FILTERS,
   filterItems,
   findLearners,
+  groupBreakdown,
+  groupStatus,
   ITEMS_PAGE,
+  matchesStatus,
   NO_ACCESS,
   NOTHING_TO_DIGEST,
+  noteCounts,
   plain,
   starBars,
   TABS,
   withStatus,
+  withStatuses,
 } from "../../src/pages/admin-view";
 import { parseRoute, routeHref } from "../../src/router";
 import { accountMenuView } from "../../src/ui/account-menu";
@@ -273,7 +281,7 @@ describe("the admin page", () => {
     expect(vm.low[0]?.reason).toBe("Đang phân tích…");
     expect(vm.learners[0]?.weakest).toBe("Nghe (A2)");
     expect(vm.average).toBe("3.3");
-    const all = { ...DEFAULT_FILTERS, openOnly: false };
+    const all = { ...DEFAULT_FILTERS, status: "all" as const };
     expect(filterItems(data.items, all)).toHaveLength(2);
     const enhance = adminView(data, { ...all, kind: "enhance" }, NOW, null);
     expect(enhance.groups.map((g) => g.area)).toEqual(["topics"]);
@@ -308,7 +316,13 @@ describe("the admin page", () => {
         createdAt: "2026-12-01T09:00:00Z",
         summary_vi: "Học đều.",
         actions: [
-          { kind: "improve", priority: "high", title_vi: "Nói chậm", why_vi: "Hai người." },
+          {
+            kind: "improve",
+            priority: "high",
+            title_vi: "Nói chậm",
+            why_vi: "Hai người.",
+            status: "new",
+          },
         ],
       },
     });
@@ -436,7 +450,10 @@ function handlers() {
   return {
     onPeriod: vi.fn(),
     onKind: vi.fn(),
-    onOpenOnly: vi.fn(),
+    onNoteFilter: vi.fn(),
+    onGroupStatus: vi.fn(),
+    onActionStatus: vi.fn(),
+    onSuggestion: vi.fn(),
     onMore: vi.fn(),
     onStatus: vi.fn(),
     onDigest: vi.fn(),
@@ -534,5 +551,226 @@ describe("the learners tab: find a learner and open their profile to help", () =
     expect(viewProfile).toHaveBeenCalledWith("p2", "Helen");
     search.remove();
     root.remove();
+  });
+});
+
+describe("where each problem stands", () => {
+  const item = (id: number, st: Status, area = "speed"): FeedbackItem => ({
+    id,
+    lessonId: `l${id}`,
+    profileName: "Lan",
+    kind: "problem",
+    area,
+    textVi: `Ghi chú ${id}`,
+    quote: "",
+    source: "grader",
+    status: st,
+    at: "2026-12-02T10:00:00Z",
+    resolvedAt: null,
+    resolvedBy: "",
+    resolvedNote: "",
+    suggestedBy: "",
+    suggestedWhy: "",
+    recurred: false,
+  });
+  const data = () =>
+    overview({
+      items: [item(1, "new"), item(2, "done"), item(3, "doing", "asr"), item(4, "ignored", "asr")],
+      groups: [
+        {
+          kind: "problem",
+          area: "speed",
+          count: 2,
+          learners: 1,
+          open: 1,
+          latestVi: "Nhanh quá",
+          itemIds: [1, 2],
+          statuses: { new: 1, done: 1 },
+          recurred: 0,
+          suggested: 0,
+        },
+      ],
+      digest: {
+        createdAt: "2026-12-02T10:00:00Z",
+        summary_vi: "",
+        actions: [
+          { kind: "improve", priority: "high", title_vi: "Nói chậm", why_vi: "", status: "new" },
+        ],
+      },
+    });
+
+  it("lists the notes of one status, with how many each chip holds", () => {
+    const counts = noteCounts(data().items, null);
+    expect(counts).toEqual({ open: 2, new: 1, doing: 1, done: 1, ignored: 1, all: 4 });
+    const done = adminView(data(), { ...DEFAULT_FILTERS, status: "done" }, NOW, null);
+    expect(done.items.map((i) => i.id)).toEqual([2]);
+    const open = adminView(data(), DEFAULT_FILTERS, NOW, null);
+    expect(open.items.map((i) => i.id).sort()).toEqual([1, 3]);
+    expect(matchesStatus("ignored", "open")).toBe(false);
+  });
+
+  it("a group says where it stands as a whole, and how its notes are split", () => {
+    const [g] = data().groups;
+    if (!g) throw new Error("no group");
+    expect([groupStatus(g), groupBreakdown(g)]).toEqual(["new", "1 mới · 1 xong"]);
+    const closed = withStatuses(data(), [1, 2], "done").groups[0];
+    if (!closed) throw new Error("no group");
+    expect([closed.open, closed.statuses, groupStatus(closed), groupBreakdown(closed)]).toEqual([
+      0,
+      { done: 2 },
+      "done",
+      "",
+    ]);
+    expect(withStatuses(data(), [1, 2], "done").items.find((i) => i.id === 1)?.status).toBe("done");
+  });
+
+  it("changes a whole group, a digest action and a note from the page, and puts them back if refused", async () => {
+    const root = el("div");
+    const api = {
+      adminOverview: vi.fn(async () => data()),
+      adminSetStatus: vi.fn(async () => undefined),
+      adminDigest: vi.fn(
+        async (): Promise<Digest> => ({ createdAt: "", summary_vi: "", actions: [] }),
+      ),
+      adminSetStatuses: vi.fn(async () => undefined),
+      adminSetActionStatus: vi.fn(async (): Promise<Digest> => {
+        throw new ApiError("x", "x", 500);
+      }),
+    };
+    const page = new AdminPage({ root, api, now: () => NOW, current: () => true });
+    await page.load();
+    const groupPicker = root.querySelector(
+      "[data-testid=group-table] [data-testid=status-select]",
+    ) as HTMLSelectElement;
+    expect(groupPicker.value).toBe("new");
+    expect(root.querySelector("[data-testid=group-table]")?.textContent).toContain(
+      "1 mới · 1 xong",
+    );
+    groupPicker.value = "done";
+    groupPicker.dispatchEvent(new Event("change"));
+    await Promise.resolve();
+    expect(api.adminSetStatuses).toHaveBeenCalledWith([1, 2], "done");
+    const after = root.querySelector(
+      "[data-testid=group-table] [data-testid=status-select]",
+    ) as HTMLSelectElement;
+    expect(after.value).toBe("done");
+    expect(root.querySelector("[data-testid=group-table] tbody tr")?.className).toBe("is-closed");
+    // the digest action: refused by the server, so shown as it was
+    await page.changeActionStatus(0, "doing");
+    expect(api.adminSetActionStatus).toHaveBeenCalledWith(0, "doing");
+    const action = root.querySelector(
+      "[data-testid=action-table] [data-testid=status-select]",
+    ) as HTMLSelectElement;
+    expect(action.value).toBe("new");
+    // the notes tab shows a chip per status, with counts
+    (root.querySelector("[data-tab=notes]") as HTMLButtonElement).click();
+    const chips = [...root.querySelectorAll("[data-testid=admin-items] .chip")].map(
+      (c) => c.textContent,
+    );
+    expect(chips).toEqual([
+      "Chưa xử lý (1)",
+      "Mới (0)",
+      "Đang xử lý (1)",
+      "Xong (2)",
+      "Bỏ qua (1)",
+      "Tất cả (4)",
+    ]);
+  });
+});
+
+describe("what the code says about a note", () => {
+  const note = (patch: Partial<FeedbackItem>): FeedbackItem => ({
+    id: 7,
+    lessonId: "l7",
+    profileName: "Trung",
+    kind: "problem",
+    area: "asr",
+    textVi: "Nghe nhầm",
+    quote: "",
+    source: "grader",
+    status: "new",
+    at: "2026-12-02T10:00:00Z",
+    resolvedAt: null,
+    resolvedBy: "",
+    resolvedNote: "",
+    suggestedBy: "",
+    suggestedWhy: "",
+    recurred: false,
+    ...patch,
+  });
+  const base = "https://github.com/owner/repo";
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+
+  it("a solved note shows the commit that solved it, linked to GitHub", () => {
+    expect(commitLink(sha, base)).toEqual({ short: "0123456", url: `${base}/commit/${sha}` });
+    expect(commitLink(sha, null)).toEqual({ short: "0123456", url: null });
+    expect(commitLink("", base)).toBeNull();
+    const data = overview({
+      items: [
+        note({
+          status: "done",
+          resolvedAt: "2026-12-03T04:00:00Z",
+          resolvedBy: sha,
+          resolvedNote: "fix: Emma stops",
+          recurred: true,
+        }),
+      ],
+      commitBase: base,
+    });
+    const root = el("div");
+    renderAdmin(
+      root,
+      adminView(data, { ...DEFAULT_FILTERS, tab: "notes", status: "all" }, NOW, null),
+      { busy: false, message: null },
+      handlers(),
+      NOW,
+    );
+    const cell = root.querySelector("[data-testid=admin-item] .status-cell") as HTMLElement;
+    expect(cell.textContent).toContain("Tái diễn");
+    expect(cell.textContent).toContain("Đã sửa");
+    expect(cell.textContent).toContain("fix: Emma stops");
+    const link = cell.querySelector("a.commit") as HTMLAnchorElement;
+    expect([link.textContent, link.href, link.rel]).toEqual([
+      "0123456",
+      `${base}/commit/${sha}`,
+      "noopener noreferrer",
+    ]);
+    // marked by hand: said so, no commit
+    const byHand = adminView(
+      overview({ items: [note({ status: "done", resolvedAt: "2026-12-03T04:00:00Z" })] }),
+      { ...DEFAULT_FILTERS, status: "all" },
+      NOW,
+      null,
+    ).items[0];
+    expect([byHand?.solvedText.endsWith("đánh dấu tay"), byHand?.solvedBy]).toEqual([true, null]);
+  });
+
+  it("a suggestion is confirmed or dismissed from its row, and the page asks again", async () => {
+    let suggested = true;
+    const api = {
+      adminOverview: vi.fn(async () =>
+        overview({
+          items: [note(suggested ? { suggestedBy: sha, suggestedWhy: "Sửa đúng chỗ." } : {})],
+        }),
+      ),
+      adminSetStatus: vi.fn(async () => undefined),
+      adminDigest: vi.fn(
+        async (): Promise<Digest> => ({ createdAt: "", summary_vi: "", actions: [] }),
+      ),
+      adminAnswerSuggestion: vi.fn(async () => {
+        suggested = false;
+      }),
+    };
+    const root = el("div");
+    const page = new AdminPage({ root, api, now: () => NOW, current: () => true });
+    await page.load();
+    (root.querySelector("[data-tab=notes]") as HTMLButtonElement).click();
+    const box = root.querySelector("[data-testid=suggestion]") as HTMLElement;
+    expect(box.textContent).toContain("Có thể đã xong · 0123456");
+    expect(box.textContent).toContain("Sửa đúng chỗ.");
+    [...box.querySelectorAll("button")].find((b) => b.textContent === "Đúng, xong rồi")?.click();
+    await vi.waitFor(() => expect(api.adminAnswerSuggestion).toHaveBeenCalledWith(7, true));
+    await vi.waitFor(() => expect(root.querySelector("[data-testid=suggestion]")).toBeNull());
+    expect(api.adminOverview).toHaveBeenCalledTimes(2);
   });
 });

@@ -158,6 +158,53 @@ def test_the_digest_ranks_what_to_do_next(client, token):
     assert made["actions"][0]["title_vi"] == "Nói chậm hơn ở A2" and made["createdAt"]
     view = client.get("/api/admin/overview", headers=admin).json()["data"]
     assert view["digest"]["summary_vi"] == "Học viên học đều."
+    # each action of the digest keeps where it stands
+    marked = client.patch("/api/admin/digest/actions/0", json={"status": "doing"}, headers=admin)
+    assert marked.status_code == 200 and marked.json()["data"]["actions"][0]["status"] == "doing"
+    view = client.get("/api/admin/overview", headers=admin).json()["data"]
+    assert view["digest"]["actions"][0]["status"] == "doing"
+    assert view["digest"]["summary_vi"] == "Học viên học đều."  # the rest is kept
+    for index, status in ((99, "done"), (0, "x")):
+        refused = client.patch(
+            f"/api/admin/digest/actions/{index}", json={"status": status}, headers=admin
+        )
+        assert refused.status_code == 422
+    lan_tries = client.patch("/api/admin/digest/actions/0", json={"status": "done"}, headers=lan)
+    assert lan_tries.status_code == 404
+
+
+def test_a_whole_group_of_notes_changes_status_at_once(client, token):
+    lan = as_user(token, "lan@example.com")
+    _, first = lesson_of(client, lan, "Lan")
+    _, second = lesson_of(client, as_user(token, "minh@example.com"), "Minh")
+    for lesson in (first, second):
+        client.portal.call(client.app.state.learner.grader.grade, lesson)
+    admin = as_user(token, ADMIN)
+    view = client.get("/api/admin/overview", headers=admin).json()["data"]
+    group = next(g for g in view["groups"] if g["area"] == "listening")
+    assert len(group["itemIds"]) == 2 and group["statuses"] == {"new": 2}
+    done = client.patch(
+        "/api/admin/feedback", json={"ids": group["itemIds"], "status": "done"}, headers=admin
+    )
+    assert done.status_code == 200 and done.json()["data"] == {"changed": 2}
+    again = client.get("/api/admin/overview", headers=admin).json()["data"]
+    group = next(g for g in again["groups"] if g["area"] == "listening")
+    assert (group["open"], group["statuses"]) == (0, {"done": 2})
+    assert {i["status"] for i in again["items"]} == {"done"}
+    for body in ({"ids": [], "status": "done"}, {"ids": [9999], "status": "done"}):
+        assert client.patch("/api/admin/feedback", json=body, headers=admin).status_code == 422
+    assert (
+        client.patch(
+            "/api/admin/feedback", json={"ids": group["itemIds"], "status": "x"}, headers=admin
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            "/api/admin/feedback", json={"ids": group["itemIds"], "status": "new"}, headers=lan
+        ).status_code
+        == 404
+    )
 
 
 def test_the_admin_sees_what_claude_costs_for_each_learner(client, token):
@@ -195,3 +242,147 @@ def test_the_admin_sees_what_claude_costs_for_each_learner(client, token):
     # the lessons keep their own total (Emma and grading, not the analysis): /stats/ai-cost
     lessons, usd = client.portal.call(learner.lessons.ai_cost_since, "2026-11-01")
     assert lessons == 2 and usd == pytest.approx(0.05)
+
+
+# ---------- the notes and the code ----------
+class FakeGit:
+    """A project history that grows as the test commits."""
+
+    def __init__(self) -> None:
+        self.log: list = []
+
+    def commit(self, sha: str, message: str, at: str = "2026-12-01T08:00:00+07:00") -> None:
+        from tutor.learner.code_links import Commit
+
+        subject, _, body = message.partition("\n")
+        self.log.insert(0, Commit(sha * 40 if len(sha) == 1 else sha, subject, body.strip(), at))
+
+    def commits(self):
+        return tuple(self.log)
+
+    def commit_base(self):
+        return "https://github.com/owner/repo"
+
+
+def notes_of(client, admin):
+    return {
+        i["id"]: i for i in client.get("/api/admin/overview", headers=admin).json()["data"]["items"]
+    }
+
+
+def test_commits_close_the_notes_they_name_and_claude_suggests_for_the_rest(client, token):
+    learner = client.app.state.learner
+    feedback = learner.feedback
+    lan = as_user(token, "lan@example.com")
+    _, lesson_id = lesson_of(client, lan, "Lan")
+    client.portal.call(learner.grader.grade, lesson_id)
+    admin = as_user(token, ADMIN)
+    note_id = next(iter(notes_of(client, admin)))
+    git = FakeGit()
+    git.commit("a", f"feat: an old change\n\nGhi chú: #{note_id}")
+    client.portal.call(feedback.sync_code, git)  # the first run only records the history...
+    first = notes_of(client, admin)[note_id]
+    assert first["status"] == "done" and first["resolvedBy"] == "a" * 40  # ...but honours names
+    assert first["resolvedAt"] == "2026-12-01T01:00:00+00:00"  # on the notes' clock (UTC)
+    client.patch(f"/api/admin/feedback/{note_id}", json={"status": "new"}, headers=admin)
+    reopened = notes_of(client, admin)[note_id]
+    assert (reopened["status"], reopened["resolvedBy"], reopened["resolvedAt"]) == ("new", "", None)
+
+    # a new commit names the note: done, with the commit and its subject
+    git.commit("b", f"fix: Emma listens better\n\nGhi chú: #{note_id} #9999")
+    client.portal.call(feedback.sync_code, git)
+    done = notes_of(client, admin)[note_id]
+    assert (done["status"], done["resolvedBy"], done["resolvedNote"]) == (
+        "done",
+        "b" * 40,
+        "fix: Emma listens better",
+    )
+    view = client.get("/api/admin/overview", headers=admin).json()["data"]
+    assert view["commitBase"] == "https://github.com/owner/repo"
+
+    # a new note like the solved one: the fix did not hold
+    _, again = lesson_of(client, lan, "Lan2")
+    client.portal.call(learner.grader.grade, again)
+    after = notes_of(client, admin)
+    assert after[note_id]["recurred"] is True
+    group = next(
+        g
+        for g in client.get("/api/admin/overview", headers=admin).json()["data"]["groups"]
+        if g["area"] == "listening"
+    )
+    assert group["recurred"] == 1
+    new_id = max(after)
+
+    # a commit that names nothing: Claude is asked once which open notes it may solve
+    feedback.analyst.answer = {
+        "matches": [
+            {"note": new_id, "commit": "c" * 7, "why_vi": "Sửa đúng chỗ học viên nghe kém."},
+            {"note": note_id, "commit": "c" * 7, "why_vi": "đã xong: bỏ qua"},
+            {"note": 424242, "commit": "c" * 7, "why_vi": "không có"},
+        ]
+    }
+    asked = len(feedback.analyst.calls)
+    git.commit("c", "perf: slower speech for beginners")
+    client.portal.call(feedback.sync_code, git)
+    client.portal.call(feedback.sync_code, git)  # the same commit is never asked twice
+    assert len(feedback.analyst.calls) == asked + 1
+    prompt = feedback.analyst.calls[-1]
+    assert "ccccccc: perf: slower speech for beginners" in prompt and f"#{new_id}" in prompt
+    suggested = notes_of(client, admin)
+    assert (suggested[new_id]["suggestedBy"], suggested[new_id]["status"]) == ("c" * 40, "new")
+    assert suggested[new_id]["suggestedWhy"] == "Sửa đúng chỗ học viên nghe kém."
+    assert suggested[note_id]["suggestedBy"] == ""  # a done note gets no suggestion
+
+    # the admin confirms it: done, by that commit
+    yes = client.post(
+        f"/api/admin/feedback/{new_id}/suggestion", json={"accept": True}, headers=admin
+    )
+    assert yes.status_code == 200
+    confirmed = notes_of(client, admin)[new_id]
+    assert (confirmed["status"], confirmed["resolvedBy"], confirmed["resolvedNote"]) == (
+        "done",
+        "c" * 40,
+        "perf: slower speech for beginners",
+    )
+    again_answer = client.post(
+        f"/api/admin/feedback/{new_id}/suggestion", json={"accept": False}, headers=admin
+    )
+    assert again_answer.status_code == 422  # nothing left to answer
+    lan_tries = client.post(
+        f"/api/admin/feedback/{new_id}/suggestion", json={"accept": True}, headers=lan
+    )
+    assert lan_tries.status_code == 404
+
+
+def test_a_dismissed_suggestion_leaves_the_note_open(client, token):
+    learner = client.app.state.learner
+    feedback = learner.feedback
+    _, lesson_id = lesson_of(client, as_user(token, "lan@example.com"), "Lan")
+    client.portal.call(learner.grader.grade, lesson_id)
+    admin = as_user(token, ADMIN)
+    note_id = next(iter(notes_of(client, admin)))
+    git = FakeGit()
+    git.commit("a", "chore: start")
+    client.portal.call(feedback.sync_code, git)  # history recorded, nobody asked
+    assert feedback.analyst.calls == []
+    feedback.analyst.answer = {
+        "matches": [{"note": note_id, "commit": "d" * 40, "why_vi": "Có thể."}]
+    }
+    git.commit("d", "fix: something")
+    client.portal.call(feedback.sync_code, git)
+    assert notes_of(client, admin)[note_id]["suggestedBy"] == "d" * 40
+    no = client.post(
+        f"/api/admin/feedback/{note_id}/suggestion", json={"accept": False}, headers=admin
+    )
+    assert no.status_code == 200
+    left = notes_of(client, admin)[note_id]
+    assert (left["status"], left["suggestedBy"], left["resolvedBy"]) == ("new", "", "")
+    # Claude down: nothing stored, and the commit is asked about again next time
+    feedback.analyst.fail = True
+    git.commit("e", "fix: more")
+    client.portal.call(feedback.sync_code, git)
+    feedback.analyst.fail = False
+    feedback.analyst.answer = {"matches": []}
+    before = len(feedback.analyst.calls)
+    client.portal.call(feedback.sync_code, git)
+    assert len(feedback.analyst.calls) == before + 1

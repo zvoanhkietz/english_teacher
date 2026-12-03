@@ -473,6 +473,28 @@ _V19_MISSION_TRIES: tuple[str, ...] = (
     "UPDATE missions SET tries = 1 WHERE status = 'failed'",
 )
 
+# The notes and the code: which commit solved a note (named in its message, or suggested by
+# Claude and confirmed on the admin page), and the commits already looked at. Notes done before
+# this have no commit; they count as solved now, so a note like them from now on is a recurrence.
+_V20_CODE_LINKS: tuple[str, ...] = (
+    "ALTER TABLE feedback_items ADD COLUMN resolved_at TEXT",
+    "ALTER TABLE feedback_items ADD COLUMN resolved_by TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feedback_items ADD COLUMN resolved_note TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feedback_items ADD COLUMN suggested_by TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE feedback_items ADD COLUMN suggested_why TEXT NOT NULL DEFAULT ''",
+    "UPDATE feedback_items SET resolved_at = strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now')"
+    " WHERE status = 'done'",
+    """
+    CREATE TABLE code_commits (
+        sha TEXT PRIMARY KEY,
+        subject TEXT NOT NULL,
+        committed_at TEXT NOT NULL,
+        seen_at TEXT NOT NULL,
+        asked INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -493,4 +515,5 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V17_REALMS,
     _V18_AI_USAGE,
     _V19_MISSION_TRIES,
+    _V20_CODE_LINKS,
 )

@@ -40,6 +40,14 @@ export const groupSchema = z.object({
   learners: count,
   open: count,
   latestVi: text,
+  /** The notes in the group (to change their statuses at once). */
+  itemIds: z.array(z.number().int()).catch([]).default([]),
+  /** How many notes in each status. */
+  statuses: z.record(z.string(), z.number()).catch({}).default({}),
+  /** Solved notes that came back after their fix. */
+  recurred: count,
+  /** Open notes a commit may have solved (waiting for the admin). */
+  suggested: count,
 });
 export type Group = z.infer<typeof groupSchema>;
 
@@ -54,6 +62,15 @@ export const itemSchema = z.object({
   source: z.enum(["grader", "rating"]).catch("grader"),
   status,
   at: text,
+  /** When it was marked done, and the commit that solved it ("" when marked by hand). */
+  resolvedAt: z.string().nullable().catch(null).default(null),
+  resolvedBy: text,
+  resolvedNote: text,
+  /** A commit Claude thinks may have solved it, waiting for the admin; and why. */
+  suggestedBy: text,
+  suggestedWhy: text,
+  /** Solved, but a new note like it came in after the fix. */
+  recurred: z.boolean().catch(false).default(false),
 });
 export type FeedbackItem = z.infer<typeof itemSchema>;
 
@@ -86,6 +103,8 @@ export const digestSchema = z.object({
         title_vi: text,
         why_vi: text,
         count: z.number().int().nullable().catch(null).optional(),
+        /** Where the action stands (set on the admin page). */
+        status: status.catch("new").default("new"),
       }),
     )
     .catch([])
@@ -142,5 +161,7 @@ export const overviewSchema = z.object({
   learners: z.array(learnerCardSchema).catch([]).default([]),
   digest: digestSchema.nullable().catch(null).default(null),
   aiUsage: aiUsageSchema.nullable().catch(null).default(null),
+  /** Where a commit is shown on the web ("https://github.com/o/r"); null: nowhere. */
+  commitBase: z.string().nullable().catch(null).default(null),
 });
 export type Overview = z.infer<typeof overviewSchema>;

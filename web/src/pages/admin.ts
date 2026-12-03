@@ -14,21 +14,29 @@ import {
   type AdminTab,
   type AdminView,
   adminView,
+  type CommitLink,
   DEFAULT_FILTERS,
   findLearners,
+  groupBreakdown,
+  groupStatus,
   ITEMS_PAGE,
   type ItemRow,
   KIND_LOOK,
   type LearnerRow,
   type LowRatingRow,
+  NOTE_FILTER_LABEL,
+  NOTE_FILTERS,
   NOTHING_TO_DIGEST,
+  type NoteFilter,
   PERIODS,
   type Period,
   PRIORITY_LABEL,
   STATUS_LABEL,
   TAB_LABEL,
   TABS,
+  withActionStatus,
   withStatus,
+  withStatuses,
 } from "./admin-view";
 import { dateText } from "./format";
 
@@ -36,6 +44,12 @@ export interface AdminApi {
   adminOverview(days: number): Promise<Overview>;
   adminSetStatus(itemId: number, status: Status): Promise<void>;
   adminDigest(days: number): Promise<Digest>;
+  /** Every note of a group at once (an older server: not offered). */
+  adminSetStatuses?(itemIds: readonly number[], status: Status): Promise<void>;
+  /** Where one action of the digest stands. */
+  adminSetActionStatus?(index: number, status: Status): Promise<Digest>;
+  /** Confirm or dismiss a commit Claude suggested for a note. */
+  adminAnswerSuggestion?(itemId: number, accept: boolean): Promise<void>;
 }
 
 export interface AdminHandlers {
@@ -45,9 +59,15 @@ export interface AdminHandlers {
   readonly onViewProfile: (profileId: string, name: string) => void;
   readonly onPeriod: (p: Period) => void;
   readonly onKind: (k: Kind | null) => void;
-  readonly onOpenOnly: (open: boolean) => void;
+  readonly onNoteFilter: (f: NoteFilter) => void;
   readonly onMore: () => void;
   readonly onStatus: (itemId: number, status: Status) => void;
+  /** Every note of a group at once. */
+  readonly onGroupStatus: (itemIds: readonly number[], status: Status) => void;
+  /** One action of the AI digest. */
+  readonly onActionStatus: (index: number, status: Status) => void;
+  /** The admin's answer to "this commit may have solved it". */
+  readonly onSuggestion: (itemId: number, accept: boolean) => void;
   readonly onDigest: () => void;
   readonly onRetry: () => void;
 }
@@ -56,6 +76,8 @@ export interface DigestState {
   readonly busy: boolean;
   readonly message: string | null;
 }
+
+const OPEN_STATUS: readonly Status[] = ["new", "doing"];
 
 // ---------- small parts ----------
 function section(title: string, icon: Parameters<typeof lineIcon>[0], body: Node[], id: string) {
@@ -190,53 +212,130 @@ function groupsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
     ...KINDS.map((k) => chip(KIND_LOOK[k].label, vm.filters.kind === k, () => on.onKind(k))),
   ]);
   const rows = vm.groups.map((g) =>
-    el("tr", {}, [
+    el("tr", { class: g.open === 0 ? "is-closed" : "" }, [
       cell("Loại", kindBadge(g.kind), "nowrap"),
       cell("Khu vực", g.area, "strong"),
       cell("Gần nhất", g.latestVi),
       cell("Số lần", String(g.count), "num"),
       cell("Học viên", String(g.learners), "num"),
       cell("Chưa xử lý", String(g.open), "num"),
+      cell("Trạng thái", [
+        picker(groupStatus(g), `Trạng thái cả nhóm ${g.area}`, (s) =>
+          on.onGroupStatus(g.itemIds, s),
+        ),
+        ...(groupBreakdown(g)
+          ? [el("span", { class: "muted breakdown", text: groupBreakdown(g) })]
+          : []),
+        ...(g.recurred > 0
+          ? [el("span", { class: "flag recurred", text: `Tái diễn (${g.recurred})` })]
+          : []),
+        ...(g.suggested > 0
+          ? [el("span", { class: "flag suggested", text: `${g.suggested} có thể đã xong` })]
+          : []),
+      ]),
     ]),
   );
   const list = rows.length
     ? table(
         "group-table",
-        ["Loại", "Khu vực", "Gần nhất", "Số lần", "Học viên", "Chưa xử lý"],
+        ["Loại", "Khu vực", "Gần nhất", "Số lần", "Học viên", "Chưa xử lý", "Trạng thái"],
         rows,
       )
     : empty("Chưa có vấn đề nào.");
   return section("Vấn đề nổi bật", "flag", [filters, list], "admin-groups");
 }
 
-function statusSelect(item: ItemRow, on: AdminHandlers): HTMLSelectElement {
-  const select = el("select", { "aria-label": "Trạng thái" });
+/** A status picker; its colour follows the status (styles/admin.css .status-select). */
+function picker(current: Status, label: string, onChange: (s: Status) => void): HTMLSelectElement {
+  const select = el("select", {
+    "aria-label": label,
+    class: `status-select is-${current}`,
+    "data-testid": "status-select",
+  });
   for (const s of STATUSES) {
     const option = el("option", { value: s, text: STATUS_LABEL[s] });
-    option.selected = s === item.status;
+    option.selected = s === current;
     select.append(option);
   }
-  select.addEventListener("change", () => on.onStatus(item.id, select.value as Status));
+  select.addEventListener("change", () => onChange(select.value as Status));
   return select;
+}
+
+function commitChip(link: CommitLink): HTMLElement {
+  return link.url
+    ? el("a", {
+        class: "commit",
+        href: link.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: link.short,
+        title: "Xem thay đổi trên GitHub",
+      })
+    : el("code", { class: "commit", text: link.short });
+}
+
+/** A note's status, and under it what the code says about it. */
+function statusCell(item: ItemRow, on: AdminHandlers): Node[] {
+  const out: Node[] = [picker(item.status, "Trạng thái", (s) => on.onStatus(item.id, s))];
+  if (item.recurred) {
+    out.push(
+      el("span", {
+        class: "flag recurred",
+        text: "Tái diễn",
+        title: "Đã sửa, nhưng sau đó lại có ghi chú mới giống vậy",
+      }),
+    );
+  }
+  if (item.solvedText) {
+    out.push(
+      el("span", { class: "solved muted" }, [
+        item.solvedText,
+        ...(item.solvedBy ? [" · ", commitChip(item.solvedBy)] : []),
+      ]),
+    );
+  }
+  if (item.suggestion) {
+    const yes = el("button", { class: "ghost small", type: "button", text: "Đúng, xong rồi" });
+    yes.addEventListener("click", () => on.onSuggestion(item.id, true));
+    const no = el("button", { class: "ghost small", type: "button", text: "Không phải" });
+    no.addEventListener("click", () => on.onSuggestion(item.id, false));
+    out.push(
+      el("div", { class: "suggestion", "data-testid": "suggestion" }, [
+        el("span", { class: "flag suggested" }, ["Có thể đã xong · ", commitChip(item.suggestion)]),
+        ...(item.suggestedWhy ? [el("span", { class: "muted", text: item.suggestedWhy })] : []),
+        el("span", { class: "suggestion-actions" }, [yes, no]),
+      ]),
+    );
+  }
+  return out;
 }
 
 function itemsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
   const filter = el("div", { class: "chip-row" }, [
-    chip("Chưa xử lý", vm.filters.openOnly, () => on.onOpenOnly(true)),
-    chip("Tất cả", !vm.filters.openOnly, () => on.onOpenOnly(false)),
+    ...NOTE_FILTERS.map((f) =>
+      chip(`${NOTE_FILTER_LABEL[f]} (${vm.noteCounts[f]})`, vm.filters.status === f, () =>
+        on.onNoteFilter(f),
+      ),
+    ),
   ]);
   const rows = vm.items.map((i) =>
-    el("tr", { "data-testid": "admin-item" }, [
-      cell("Lúc", i.when, "nowrap muted"),
-      cell("Học viên", i.profileName || "Học viên", "strong"),
-      cell("Loại", kindBadge(i.kind), "nowrap"),
-      cell("Nội dung", [
-        el("span", { text: i.textVi }),
-        ...(i.quote ? [el("span", { class: "item-quote", lang: "en", text: `“${i.quote}”` })] : []),
-      ]),
-      cell("Khu vực · nguồn", `${i.area || "khác"} · ${i.sourceLabel}`, "muted"),
-      cell("Trạng thái", statusSelect(i, on)),
-    ]),
+    el(
+      "tr",
+      { "data-testid": "admin-item", class: OPEN_STATUS.includes(i.status) ? "" : "is-closed" },
+      [
+        cell("Lúc", i.when, "nowrap muted"),
+        cell("Học viên", i.profileName || "Học viên", "strong"),
+        cell("Loại", kindBadge(i.kind), "nowrap"),
+        cell("Nội dung", [
+          el("span", { text: i.textVi }),
+          ...(i.quote
+            ? [el("span", { class: "item-quote", lang: "en", text: `“${i.quote}”` })]
+            : []),
+        ]),
+        cell("Khu vực · nguồn", `${i.area || "khác"} · ${i.sourceLabel}`, "muted"),
+        cell("Trạng thái", statusCell(i, on), "status-cell"),
+      ],
+    ),
   );
   const body: Node[] = [filter];
   body.push(
@@ -359,9 +458,9 @@ function digestSection(
       el("p", { text: d.summary_vi }),
       table(
         "action-table",
-        ["#", "Ưu tiên", "Loại", "Việc cần làm", "Vì sao"],
+        ["#", "Ưu tiên", "Loại", "Việc cần làm", "Vì sao", "Trạng thái"],
         d.actions.map((a, n) =>
-          el("tr", {}, [
+          el("tr", { class: OPEN_STATUS.includes(a.status) ? "" : "is-closed" }, [
             cell("#", String(n + 1), "num muted"),
             cell(
               "Ưu tiên",
@@ -371,6 +470,10 @@ function digestSection(
             cell("Loại", kindBadge(a.kind), "nowrap"),
             cell("Việc cần làm", a.title_vi, "strong"),
             cell("Vì sao", a.why_vi, "muted"),
+            cell(
+              "Trạng thái",
+              picker(a.status, `Trạng thái: ${a.title_vi}`, (st) => on.onActionStatus(n, st)),
+            ),
           ]),
         ),
       ),
@@ -480,7 +583,10 @@ export class AdminPage {
       onViewProfile: (id, name) => this.deps.viewProfile?.(id, name),
       onPeriod: (period) => this.set({ period, shown: ITEMS_PAGE }, true),
       onKind: (kind) => this.set({ kind, shown: ITEMS_PAGE }),
-      onOpenOnly: (openOnly) => this.set({ openOnly, shown: ITEMS_PAGE }),
+      onNoteFilter: (status) => this.set({ status, shown: ITEMS_PAGE }),
+      onGroupStatus: (ids, status) => void this.changeStatuses(ids, status),
+      onActionStatus: (index, status) => void this.changeActionStatus(index, status),
+      onSuggestion: (id, accept) => void this.answerSuggestion(id, accept),
       onMore: () => this.set({ shown: this.filters.shown + ITEMS_PAGE }),
       onStatus: (id, status) => void this.changeStatus(id, status),
       onDigest: () => void this.makeDigest(),
@@ -495,6 +601,58 @@ export class AdminPage {
     if (box) {
       box.focus();
       box.setSelectionRange(query.length, query.length);
+    }
+  }
+
+  /** Every note of a group at once: shown at once, put back if the server says no. */
+  async changeStatuses(itemIds: readonly number[], status: Status): Promise<void> {
+    const setMany = this.deps.api.adminSetStatuses?.bind(this.deps.api);
+    if (!setMany || itemIds.length === 0) return;
+    const before = this.data;
+    if (before) this.data = withStatuses(before, itemIds, status);
+    this.paint();
+    try {
+      await setMany(itemIds, status);
+    } catch {
+      this.data = before;
+      this.paint();
+    }
+  }
+
+  /** The admin answered a suggestion: ask again for the overview (the note may be done). */
+  async answerSuggestion(itemId: number, accept: boolean): Promise<void> {
+    const answer = this.deps.api.adminAnswerSuggestion?.bind(this.deps.api);
+    if (!answer) return;
+    try {
+      await answer(itemId, accept);
+    } catch {
+      // the overview below shows what the server holds
+    }
+    await this.reload();
+  }
+
+  /** The overview again, keeping what is on screen until it arrives. */
+  private async reload(): Promise<void> {
+    try {
+      this.data = await this.deps.api.adminOverview(this.filters.period);
+    } catch {
+      return;
+    }
+    if (this.deps.current()) this.paint();
+  }
+
+  /** One action of the digest. */
+  async changeActionStatus(index: number, status: Status): Promise<void> {
+    const setOne = this.deps.api.adminSetActionStatus?.bind(this.deps.api);
+    if (!setOne) return;
+    const before = this.data;
+    if (before) this.data = withActionStatus(before, index, status);
+    this.paint();
+    try {
+      await setOne(index, status);
+    } catch {
+      this.data = before;
+      this.paint();
     }
   }
 
