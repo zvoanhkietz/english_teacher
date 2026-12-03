@@ -325,9 +325,11 @@
   }
 
   .camera {
-    /* below the two rows of pills: beside them it hid the lesson's progress */
+    /* below the two rows of pills: beside them it hid the lesson's progress. On the left: the
+       right is where the cloud over her head sits, and it covered the camera (2026-12-03) */
     top: 112px;
-    right: 10px;
+    left: 10px;
+    right: auto;
     bottom: auto;
     width: 84px;
   }
