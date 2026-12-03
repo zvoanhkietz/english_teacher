@@ -29,6 +29,10 @@ services:
         target: /etc/caddy/Caddyfile
       - source: offline
         target: /srv/offline/offline.html
+    # compose does not notice a changed config file: `make start` (scripts/dev.sh) puts the
+    # page's checksum here, so a changed page recreates this container
+    labels:
+      emma.offline-page: ${OFFLINE_PAGE_SHA:-unknown}
     restart: unless-stopped
 
 configs:

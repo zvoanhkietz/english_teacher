@@ -21,8 +21,27 @@ if [[ ! -f "$ROOT/.env" ]]; then
   exit 1
 fi
 
+# The proxy in front of the app (compose.tunnel.yaml): recreated only when its settings or the
+# "Emma is resting" page changed since it was made; nothing happens when the tunnel is not used.
+refresh_proxy() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local compose=(docker compose -f "$ROOT/compose.tunnel.yaml")
+  [[ -n "$("${compose[@]}" ps -q web 2>/dev/null)" ]] || return 0
+  OFFLINE_PAGE_SHA="$(shasum -a 256 "$ROOT/deploy/offline.html" | cut -c1-12)"
+  export OFFLINE_PAGE_SHA
+  local out
+  if out="$("${compose[@]}" up -d web 2>&1)"; then
+    if grep -qE "Recreated|Started" <<<"$out"; then
+      echo "Đã cập nhật proxy (Caddy) theo cấu hình mới."
+    fi
+  else
+    echo "Cảnh báo: không cập nhật được proxy (Caddy): ${out##*$'\n'}" >&2
+  fi
+}
+
 if [[ "$MODE" == "start" ]]; then
   (cd "$ROOT/web" && pnpm -s build)
+  refresh_proxy
   APP_URL="$SERVER_URL"
 else
   APP_URL="http://localhost:5173"
