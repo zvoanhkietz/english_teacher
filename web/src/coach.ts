@@ -394,7 +394,8 @@ export class Coach {
   /**
    * The home page; `olderXp` are lines of the XP book already brought by "Xem thêm" (beyond
    * the newest ones the home answer carries) and `moreXp` whether still older ones wait
-   * (null: as the home answer says).
+   * (null: as the home answer says). With older lines the page is refreshed in place: drawn
+   * as "loading" first it collapsed, and the learner was thrown back to its top.
    */
   private async showHome(
     profileId: string,
@@ -444,6 +445,7 @@ export class Coach {
           );
         }
       },
+      moreXp !== null,
     );
   }
 
@@ -457,7 +459,8 @@ export class Coach {
       const page = (await this.deps.api.game(profileId, LEDGER_PAGE, shown)).ledger;
       await this.showHome(profileId, [...older, ...page], page.length >= LEDGER_PAGE);
     } catch {
-      await this.showHome(profileId, older); // the lines already shown stay; the button too
+      // the lines already shown stay, and so does the button
+      await this.showHome(profileId, older, true);
     }
   }
 

@@ -436,6 +436,13 @@ describe("Coach", () => {
     const rows = () => t.page.querySelectorAll("[data-testid=xp-history] tbody tr").length;
     expect(rows()).toBe(5);
     t.click("[data-testid=xp-book] [data-testid=load-more]");
+    // the page stays as it is while the older lines are fetched: drawn as "loading" it
+    // collapsed and the learner landed back at the top of the home page
+    for (let tick = 0; tick < 3; tick += 1) {
+      await Promise.resolve();
+      expect(rows()).toBeGreaterThanOrEqual(5);
+      expect(t.page.textContent).not.toContain("Đang tải");
+    }
     await flush();
     expect(game).toHaveBeenLastCalledWith("p1", 20, 5); // after the five that are shown
     expect(rows()).toBe(25);
