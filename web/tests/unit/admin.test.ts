@@ -339,6 +339,11 @@ describe("the admin page", () => {
     (root.querySelector("[data-tab=learners]") as HTMLButtonElement).click();
     expect(on.onTab).toHaveBeenCalledWith("learners");
     draw("overview");
+    const order = [...root.querySelectorAll("[role=tabpanel] > [data-testid]")].map((e) =>
+      e.getAttribute("data-testid"),
+    );
+    expect(order).toEqual(["admin-ratings", "admin-digest", "admin-groups"]); // satisfaction first
+    draw("overview");
     expect(root.textContent).toContain("Ưu tiên cao");
     expect((root.querySelector("[data-testid=make-digest]") as HTMLButtonElement).disabled).toBe(
       true,

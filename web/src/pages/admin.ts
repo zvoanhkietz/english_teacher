@@ -413,7 +413,7 @@ export function renderAdmin(
   }
   if (vm.state === "ready") {
     const panes: Readonly<Record<AdminTab, readonly HTMLElement[]>> = {
-      overview: [digestSection(vm, digest, on, now), groupsSection(vm, on), satisfaction(vm)],
+      overview: [satisfaction(vm), digestSection(vm, digest, on, now), groupsSection(vm, on)],
       learners: [learnersSection(vm, on)],
       notes: [itemsSection(vm, on)],
       costs: costs ? [costSection(costs)] : [empty("Máy chủ chưa đếm chi phí AI.")],
