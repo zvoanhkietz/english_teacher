@@ -735,7 +735,8 @@ export class App {
     // also the road this device's messages take: "direct host/v4" (home network) ... "socket"
     const road = (this.direct?.road ?? SOCKET_ROAD).replace(" ", ":");
     const lens = this.vision?.lens(); // what the camera's zoom offered, and what was set
-    const seen = `${face ? ` face=${face}` : ""}${lens ? ` cam=${lens}` : ""}`;
+    const drawn = this.avatar?.controls.stats?.(); // how hard the GPU works (admin note #44)
+    const seen = `${face ? ` face=${face}` : ""}${lens ? ` cam=${lens}` : ""}${drawn ? ` ${drawn}` : ""}`;
     return `${detail} ${this.loop.take()}${seen} link=${road}`;
   }
 

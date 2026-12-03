@@ -37,11 +37,6 @@ export const VENDOR_ORT_PATH = "/vendor/ort/";
 export const AVATAR = {
   /** Live2D Cubism Core (Live2D's redistributable runtime, downloaded by copy-vendor). */
   live2dCoreUrl: "/vendor/live2d/live2dcubismcore.min.js",
-  /**
-   * Render at ~3x CSS pixels and let the browser scale down for crisp line art.
-   * Capped at 2x the device ratio for speed.
-   */
-  targetRenderScale: 3,
 } as const;
 
 export const CAMERA = {

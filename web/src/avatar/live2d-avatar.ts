@@ -8,7 +8,7 @@ import { Application, extensions } from "pixi.js";
 // dynamically after the core script (see createLive2DAvatar).
 import type { Live2DModel } from "untitled-pixi-live2d-engine/cubism";
 import { AVATAR, type AvatarPreset } from "../config";
-import { FrameRate } from "./frame-rate";
+import { FrameMeter, FrameRate } from "./frame-rate";
 import {
   ACTING_START,
   type ActingState,
@@ -27,7 +27,7 @@ import {
   LISTEN_FACE_FORWARD,
   LISTEN_FREE_PARAMS,
 } from "./live2d-motion";
-import { modelPixelRatio } from "./render-scale";
+import { deviceKind, renderResolution } from "./render-scale";
 import { SpeechLips } from "./speech-lips";
 import type { AvatarControls, AvatarHandle } from "./types";
 
@@ -124,12 +124,13 @@ export async function createLive2DAvatar(
   const { framing } = preset;
 
   const app = new Application();
+  const resolution = renderResolution(window.devicePixelRatio);
   await app.init({
     resizeTo: node,
     backgroundAlpha: 0,
-    antialias: true,
+    antialias: false, // drawn at the screen's own density, antialiasing only warmed the GPU
     autoDensity: true,
-    resolution: window.devicePixelRatio * modelPixelRatio(window.devicePixelRatio),
+    resolution,
     preference: "webgl",
   });
   node.append(app.canvas);
@@ -187,10 +188,13 @@ export async function createLive2DAvatar(
   if (probe) (window as unknown as { __avatarProbe?: Probe }).__avatarProbe = probe;
 
   const frameRate = new FrameRate();
+  const drawn = new FrameMeter();
+  const device = deviceKind(navigator.userAgent, navigator.maxTouchPoints ?? 0);
   app.ticker.add((ticker) => {
+    drawn.frame(ticker.deltaMS);
     const dt = Math.min(0.1, ticker.deltaMS / 1000);
     lips.update(dt);
-    const limit = frameRate.step(lips.rms, dt); // full rate only while she speaks
+    const limit = frameRate.step(lips.rms, dt); // a little faster while she speaks
     if (app.ticker.maxFPS !== limit) app.ticker.maxFPS = limit;
     acting = actingStep(acting, { rms: lips.rms, listening, thinking }, dt);
     if (acting.still < 0.01 && !listening && !thinking) held = null;
@@ -286,6 +290,9 @@ export async function createLive2DAvatar(
     },
     pause: () => app.ticker.stop(),
     resume: () => app.ticker.start(),
+    // "draw=1600x1100@2 fps=24 dev=mac": canvas pixels, density, frames really drawn
+    stats: () =>
+      `draw=${app.canvas.width}x${app.canvas.height}@${resolution} fps=${drawn.take()} dev=${device}`,
   };
   if (probe) probe.controls = controls;
 

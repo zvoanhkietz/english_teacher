@@ -12,6 +12,8 @@ export interface AvatarControls {
   think(on: boolean): void;
   pause(): void;
   resume(): void;
+  /** How she is being drawn since the last call, for the lesson journal. */
+  stats?(): string;
 }
 
 export interface AvatarHandle {
