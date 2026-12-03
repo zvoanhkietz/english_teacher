@@ -37,6 +37,7 @@ const lesson = (id: string, patch: Partial<Lesson> = {}): Lesson => ({
   listening: null,
   summaryVi: null,
   focusVi: [],
+  parts: {},
   recap: "You talked about AWS.",
   cefr: "B1",
   ...patch,
@@ -172,6 +173,8 @@ describe("home", () => {
     dueOn: "2026-12-02",
     slot: 1,
     targetSkill: "listening",
+    tries: 0,
+    canRetry: false,
   };
   const home: Home = {
     profile: kiet,
@@ -199,6 +202,11 @@ describe("home", () => {
     course: null,
     activity: [],
     weekXp: 0,
+    progress: [],
+    ledger: [],
+    ledgerMore: false,
+    dayXp: 0,
+    dayXpCap: 400,
     roadmap: null,
     goal: null,
   };
@@ -228,6 +236,11 @@ describe("home", () => {
         course: null,
         activity: [],
         weekXp: 0,
+        progress: [],
+        ledger: [],
+        ledgerMore: false,
+        dayXp: 0,
+        dayXpCap: 400,
         roadmap: null,
         goal: null,
       },
@@ -255,6 +268,8 @@ describe("home", () => {
         state: "todo",
         stateText: "Chưa làm",
         canStart: true,
+        startLabel: "Bắt đầu",
+        canSkip: true,
       },
     ]);
     expect(vm.effort?.bar.title).toBe("Fledgling · Lv 2/10");

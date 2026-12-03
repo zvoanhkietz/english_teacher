@@ -66,7 +66,10 @@ ABANDONED_SHARE = 0.5
 MISSED_DAY_XP = 40  # for each committed day of the week that had no lesson
 WEEKLY_MISSED_XP = 100
 CHECKPOINT_FAILED_XP = 100
-SLIP_SECONDS = 30.0  # a mission closed this soon with nothing said was a slip, not a try
+# A mission closed this soon with nothing said was a slip, not a try. Long enough for Emma to
+# ask "are you ready?", ask once more and say goodbye to a learner who was not there (about
+# 60 s, session/reducer.py); 30 s until 2026-12-03, when she did not yet close lessons herself.
+SLIP_SECONDS = 120.0
 
 # a lesson without a mission that still counts as a day of practice (for the streak)
 QUALIFIED_MIN_SECONDS = 180.0

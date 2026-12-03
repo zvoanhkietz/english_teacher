@@ -285,6 +285,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .head-cue,
+  .cue-icon,
+  .cue-icon svg,
   .cue-icon i,
   .turn-dot,
   .backdrop,

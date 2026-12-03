@@ -177,6 +177,11 @@ const home: Home = {
     { day: "2026-12-02", minutes: 16 },
   ],
   weekXp: 44,
+  progress: [],
+  ledger: [],
+  ledgerMore: false,
+  dayXp: 0,
+  dayXpCap: 400,
   roadmap: { level: "B1", mastered: 2, total: 8 },
   goal: {
     target: "B2",
@@ -428,6 +433,7 @@ describe("notebook and history lines", () => {
       listening: 50,
       summaryVi: "Bạn kể chuyện tốt. Nhưng còn sai thì quá khứ.",
       focusVi: ["Luyện thì quá khứ"],
+      parts: {},
     };
     expect(rowLine(base)).toBe("Cần luyện: Luyện thì quá khứ");
     expect(rowLine({ ...base, focusVi: [] })).toBe("Bạn kể chuyện tốt.");

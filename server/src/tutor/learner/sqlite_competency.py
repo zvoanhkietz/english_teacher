@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from tutor.learner.competency import Evidence, SkillState
+from tutor.learner.progress import AbilityStep
 from tutor.store.db import Database
 
 
@@ -109,6 +110,18 @@ class SqliteCompetencyRepository:
         sql = "SELECT * FROM skill_evidence WHERE lesson_id = ? ORDER BY id"
         rows = await self._db.call(lambda c: c.execute(sql, (lesson_id,)).fetchall())
         return tuple(_row(r) for r in rows)
+
+    async def find_steps(self, profile_id: str) -> tuple[AbilityStep, ...]:
+        """Where each piece of evidence left its skill, oldest first (for the level chart)."""
+        sql = (
+            "SELECT skill, ability_after, created_at FROM skill_evidence WHERE profile_id = ?"
+            " ORDER BY id"
+        )
+        rows = await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchall())
+        return tuple(
+            AbilityStep(str(r["skill"]), float(r["ability_after"]), str(r["created_at"]))
+            for r in rows
+        )
 
     async def count_evidence(self, profile_id: str) -> int:
         sql = "SELECT COUNT(*) FROM skill_evidence WHERE profile_id = ?"

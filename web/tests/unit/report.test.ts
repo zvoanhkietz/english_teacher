@@ -29,6 +29,7 @@ const lesson = (patch: Partial<Lesson> = {}): Lesson => ({
   listening: 74,
   summaryVi: "Bạn nói tốt.",
   focusVi: ["Thì quá khứ"],
+  parts: {},
   ...patch,
 });
 const metrics = {
@@ -305,11 +306,16 @@ describe("trend chart", () => {
       course: null,
       activity: [],
       weekXp: 0,
+      progress: [],
+      ledger: [],
+      ledgerMore: false,
+      dayXp: 0,
+      dayXpCap: 400,
       roadmap: null,
       goal: null,
     };
     const vm = homeView(home, NOW, null);
-    expect(vm.last).toEqual({ id: "l1", score: 78, focus: ["Thì quá khứ"] });
+    expect(vm.last).toEqual({ id: "l1", score: 78, focus: ["Thì quá khứ"], parts: [] });
     expect(vm.lessons[0]?.scoreText).toBe("Đang chấm…");
     const root = document.createElement("div");
     const on = {

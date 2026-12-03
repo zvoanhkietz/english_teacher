@@ -13,6 +13,34 @@ EMPTY_LESSON_GOODBYE = (
     " talk. See you soon!"
 )
 
+# Before a lesson costs anything she asks whether the learner is there, and when nobody answers
+# (at the start or in the middle) she says goodbye and the lesson closes by itself: a lesson
+# left open used to wait for ever. None of these lines holds a quoted word or a colon: the app
+# would take that for a sentence the learner is asked to say (audio/practice).
+READY_NUDGE = '<mood name="curious"/>Are you there? Tell me when you are ready.'
+NOT_READY_GOODBYE = (
+    '<mood name="happy"/><gesture name="wave"/>Maybe you are busy right now. No problem, we'
+    " will meet again later. Bye bye!"
+)
+STILL_THERE = '<mood name="curious"/>Are you still there? Take your time, I am listening.'
+AWAY_GOODBYE = (
+    '<mood name="happy"/><gesture name="wave"/>It looks like you had to go. Let us stop here'
+    " for today. See you next time!"
+)
+MAX_NAME_CHARS = 30
+
+
+def ready_question(name: str | None) -> str:
+    """Her first words, as heard: a hello and the question whether they are ready."""
+    known = " ".join((name or "").split())[:MAX_NAME_CHARS]
+    hello = f"Hi {known}!" if known else "Hi!"
+    return f"{hello} Are you ready to start?"
+
+
+def as_spoken(words: str) -> str:
+    """A fixed line as Emma sends it: a smile and a wave, then the words."""
+    return f'<mood name="happy"/><gesture name="wave"/>{words}'
+
 
 class FixedReply:
     """An LlmSession that answers every turn with the same words (a fresh one per use)."""

@@ -16,7 +16,8 @@ import { type XpBarView, xpBar, xpBarView } from "./xp";
 export const DAILY_SET_SIZE = 3;
 export const DAILY_SET_XP = 30;
 
-export type MissionState = "todo" | "active" | "done" | "failed";
+/** "retry": failed, with one more try left on its day. */
+export type MissionState = "todo" | "active" | "done" | "failed" | "retry";
 
 export interface TodayCard {
   readonly id: string;
@@ -28,15 +29,43 @@ export interface TodayCard {
   readonly xpText: string;
   readonly state: MissionState;
   readonly stateText: string;
-  /** Only a mission that was not played yet can be started or skipped. */
+  /** A mission not played yet, or one that may be tried once more, can be started. */
   readonly canStart: boolean;
+  readonly startLabel: string;
+  /** Only a mission that was never played can be skipped. */
+  readonly canSkip: boolean;
+}
+
+/** A mission of today that is over: passed, or failed for good. */
+export interface ClosedMission {
+  readonly id: string;
+  readonly title: string;
+  readonly passed: boolean;
+  readonly text: string;
+}
+
+/** Shown in place of the missions when the day has nothing more to offer. */
+export interface DayFinished {
+  readonly title: string;
+  readonly text: string;
+  /** Something was achieved (a trophy), or the day simply ran out (a clock). */
+  readonly glad: boolean;
 }
 
 export interface TodayView {
+  /** The missions still open: to do, being graded, or to try again. */
   readonly cards: readonly TodayCard[];
+  readonly closed: readonly ClosedMission[];
+  readonly finished: DayFinished | null;
   readonly doneText: string;
   readonly bonusText: string;
   readonly bonusEarned: boolean;
+}
+
+/** Today's mission and practice XP, and from where on the day pays nothing more. */
+export interface DayXp {
+  readonly earned: number;
+  readonly cap: number;
 }
 
 const STATE_TEXT: Readonly<Record<MissionState, string>> = {
@@ -44,16 +73,18 @@ const STATE_TEXT: Readonly<Record<MissionState, string>> = {
   active: "Đang chấm…",
   done: "Đã đạt",
   failed: "Chưa đạt",
+  retry: "Chưa đạt · còn 1 lần làm lại",
 };
 
-function stateOf(status: string): MissionState {
-  if (status === "done" || status === "failed" || status === "active") return status;
+function stateOf(m: Mission): MissionState {
+  if (m.status === "failed") return m.canRetry ? "retry" : "failed";
+  if (m.status === "done" || m.status === "active") return m.status;
   return "todo";
 }
 
 export function todayCard(m: Mission): TodayCard {
   const look = missionLook(m.type);
-  const state = stateOf(m.status);
+  const state = stateOf(m);
   return {
     id: m.id,
     icon: look.icon,
@@ -64,22 +95,77 @@ export function todayCard(m: Mission): TodayCard {
     xpText: m.xp > 0 ? `+${m.xp} XP` : "",
     state,
     stateText: STATE_TEXT[state],
-    canStart: state === "todo",
+    canStart: state === "todo" || state === "retry",
+    startLabel: state === "retry" ? "Làm lại" : "Bắt đầu",
+    canSkip: state === "todo",
   };
 }
 
-/** The day's missions in their order (drill, roadmap station, review). */
-export function todayView(missions: readonly Mission[]): TodayView {
+const OPEN: readonly MissionState[] = ["todo", "active", "retry"];
+
+function finishedDay(
+  cards: readonly TodayCard[],
+  open: number,
+  passed: number,
+  day: DayXp,
+): DayFinished | null {
+  if (day.cap > 0 && day.earned >= day.cap) {
+    return {
+      title: "Bạn đã đạt mức XP tối đa của hôm nay!",
+      text:
+        `Hôm nay bạn đã nhận ${day.earned} XP từ nhiệm vụ và luyện tập, mức cao nhất của một ` +
+        `ngày (${day.cap} XP). Luyện thêm vẫn tốt cho năng lực nhưng không thêm XP. ` +
+        "Nhiệm vụ mới sẽ có vào ngày mai.",
+      glad: true,
+    };
+  }
+  if (cards.length === 0 || open > 0) return null;
+  if (passed === 0) {
+    return {
+      title: "Hôm nay bạn đã làm hết nhiệm vụ",
+      text: "Chưa đạt nhiệm vụ nào. Xem báo cáo của từng buổi để biết cần luyện gì; nhiệm vụ mới sẽ có vào ngày mai.",
+      glad: false,
+    };
+  }
+  return {
+    title: "Chúc mừng, bạn đã xong nhiệm vụ hôm nay!",
+    text:
+      `Đạt ${passed}/${cards.length} nhiệm vụ, +${day.earned} XP từ nhiệm vụ hôm nay. ` +
+      "Nghỉ ngơi nhé: nhiệm vụ mới sẽ có vào ngày mai.",
+    glad: true,
+  };
+}
+
+/**
+ * The day's missions in their order (drill, roadmap station, review). A mission that is over
+ * leaves the cards and becomes a line under them; when none is open any more, or the day's XP
+ * is full, the cards give way to a few words of congratulation: nothing is left to grind.
+ */
+export function todayView(
+  missions: readonly Mission[],
+  day: DayXp = { earned: 0, cap: 0 },
+): TodayView {
   const ordered = [...missions]
     .filter((m) => m.status !== "skipped")
     .sort((a, b) => (a.slot ?? DAILY_SET_SIZE) - (b.slot ?? DAILY_SET_SIZE))
     .slice(0, DAILY_SET_SIZE);
-  const cards = ordered.map(todayCard);
-  const done = cards.filter((c) => c.state === "done").length;
-  const whole = cards.length >= DAILY_SET_SIZE;
+  const all = ordered.map(todayCard);
+  const open = all.filter((c) => OPEN.includes(c.state));
+  const done = all.filter((c) => c.state === "done").length;
+  const whole = all.length >= DAILY_SET_SIZE;
   const earned = whole && done >= DAILY_SET_SIZE;
+  const finished = finishedDay(all, open.length, done, day);
   return {
-    cards,
+    cards: finished ? [] : open,
+    closed: all
+      .filter((c) => c.state === "done" || c.state === "failed")
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        passed: c.state === "done",
+        text: c.state === "done" ? `Đã đạt ${c.xpText}`.trim() : "Chưa đạt",
+      })),
+    finished,
     doneText: `${done}/${DAILY_SET_SIZE} nhiệm vụ`,
     bonusText: earned
       ? `Đủ cả ba: +${DAILY_SET_XP} XP đã nhận`
@@ -96,15 +182,14 @@ export interface TodayHandlers {
 }
 
 function stateChip(card: TodayCard): HTMLElement {
-  const children: Node[] = [];
-  if (card.state === "done") children.push(lineIcon("check", 14));
-  children.push(el("span", { text: card.stateText }));
-  return el("span", { class: `today-state is-${card.state}` }, children);
+  return el("span", { class: `today-state is-${card.state}` }, [
+    el("span", { text: card.stateText }),
+  ]);
 }
 
 function missionCard(card: TodayCard, on: TodayHandlers): HTMLElement {
   const top: Node[] = [el("span", { class: `topic-icon ${card.tone}` }, [lineIcon(card.icon, 26)])];
-  if (card.canStart) {
+  if (card.canSkip) {
     const skip = el("button", {
       class: "topic-skip ghost",
       type: "button",
@@ -130,10 +215,13 @@ function missionCard(card: TodayCard, on: TodayHandlers): HTMLElement {
       {
         class: "topic-play",
         type: "button",
-        "data-testid": "topic-start",
-        "aria-label": `Bắt đầu: ${card.title}`,
+        "data-testid": card.state === "retry" ? "topic-retry" : "topic-start",
+        "aria-label": `${card.startLabel}: ${card.title}`,
       },
-      [lineIcon("play", 18), el("span", { text: "Bắt đầu" })],
+      [
+        lineIcon(card.state === "retry" ? "repeat" : "play", 18),
+        el("span", { text: card.startLabel }),
+      ],
     );
     start.addEventListener("click", () => on.onStartTopic(card.id));
     body.push(start);
@@ -145,24 +233,68 @@ function missionCard(card: TodayCard, on: TodayHandlers): HTMLElement {
   );
 }
 
-export function todaySection(vm: TodayView, on: TodayHandlers): HTMLElement {
-  const bonus = el(
-    "p",
-    { class: vm.bonusEarned ? "today-bonus earned" : "today-bonus", "data-testid": "daily-bonus" },
-    [lineIcon(vm.bonusEarned ? "check" : "zap", 16), amountEl("span", {}, vm.bonusText)],
+function closedList(closed: readonly ClosedMission[]): HTMLElement {
+  return el(
+    "ul",
+    { class: "today-closed", "data-testid": "today-closed" },
+    closed.map((m) =>
+      el("li", { class: m.passed ? "is-done" : "is-failed", "data-topic": m.id }, [
+        lineIcon(m.passed ? "check" : "close", 14),
+        el("span", { class: "today-closed-title", text: m.title }),
+        amountEl("span", { class: "today-closed-text" }, m.text),
+      ]),
+    ),
   );
-  return el("section", { class: "topics", "data-testid": "today" }, [
+}
+
+function finishedPanel(done: DayFinished): HTMLElement {
+  return el(
+    "div",
+    {
+      class: done.glad ? "today-finished glad" : "today-finished",
+      "data-testid": "today-finished",
+    },
+    [
+      el("span", { class: "today-finished-icon" }, [lineIcon(done.glad ? "trophy" : "clock", 28)]),
+      el("div", { class: "today-finished-words" }, [
+        el("h3", { text: done.title }),
+        amountEl("p", { class: "muted" }, done.text),
+      ]),
+    ],
+  );
+}
+
+export function todaySection(vm: TodayView, on: TodayHandlers): HTMLElement {
+  const blocks: Node[] = [
     el("div", { class: "today-head" }, [
       el("h2", { class: "block-title", text: "Hôm nay" }),
       el("span", { class: "muted", text: vm.doneText }),
     ]),
-    el(
-      "div",
-      { class: "topic-grid h-scroll" },
-      vm.cards.map((c) => missionCard(c, on)),
-    ),
-    bonus,
-  ]);
+  ];
+  if (vm.finished) blocks.push(finishedPanel(vm.finished));
+  else {
+    blocks.push(
+      el(
+        "div",
+        { class: "topic-grid h-scroll" },
+        vm.cards.map((c) => missionCard(c, on)),
+      ),
+    );
+  }
+  if (vm.closed.length > 0) blocks.push(closedList(vm.closed));
+  if (!vm.finished || vm.bonusEarned) {
+    blocks.push(
+      el(
+        "p",
+        {
+          class: vm.bonusEarned ? "today-bonus earned" : "today-bonus",
+          "data-testid": "daily-bonus",
+        },
+        [lineIcon(vm.bonusEarned ? "check" : "zap", 16), amountEl("span", {}, vm.bonusText)],
+      ),
+    );
+  }
+  return el("section", { class: "topics", "data-testid": "today" }, blocks);
 }
 
 export interface QuestRow {

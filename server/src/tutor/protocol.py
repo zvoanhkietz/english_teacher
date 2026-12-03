@@ -193,6 +193,14 @@ class LessonInfo(_Msg):
     rounds: int = 0
 
 
+class LessonWait(_Msg):
+    """What Emma is waiting for, shown next to her: "ready" (she asked if they are ready),
+    "answer" (she asked if they are still there), "bye" (she is leaving); None: nothing."""
+
+    type: Literal["lesson.wait"] = "lesson.wait"
+    what: Literal["ready", "answer", "bye"] | None = None
+
+
 class StateMsg(_Msg):
     type: Literal["state"] = "state"
     state: Literal["idle", "listening", "thinking", "speaking"]
@@ -390,6 +398,7 @@ ServerMsg = (
     | Ready
     | LessonInfo
     | StateMsg
+    | LessonWait
     | SttResult
     | TurnPending
     | SpeechSegment

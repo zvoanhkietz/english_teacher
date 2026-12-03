@@ -25,7 +25,7 @@ from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
 from tutor.llm.avatar_looks import avatar_look
 from tutor.llm.base import LlmSession, UserTurn
-from tutor.llm.fixed_reply import EMPTY_LESSON_GOODBYE, FixedReply
+from tutor.llm.fixed_reply import FixedReply
 from tutor.llm.message_builder import event_turn, learner_turn
 from tutor.llm.prompts import LessonKind
 from tutor.llm.tutor_script import Control
@@ -102,6 +102,7 @@ CUE_ECHO_S = 4.0  # the microphone may still hear a cue this long after it began
 MAX_FRAME_BYTES = 2 * 1024 * 1024
 MAX_LATENCY_S = 60.0  # a longer gap is the learner being away, not their reaction time
 MAX_PRACTICE_CHARS = 160  # a practice sentence, not a paragraph
+LEFT_BECAUSE = ("not ready", "away")  # why she closed a lesson nobody was answering in
 PRON_TIMEOUT_S = 2.0  # her answer never waits longer than this for a measurement
 
 
@@ -347,6 +348,7 @@ class Orchestrator:
                 profile=info.profile_text,
                 mission=info.mission_text,
                 short_answers=self._short_answers,
+                name=info.name,
             )
         )
 
@@ -723,13 +725,15 @@ class Orchestrator:
     def _teacher_for(
         self, effect: fx.RunTeacherTurn, claude: Awaitable[LlmSession]
     ) -> Awaitable[LlmSession]:
-        """Who answers this turn: Claude, except for the goodbye of a lesson in which the
-        learner never spoke (nothing to recap: fixed words, Claude is not asked)."""
-        if effect.event != "lesson_end" or self.state.learner_turns > 0:
+        """Who answers this turn: Claude, or nobody when the session logic gave her fixed
+        words to say (the question whether they are ready, a goodbye to an empty room)."""
+        if effect.fixed is None:
             return claude
-        self._journal.write("teacher.fixed", turn=effect.turn_id, why="nobody spoke")
+        self._journal.write("teacher.fixed", turn=effect.turn_id, why=effect.why)
+        if effect.why in LEFT_BECAUSE:  # nobody pressed stop: she closes the lesson herself
+            self._journal.write("lesson.end", by="teacher", why=effect.why)
         fixed: asyncio.Future[LlmSession] = asyncio.get_running_loop().create_future()
-        fixed.set_result(FixedReply(EMPTY_LESSON_GOODBYE))
+        fixed.set_result(FixedReply(effect.fixed))
         return fixed
 
     async def _heard_later(self, turn_id: int) -> None:
@@ -766,7 +770,8 @@ class Orchestrator:
         held: HeldOutput,
     ) -> None:
         try:
-            user = await self._user_turn(effect, jpeg, practice)
+            fixed = effect.fixed is not None  # nothing is sent to Claude: nothing to build
+            user = UserTurn("") if fixed else await self._user_turn(effect, jpeg, practice)
         except asyncio.CancelledError:
             # the learner kept talking while their sentence was being measured: like a turn
             # interrupted before its first word (the sentence and its recordings are kept)
@@ -923,12 +928,14 @@ class Orchestrator:
         english = "".join(outcome.spoken_en).strip()
         spoken_en = set(outcome.spoken_en)
         vietnamese = "".join(s for s in outcome.spoken if s not in spoken_en).strip()
-        self._next_practice(effect, english, outcome.interrupted)
+        if effect.fixed is None:  # fixed words ask for no sentence and leave the asked one be
+            self._next_practice(effect, english, outcome.interrupted)
         self._recorder.ai_usage(outcome.usage)
         if effect.event == "silence":
             self._recorder.event("silence")
         if english or vietnamese:
-            closing = effect.event == "lesson_end"
+            # her goodbye is the lesson's recap, unless it was fixed words to an empty room
+            closing = effect.event == "lesson_end" and effect.fixed is None
             self._recorder.teacher_turn(
                 english, outcome.interrupted, closing=closing, text_vi=vietnamese
             )

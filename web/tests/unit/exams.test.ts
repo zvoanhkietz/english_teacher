@@ -50,6 +50,8 @@ const exam = (patch: Partial<Mission> = {}): Mission => ({
   dueOn: null,
   slot: null,
   targetSkill: "pronunciation",
+  tries: 0,
+  canRetry: false,
   ...patch,
 });
 const placement = exam({
@@ -61,6 +63,8 @@ const placement = exam({
   xp: 100,
   band: null,
   targetSkill: "",
+  tries: 0,
+  canRetry: false,
 });
 const ready = (skill: string, points: number, measured = true) => ({
   skill,

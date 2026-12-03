@@ -9,6 +9,7 @@ from tutor.audio.stt import SttResult
 from tutor.llm.vision_policy import VisionBudget
 
 Phase = Literal["idle", "listening", "thinking", "speaking"]
+Waiting = Literal["ready", "answer", "bye"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,13 @@ class TurnRules:
     # phone suspended it): stop waiting for that speech
     # (15 s cut into a real 19 s answer, 2026-12-02; the phone now ends recordings itself)
     speech_open_max_s: float = 30.0
+    # she opens with "Are you ready to start?" in fixed words and Claude is asked nothing until
+    # the learner answers (off: Claude greets at once, as before 2026-12-03)
+    ready_check: bool = False
+    ready_wait_s: float = 15.0  # how long she waits for that answer before asking once more
+    # after her last "are you there?", this much more silence and she says goodbye and the
+    # lesson closes by itself (None: a silent lesson stays open)
+    leave_after_s: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +73,14 @@ class SessionState:
     forced: bool = False
     learner_turns: int = 0
     silence_nudges: int = 0
+    # she asked "Are you ready to start?" and nobody has answered yet
+    awaiting_ready: bool = False
+    # her fixed opening words, told to Claude with the first turn she is asked for
+    greeted: str | None = None
+    # Claude has been told who the learner is and what the lesson is about (her first turn)
+    briefed: bool = False
+    # what the learner is shown she is waiting for: "ready", "answer", "bye" (see LessonWait)
+    waiting: Waiting | None = None
     interrupted_after: str | None = None
     # the learner kept talking before the teacher replied: the next request replaces that one
     resumed: bool = False

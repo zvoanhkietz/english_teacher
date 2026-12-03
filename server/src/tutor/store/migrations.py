@@ -466,6 +466,13 @@ _V18_AI_USAGE: tuple[str, ...] = (
     "CREATE INDEX ai_usage_by_time ON ai_usage (created_at)",
 )
 
+# A failed mission may be tried once more on its day: how often it was judged "not passed".
+# Missions that failed before tries were counted have had their one try.
+_V19_MISSION_TRIES: tuple[str, ...] = (
+    "ALTER TABLE missions ADD COLUMN tries INTEGER NOT NULL DEFAULT 0",
+    "UPDATE missions SET tries = 1 WHERE status = 'failed'",
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -485,4 +492,5 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V16_FEE_LINES,
     _V17_REALMS,
     _V18_AI_USAGE,
+    _V19_MISSION_TRIES,
 )

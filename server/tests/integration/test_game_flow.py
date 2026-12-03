@@ -301,3 +301,111 @@ async def test_a_week_rewarded_under_the_old_rules_counts_as_practice(env):
     charged = await service.game.checkin(kiet.id)
     # all five days were days of practice; only the weekly quest (new rules) was not met
     assert [a.change.reason for a in charged] == ["weekly_missed"]
+
+
+# ---------- one more try for a failed mission (decided 2026-12-03) ----------
+async def test_a_failed_mission_can_be_tried_once_more_and_pays_once(env):
+    from tutor.learner.missions import can_retry
+
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    mission = await station(service, kiet)
+    find = service.roadmap._repo.find_mission
+    grader.report = {**grader.report, "mission_done": False}
+    await talk(service, clock, kiet.id, mission.id)
+    failed = await find(mission.id)
+    assert (failed.status, failed.tries) == ("failed", 1) and can_retry(failed)
+
+    grader.report = {**grader.report, "mission_done": True}
+    retry = await talk(service, clock, kiet.id, mission.id)  # the same mission, once more
+    done = await find(mission.id)
+    assert (done.status, done.tries, done.lesson_id) == ("done", 1, retry)
+    # the failed try stays lost, the pass pays the mission once: 70 - 21 in all, never more
+    assert await ledger(service, kiet.id) == [("mission_failed", -21, 0), ("mission_done", 70, 70)]
+    assert (await service.lesson_detail(retry)).lesson.report["mission"]["passed"] is True
+
+    await talk(service, clock, kiet.id, mission.id)  # done: a third time is a plain lesson
+    assert [r[0] for r in await ledger(service, kiet.id)][2:] == ["free_practice"]
+
+
+async def test_a_second_failure_closes_the_mission(env):
+    from tutor.learner.missions import can_retry
+
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    first = await talk(service, clock, kiet.id, (await station(service, kiet)).id)  # 70 to lose
+    assert first
+    mission = await station(service, kiet)
+    grader.report = {**grader.report, "mission_done": False}
+    await talk(service, clock, kiet.id, mission.id)
+    await talk(service, clock, kiet.id, mission.id)
+    closed = await service.roadmap._repo.find_mission(mission.id)
+    assert (closed.status, closed.tries) == ("failed", 2) and not can_retry(closed)
+    # each try that was not passed costs its share
+    assert [r[:2] for r in await ledger(service, kiet.id)][-2:] == [
+        ("mission_failed", -21),
+        ("mission_failed", -21),
+    ]
+    rec = service.recorder()
+    info = await rec.begin(kiet.id, mission.id)  # a third time: a plain lesson, no mission
+    assert info.mission_text is None
+    await rec.finish()
+    await settle(service)
+
+
+async def test_a_mission_of_the_day_is_tried_again_on_its_day_only(env):
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await talk(service, clock, kiet.id)  # a first lesson: from now on the day has missions
+    drill = (await service.home(kiet.id)).suggestions[1]
+    grader.report = {**grader.report, "mission_done": False}
+    await talk(service, clock, kiet.id, drill.id)
+    today = {m.id: m for m in (await service.home(kiet.id)).suggestions}
+    assert (today[drill.id].status, today[drill.id].tries) == ("failed", 1)
+    clock[0] += timedelta(days=1)
+    rec = service.recorder()
+    info = await rec.begin(kiet.id, drill.id)  # yesterday's: no longer open
+    assert info.mission_text is None
+    await rec.finish()
+    await settle(service)
+
+
+def test_an_exam_that_failed_gets_no_extra_try_from_this_rule():
+    from dataclasses import replace
+
+    from tutor.learner.missions import Mission, can_retry
+
+    plain = Mission("m1", "p1", "free_talk", "Talk", "Nói", "2026-12-01", status="failed", tries=1)
+    assert can_retry(plain)
+    for change in ({"kind": "checkpoint"}, {"kind": "breakthrough"}, {"source": "exam"}):
+        assert not can_retry(replace(plain, **change))
+    assert not can_retry(replace(plain, tries=0))  # failed before tries were counted: closed
+    assert not can_retry(replace(plain, tries=2))
+    assert not can_retry(replace(plain, status="suggested"))
+
+
+# ---------- the home page: the XP book, the day's XP, the last days ----------
+async def test_home_carries_the_newest_ledger_lines_the_days_xp_and_two_weeks(env):
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    for _ in range(3):
+        await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    grader.report = {**grader.report, "mission_done": False}
+    for _ in range(4):
+        await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    home = await service.home(kiet.id)
+    assert len(home.ledger) == 5 and home.ledger_more  # 7 lines: 5 shown, older ones waiting
+    assert home.ledger[0].reason == "mission_failed"  # newest first
+    assert home.day_xp == 70 + 70 + 35  # the third of a kind in a day pays half
+    assert len(home.progress) == 14 and home.progress[-1].day.isoformat() == "2026-12-01"
+    today = home.progress[-1]
+    assert (today.gained, today.lost) == (175, 84)
+    assert all((d.gained, d.lost) == (0, 0) for d in home.progress[:-1])
+    assert all(d.level is None for d in home.progress)  # no competency book in this setup
+
+    clock[0] += timedelta(days=1)
+    tomorrow = await service.home(kiet.id)
+    assert tomorrow.day_xp == 0 and tomorrow.progress[-2].gained == 175
+    few = await service.create_profile("Lan", "adult")
+    empty = await service.home(few.id)
+    assert empty.ledger == () and not empty.ledger_more and empty.day_xp == 0

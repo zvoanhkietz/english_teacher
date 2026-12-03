@@ -88,7 +88,8 @@ def test_an_exam_pays_a_fixed_prize_and_costs_a_fixed_price():
     assert exam_changes(won, "placement", 100)[0].reason == "placement_done"
     assert exam_changes(gone, "placement", 100)[0].delta == -50
     assert exam_changes(lost, "placement", 100) == ()  # not finished: nothing, try again
-    assert is_slip(gone, 12.0, 0) and not is_slip(gone, 12.0, 1) and not is_slip(gone, 60.0, 0)
+    assert is_slip(gone, 12.0, 0) and not is_slip(gone, 12.0, 1) and not is_slip(gone, 200.0, 0)
+    assert is_slip(gone, 70.0, 0)  # Emma asked twice if they were ready and left: no try
 
 
 def test_emma_and_the_learner_are_told_it_is_an_exam():

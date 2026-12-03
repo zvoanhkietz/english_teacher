@@ -209,6 +209,7 @@ describe("badges page and lesson XP", () => {
         listening: null,
         summaryVi: null,
         focusVi: [],
+        parts: {},
       },
       turns: [],
       mistakes: [],

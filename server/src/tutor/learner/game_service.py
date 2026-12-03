@@ -157,6 +157,19 @@ class GameService:
     async def xp_since(self, profile_id: str, since: str) -> int:
         return await self._repo.xp_since(profile_id, since)
 
+    async def moves_since(self, profile_id: str, since: str) -> tuple[tuple[str, int], ...]:
+        return await self._repo.moves_since(profile_id, since)
+
+    async def ledger_page(self, profile_id: str, limit: int) -> tuple[tuple[LedgerRow, ...], bool]:
+        """The newest lines of the XP book, and whether older ones are waiting."""
+        rows = await self._repo.find_ledger(profile_id, limit)
+        return rows, await self._repo.count_ledger(profile_id) > len(rows)
+
+    async def day_xp(self, profile_id: str) -> int:
+        """Mission and practice XP won today: what the day's cap is counted against."""
+        start, end = day_bounds(self._clock().astimezone().date())
+        return await self._repo.reasons_xp(profile_id, CAPPED_REASONS, start, end)
+
     async def has_lesson_xp(self, lesson_id: str) -> bool:
         return await self._repo.has_lesson_xp(lesson_id)
 

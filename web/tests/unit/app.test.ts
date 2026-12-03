@@ -665,7 +665,7 @@ describe("App inside the shell", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "c" }));
     expect(ws().json()).toHaveLength(sent); // nothing was asked, nothing was opened
     expect(layout.root.dataset.chat).toBe("closed");
-    expect(layout.headCue.hidden).toBe(true);
+    expect(layout.headCue.hidden).toBe(false); // the cloud names a state, never the test's words
     // the exam's own rounds are the goal: ending now asks first, in the exam's words
     expect(layout.progressDetail.textContent).toBe("0/8 vòng");
     layout.startButton.click();

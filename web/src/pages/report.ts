@@ -142,7 +142,7 @@ const LISTENING = ["comprehension", "reaction", "independence"];
 
 const NOTES: Readonly<Record<ReportState, string | null>> = {
   grading: "Emma đang chấm buổi học này, thường mất 10–30 giây…",
-  skipped: "Buổi học quá ngắn nên không chấm điểm. Nói ít nhất 3 lượt và hơn 1,5 phút nhé.",
+  skipped: "Buổi học quá ngắn nên không chấm điểm. Nói ít nhất 5 lượt và hơn 1,5 phút nhé.",
   failed: "Chưa chấm được bằng AI. Điểm dưới đây chỉ tính từ số đo trên máy.",
   evaluated: null,
 };
@@ -150,6 +150,11 @@ const NOTES: Readonly<Record<ReportState, string | null>> = {
 function stateOf(status: string): ReportState {
   if (status === "skipped" || status === "failed" || status === "evaluated") return status;
   return "grading";
+}
+
+/** Every part of a lesson's score that was measured, speaking first (for the home page). */
+export function allBars(parts: Readonly<Record<string, number>>): ScoreBar[] {
+  return bars(parts, [...SPEAKING, ...LISTENING]);
 }
 
 function bars(parts: Readonly<Record<string, number>>, keys: readonly string[]): ScoreBar[] {

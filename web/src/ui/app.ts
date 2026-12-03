@@ -18,6 +18,7 @@ import { TutorSocket } from "../ws/client";
 import { DirectLink, SOCKET_ROAD } from "../ws/direct-link";
 import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
 import { type BusyCode, busyText, isBusy } from "./connection";
+import { renderHeadCue } from "./head-cue";
 import { HoldControl, holdView, renderHold } from "./hold";
 import type { Layout } from "./layout";
 import {
@@ -41,7 +42,7 @@ import {
 import { showPronCard } from "./pron-card";
 import { roundCardView } from "./round-card";
 import { renderStatus } from "./status-bar";
-import { renderHeadCue, renderTurn, turnInfo } from "./turn-bar";
+import { renderTurn, turnInfo } from "./turn-bar";
 
 export interface AppDeps {
   readonly layout: Layout;
@@ -703,7 +704,7 @@ export class App {
     const open = this.chatOpen();
     layout.root.dataset.chat = open ? "open" : "closed";
     layout.chatToggle.setAttribute("aria-pressed", String(open));
-    renderHeadCue(layout, this.store.current, open);
+    renderHeadCue(layout, this.store.current);
   }
 
   private askHint(): void {
@@ -925,7 +926,7 @@ export class App {
     const { layout } = this.deps;
     renderStatus(layout, s);
     renderTurn(layout, s);
-    renderHeadCue(layout, s, this.chatOpen());
+    renderHeadCue(layout, s);
     renderMissionCard(layout, missionCardView(this.mission, s.lessonActive, this.missionDismissed));
     renderProgress(layout, progressView(this.counts(), this.lessonGoal(), s.lessonActive));
     const canHint = turnInfo(s).canHint && !this.exam;

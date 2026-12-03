@@ -391,7 +391,16 @@ export class Coach {
     }
   }
 
-  private async showHome(profileId: string): Promise<void> {
+  /**
+   * The home page; `olderXp` are lines of the XP book already brought by "Xem thêm" (beyond
+   * the newest ones the home answer carries) and `moreXp` whether still older ones wait
+   * (null: as the home answer says).
+   */
+  private async showHome(
+    profileId: string,
+    olderXp: readonly LedgerEntry[] = [],
+    moreXp: boolean | null = null,
+  ): Promise<void> {
     await this.load(
       () => this.deps.api.home(profileId),
       (home, error) => {
@@ -401,7 +410,15 @@ export class Coach {
         }
         if (home?.game) this.setXp(home.game);
         if (home && home.balance !== null) this.setBalance(home.balance);
-        renderHome(this.deps.shell.page, homeView(home, this.deps.now(), error), {
+        const shown = home
+          ? {
+              ...home,
+              ledger: [...home.ledger, ...olderXp],
+              ledgerMore: moreXp ?? home.ledgerMore,
+            }
+          : null;
+        renderHome(this.deps.shell.page, homeView(shown, this.deps.now(), error), {
+          onMoreXp: () => void this.moreHomeXp(profileId, olderXp, shown?.ledger.length ?? 0),
           course: courseActions(profileId, home?.course ?? null, this.flow(profileId)),
           onStart: () =>
             void this.confirmFreeTalk(home?.totalLessons === 0 ? "Gặp Emma lần đầu" : undefined),
@@ -428,6 +445,20 @@ export class Coach {
         }
       },
     );
+  }
+
+  /** "Xem thêm" under the home page's XP history: the next older lines, then draw again. */
+  private async moreHomeXp(
+    profileId: string,
+    older: readonly LedgerEntry[],
+    shown: number,
+  ): Promise<void> {
+    try {
+      const page = (await this.deps.api.game(profileId, LEDGER_PAGE, shown)).ledger;
+      await this.showHome(profileId, [...older, ...page], page.length >= LEDGER_PAGE);
+    } catch {
+      await this.showHome(profileId, older); // the lines already shown stay; the button too
+    }
   }
 
   private setBalance(balance: number): void {

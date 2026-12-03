@@ -35,6 +35,8 @@ export const lessonSchema = z.object({
   listening: z.number().nullable().default(null),
   summaryVi: z.string().nullable().default(null),
   focusVi: z.array(z.string()).default([]),
+  /** What the score is made of (fluency, accuracy, …), each 0..100. */
+  parts: z.record(z.string(), z.number()).catch({}).default({}),
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 
@@ -58,6 +60,10 @@ export const missionSchema = z.object({
   dueOn: z.string().nullable().default(null),
   slot: z.number().nullable().default(null),
   targetSkill: z.string().default(""),
+  /** How often it was played and not passed. */
+  tries: z.number().default(0),
+  /** Failed, with one more try left ("Làm lại"). */
+  canRetry: z.boolean().default(false),
 });
 export type Mission = z.infer<typeof missionSchema>;
 
@@ -215,6 +221,24 @@ export const homeSchema = z.object({
   course: courseSchema.nullable().catch(null).default(null),
   activity: z.array(z.object({ day: z.string(), minutes: z.number() })).default([]),
   weekXp: z.number().default(0),
+  /** The last days, oldest first: XP won and lost, and the overall level (points) at its end. */
+  progress: z
+    .array(
+      z.object({
+        day: z.string(),
+        gained: z.number(),
+        lost: z.number(),
+        level: z.number().nullable().default(null),
+      }),
+    )
+    .catch([])
+    .default([]),
+  /** The newest lines of the XP book, and whether older ones are waiting ("Xem thêm"). */
+  ledger: z.array(ledgerSchema).catch([]).default([]),
+  ledgerMore: z.boolean().default(false),
+  /** Mission and practice XP won today, and from where on the day pays nothing more. */
+  dayXp: z.number().default(0),
+  dayXpCap: z.number().default(400),
   roadmap: z
     .object({ level: z.string(), mastered: z.number(), total: z.number() })
     .nullable()

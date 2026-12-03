@@ -226,7 +226,8 @@ describe("redesigned controls", () => {
     layout.startButton.click();
     await flush();
     ws.onmessage?.({ data: JSON.stringify({ type: "state", state: "thinking" }) });
-    expect(layout.headCue.hidden).toBe(true); // closed chat: no text at all
+    expect(layout.headCue.hidden).toBe(false); // the cloud beside her head: also with no chat
+    expect(layout.headCue.dataset.cue).toBe("thinking");
     layout.chatToggle.click();
     expect(layout.root.dataset.chat).toBe("open");
     expect(layout.chatToggle.getAttribute("aria-pressed")).toBe("true");

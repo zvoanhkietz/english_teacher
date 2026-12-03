@@ -43,6 +43,7 @@ const lesson: Lesson = {
   listening: null,
   summaryVi: null,
   focusVi: [],
+  parts: {},
 };
 const idea: Mission = {
   id: "m1",
@@ -60,6 +61,8 @@ const idea: Mission = {
   dueOn: "2026-12-01",
   slot: 1,
   targetSkill: "",
+  tries: 0,
+  canRetry: false,
 };
 const game = {
   level: 3,
@@ -96,6 +99,11 @@ const home: Home = {
   course: null,
   activity: [],
   weekXp: 0,
+  progress: [],
+  ledger: [],
+  ledgerMore: false,
+  dayXp: 0,
+  dayXpCap: 400,
   roadmap: null,
   goal: null,
 };
@@ -402,6 +410,40 @@ describe("Coach", () => {
     second?.({ items: [], meta: { total: 60, page: 2, limit: 20 } }); // the old answer arrives late
     await flush();
     expect(t.page.textContent).toContain("1/60 buổi");
+  });
+
+  it("the XP history on home brings older lines with Xem thêm, keeping the ones shown", async () => {
+    const entry = (n: number) => ({
+      lessonId: null,
+      reason: "mission_done",
+      detail: "",
+      delta: n,
+      applied: n,
+      levelAfter: 1,
+      xpAfter: n,
+      at: "2026-12-01T03:00:00+00:00",
+    });
+    const five = [1, 2, 3, 4, 5].map(entry);
+    const older = Array.from({ length: 20 }, (_, i) => entry(100 + i));
+    const game = vi
+      .fn()
+      .mockResolvedValueOnce({ summary: home.game, badges: [], ledger: older, quest: null })
+      .mockResolvedValueOnce({ summary: home.game, badges: [], ledger: [entry(900)], quest: null });
+    const withBook = { ...home, totalLessons: 4, ledger: five, ledgerMore: true };
+    const t = setup({ saved: "p1", api: { home: vi.fn(async () => withBook), game } });
+    t.coach.start();
+    await flush();
+    const rows = () => t.page.querySelectorAll("[data-testid=xp-history] tbody tr").length;
+    expect(rows()).toBe(5);
+    t.click("[data-testid=xp-book] [data-testid=load-more]");
+    await flush();
+    expect(game).toHaveBeenLastCalledWith("p1", 20, 5); // after the five that are shown
+    expect(rows()).toBe(25);
+    t.click("[data-testid=xp-book] [data-testid=load-more]"); // a full page: more may wait
+    await flush();
+    expect(game).toHaveBeenLastCalledWith("p1", 20, 25);
+    expect(rows()).toBe(26);
+    expect(t.page.querySelector("[data-testid=xp-book] [data-testid=load-more]")).toBeNull();
   });
 
   it("switches profile from the rail and sees all lessons from home", async () => {

@@ -5,13 +5,13 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import asdict
 
-from tutor.learner.missions import Mission, MissionStatus
+from tutor.learner.missions import MAX_TRIES, Mission, MissionStatus
 from tutor.learner.roadmap import Progress
 from tutor.store.db import Database
 
 _MISSION_COLUMNS = (
     "id, profile_id, type, title_en, title_vi, created_at, skill_id, brief_en, why_vi, source,"
-    " status, lesson_id, kind, band, xp, due_on, target_skill, slot"
+    " status, lesson_id, kind, band, xp, due_on, target_skill, slot, tries"
 )
 
 
@@ -69,13 +69,20 @@ class SqliteRoadmapRepository:
 
     async def claim(self, mission_id: str, lesson_id: str) -> bool:
         """Make an open mission this lesson's, in one step: two lessons can never both get it,
-        and a mission that is done, failed or in use is never played again."""
+        and a mission that is done, in use or failed for the last time is never played again.
+        Open: never played, or failed with a try left (learner/missions.py MAX_TRIES)."""
         sql = (
             "UPDATE missions SET status = 'active', lesson_id = ? WHERE id = ?"
-            " AND status = 'suggested'"
+            " AND (status = 'suggested' OR (status = 'failed' AND tries > 0 AND tries < ?))"
         )
-        changed = await self._db.call(lambda c: c.execute(sql, (lesson_id, mission_id)).rowcount)
+        args = (lesson_id, mission_id, MAX_TRIES)
+        changed = await self._db.call(lambda c: c.execute(sql, args).rowcount)
         return bool(changed)
+
+    async def add_try(self, mission_id: str) -> None:
+        """One more try that was judged "not passed"."""
+        sql = "UPDATE missions SET tries = tries + 1 WHERE id = ?"
+        await self._db.call(lambda c: c.execute(sql, (mission_id,)))
 
     async def trim_suggested(self, profile_id: str, keep: int) -> None:
         """Forget old ideas; the missions of a day are kept (the XP ledger points at them)."""

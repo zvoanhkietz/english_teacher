@@ -221,6 +221,19 @@ class SqliteGameRepository:
         row = await self._db.call(lambda c: c.execute(sql, (profile_id, since)).fetchone())
         return int(row["xp"])
 
+    async def moves_since(self, profile_id: str, since: str) -> tuple[tuple[str, int], ...]:
+        """(when, XP applied) of every line of the book written since `since`, oldest first."""
+        sql = (
+            "SELECT created_at, delta_applied FROM xp_events WHERE profile_id = ?"
+            " AND created_at >= ? ORDER BY id"
+        )
+        rows = await self._db.call(lambda c: c.execute(sql, (profile_id, since)).fetchall())
+        return tuple((str(r["created_at"]), int(r["delta_applied"])) for r in rows)
+
+    async def count_ledger(self, profile_id: str) -> int:
+        sql = "SELECT COUNT(*) FROM xp_events WHERE profile_id = ?"
+        return int(await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchone()[0]))
+
     async def reasons_xp(
         self, profile_id: str, reasons: tuple[str, ...], start: str, end: str
     ) -> int:

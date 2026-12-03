@@ -26,6 +26,7 @@ from tutor.learner.missions import (
     DailyHints,
     Mission,
     MissionStatus,
+    can_retry,
     drill_for,
     from_starter,
     mission_text,
@@ -300,7 +301,9 @@ class RoadmapService:
         if mission is None or mission.profile_id != profile.id:
             log.warning("roadmap.unknown_mission", mission=mission_id[:12])
             return None
-        if mission.status != "suggested":  # done or in use: never rewarded twice
+        # done or in use: never rewarded twice; failed with a try left: once more, on its day
+        again = can_retry(mission) and mission.due_on in (None, self.today())
+        if mission.status != "suggested" and not again:
             log.warning("roadmap.mission_not_open", mission=mission_id[:12], status=mission.status)
             return None
         kind = mission_kind(mission.type, mission.kind)
@@ -374,6 +377,8 @@ class RoadmapService:
             return  # a conversation not graded yet: decide when it is
         elif judged is not None:
             status = "done" if judged.passed else "failed"
+            if not judged.passed:  # counts towards the one more try a failed mission gets
+                await self._repo.add_try(mission.id)
         else:  # a mission from before missions had a band
             status = "failed" if outcome.ai and outcome.ai.mission_done is False else "done"
         await self._repo.set_status(mission.id, status)

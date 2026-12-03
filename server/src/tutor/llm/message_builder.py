@@ -28,6 +28,8 @@ class TurnContext:
     fluency: str | None = None
     camera: str | None = None
     image_attached: bool = False
+    # her fixed opening words, already heard by the learner (session/reducer.py ready check)
+    opened: str | None = None
 
 
 def escape(text: str) -> str:
@@ -71,6 +73,12 @@ def render_ctx(ctx: TurnContext) -> str:
             " for a word). Reply in at most 8 words, in English: help them finish (echo their last"
             " words as a question, or offer the word they may need). No correction, no new"
             " question, no <vi>."
+        )
+    if ctx.opened:
+        lines.append(
+            f'opened: you have already said "{escape(ctx.opened)}" and what follows is their'
+            " answer. Do not say hello again and do not ask again whether they are ready:"
+            " welcome them in a few words, then begin the lesson as for lesson_start."
         )
     if ctx.your_look:
         lines.append(f"your_look: {escape(ctx.your_look)}")

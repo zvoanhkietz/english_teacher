@@ -26,6 +26,12 @@ const serverJson = z.discriminatedUnion("type", [
     rounds: z.number().default(0),
   }),
   z.object({ type: z.literal("state"), state: phase }),
+  // what Emma is waiting for: an answer to "are you ready?", a sign that they are still there,
+  // or nothing more (she is leaving); null: nothing special
+  z.object({
+    type: z.literal("lesson.wait"),
+    what: z.enum(["ready", "answer", "bye"]).nullable().default(null),
+  }),
   z.object({
     type: z.literal("stt.result"),
     utteranceId: z.string(),

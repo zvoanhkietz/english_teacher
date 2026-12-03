@@ -8,13 +8,29 @@ from itertools import pairwise
 from typing import Any
 
 from tutor.audio.speech_stats import SpeechStats, speech_stats
+from tutor.llm.fixed_reply import (
+    AWAY_GOODBYE,
+    EMPTY_LESSON_GOODBYE,
+    NOT_READY_GOODBYE,
+    READY_NUDGE,
+    STILL_THERE,
+    as_spoken,
+    ready_question,
+)
 from tutor.llm.message_builder import TurnContext
 from tutor.llm.vision_policy import VisionInputs, should_attach
-from tutor.protocol import BargeConfirm, StateMsg, TurnEnd, TurnPending, VisionRequest
+from tutor.protocol import (
+    BargeConfirm,
+    LessonWait,
+    StateMsg,
+    TurnEnd,
+    TurnPending,
+    VisionRequest,
+)
 from tutor.session import effects as fx
 from tutor.session import events as ev
 from tutor.session.patience import cue_text, ends_on_filler, patience, wants_cue, with_pause
-from tutor.session.state import Phase, SessionState, Utterance
+from tutor.session.state import Phase, SessionState, Utterance, Waiting
 
 Result = tuple[SessionState, tuple[fx.Effect, ...]]
 
@@ -50,9 +66,10 @@ def _ctx(state: SessionState, now: float, utterances: tuple[Utterance, ...] = ()
         unclear_words=unclear,
         interrupted_after=state.interrupted_after,
         resumed=state.resumed,
-        profile=state.profile if state.turn_id == 0 else None,
-        your_look=state.look if state.turn_id == 0 else None,
-        mission=state.mission if state.turn_id == 0 else None,
+        profile=None if state.briefed else state.profile,
+        your_look=None if state.briefed else state.look,
+        mission=None if state.briefed else state.mission,
+        opened=None if state.briefed else state.greeted,
         camera=_camera_line(state),
     )
 
@@ -77,7 +94,8 @@ def _attach_image(
             has_frame=state.has_frame,
             frames_sent=state.frames_sent,
             turns_since_frame=since,
-            is_lesson_start=event == "lesson_start",
+            # her first turn with Claude greets them, also when it answers "I'm ready"
+            is_lesson_start=event == "lesson_start" or not state.briefed,
             look_requested=state.look_requested,
             scene_changed=state.frame_scene_changed,
             learner_text=learner_text,
@@ -94,9 +112,13 @@ def _start_teacher_turn(
     event_seconds: float | None = None,
     started_from: float | None = None,
     cut_short: bool = False,
+    fixed: str | None = None,
+    why: str = "",
 ) -> Result:
+    """Her next turn. With `fixed` words Claude is not asked: no photo, and she is not yet
+    told who the learner is (that goes with the first turn Claude answers)."""
     turn_id = state.turn_id + 1
-    attach = _attach_image(state, turn_id, learner_text, event)
+    attach = fixed is None and _attach_image(state, turn_id, learner_text, event)
     ctx = replace(_ctx(state, now, state.utterances), image_attached=attach, cut_short=cut_short)
     seconds, mean_p, speech_started = _speech_stats(state.utterances if learner_text else ())
     effect = fx.RunTeacherTurn(
@@ -112,6 +134,8 @@ def _start_teacher_turn(
         learner_started_at=speech_started,
         utterance_ids=tuple(u.utterance_id for u in state.utterances) if learner_text else (),
         learner_speech=_fluency(state.utterances) if learner_text else None,
+        fixed=fixed,
+        why=why,
     )
     state = replace(
         state,
@@ -131,13 +155,40 @@ def _start_teacher_turn(
             look_requested=False,
             frame_scene_changed=False,
         )
+    shown: tuple[fx.Effect, ...] = ()
+    if fixed is None:  # Claude answers: she knows the learner now, and waits for nothing
+        state = replace(state, briefed=True, awaiting_ready=False, greeted=None)
+        state, shown = _waiting(state, None)
     state, phase_fx = _phase(state, "thinking")
     return state, (
         fx.CancelTimer(fx.SILENCE_TIMER),
         fx.CancelTimer(fx.FORCE_COMMIT_TIMER),
         effect,
         *phase_fx,
+        *shown,
     )
+
+
+def _waiting(state: SessionState, what: Waiting | None) -> Result:
+    """Tell the learner's screen what she is waiting for (only when it changes)."""
+    if state.waiting == what:
+        return state, ()
+    return replace(state, waiting=what), (fx.SendClient(LessonWait(what=what)),)
+
+
+def _nudge_limit(state: SessionState) -> int:
+    """How often she asks into the silence: once for "are you ready?", else as the rules say."""
+    return 1 if state.awaiting_ready else state.rules.max_silence_nudges
+
+
+def _silence_wait(state: SessionState) -> float:
+    """How long the next silence may last before she does something about it."""
+    rules = state.rules
+    if rules.leave_after_s is not None and state.silence_nudges >= _nudge_limit(state):
+        return rules.leave_after_s  # her last question is out: the wait before she leaves
+    if state.awaiting_ready and state.silence_nudges == 0:
+        return rules.ready_wait_s
+    return rules.silence_nudge_s
 
 
 def _speech_stats(utts: tuple[Utterance, ...]) -> tuple[float, float | None, float | None]:
@@ -323,7 +374,7 @@ def _back_to_listening(state: SessionState) -> Result:
     state, phase_fx = _phase(state, "listening")
     if state.holding:
         return state, phase_fx
-    return state, (*phase_fx, fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s))
+    return state, (*phase_fx, fx.StartTimer(fx.SILENCE_TIMER, _silence_wait(state)))
 
 
 # ---------- handlers ----------
@@ -344,8 +395,17 @@ def _lesson_started(state: SessionState, e: ev.LessonStarted) -> Result:
         face_present=state.face_present,
         looking_at_screen=state.looking_at_screen,
     )
-    fresh, effects = _start_teacher_turn(fresh, e.now, event="lesson_start")
-    return fresh, (fx.StartLlm(), *effects)
+    if not state.rules.ready_check:
+        fresh, effects = _start_teacher_turn(fresh, e.now, event="lesson_start")
+        return fresh, (fx.StartLlm(), *effects)
+    # fixed words first: Claude is asked nothing until somebody answers
+    question = ready_question(e.name)
+    fresh = replace(fresh, awaiting_ready=True, greeted=question)
+    fresh, effects = _start_teacher_turn(
+        fresh, e.now, event="ready", fixed=as_spoken(question), why="ready"
+    )
+    fresh, shown = _waiting(fresh, "ready")
+    return fresh, (fx.StartLlm(), *effects, *shown)
 
 
 # stop pressed again this long after the first press: end now, without the goodbye being heard
@@ -376,8 +436,35 @@ def _lesson_end(state: SessionState, e: ev.LessonEndRequested) -> Result:
         holding=False,
         cued=False,
     )
-    state, effects = _start_teacher_turn(state, e.now, event="lesson_end")
+    # nobody spoke: nothing to recap, so the goodbye is fixed words (Claude is not asked)
+    nobody = state.learner_turns == 0
+    state, effects = _start_teacher_turn(
+        state,
+        e.now,
+        event="lesson_end",
+        fixed=EMPTY_LESSON_GOODBYE if nobody else None,
+        why="nobody spoke" if nobody else "",
+    )
     return state, (*cancel, fx.DropAudio(ids), *effects)
+
+
+def _leave(state: SessionState, now: float, words: str, why: str) -> Result:
+    """Nobody answers: she says goodbye in fixed words and the lesson closes once they have
+    played, as if stop had been pressed."""
+    ids = tuple(u.utterance_id for u in state.utterances)
+    state = replace(
+        state,
+        ending=True,
+        ending_since=now,
+        utterances=(),
+        score=None,
+        forced=False,
+        holding=False,
+        cued=False,
+    )
+    state, effects = _start_teacher_turn(state, now, event="lesson_end", fixed=words, why=why)
+    state, shown = _waiting(state, "bye")
+    return state, (fx.DropAudio(ids), *effects, *shown)
 
 
 def _teacher_said_goodbye(state: SessionState, e: ev.TeacherSaidGoodbye) -> Result:
@@ -561,7 +648,7 @@ def _speech_discarded(state: SessionState, e: ev.SpeechDiscarded) -> Result:
         left = max(0.3, min(state.rules.short_turn_wait_s, state.rules.force_commit_s - waited))
         return state, (fx.StartTimer(fx.FORCE_COMMIT_TIMER, round(left, 2)),)
     if state.phase == "listening" and not state.teacher_busy:
-        return state, (fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s),)
+        return state, (fx.StartTimer(fx.SILENCE_TIMER, _silence_wait(state)),)
     return state, ()
 
 
@@ -613,7 +700,9 @@ def _hint(state: SessionState, e: ev.HintRequested) -> Result:
         or state.phase != "listening"
     ):
         return state, ()
-    return _start_teacher_turn(replace(state, silence_nudges=0), e.now, event="hint")
+    # pressed instead of answering "are you ready?": they are there, so she begins
+    event = "lesson_start" if state.awaiting_ready else "hint"
+    return _start_teacher_turn(replace(state, silence_nudges=0), e.now, event=event)
 
 
 def _hold(state: SessionState, e: ev.HoldChanged) -> Result:
@@ -629,7 +718,7 @@ def _hold(state: SessionState, e: ev.HoldChanged) -> Result:
         if committed.utterances and not any(isinstance(x, fx.StartTimer) for x in effects):
             return committed, (*effects, _wait(committed, state.rules.force_commit_s))
         return committed, effects
-    return state, (fx.StartTimer(fx.SILENCE_TIMER, state.rules.silence_nudge_s),)
+    return state, (fx.StartTimer(fx.SILENCE_TIMER, _silence_wait(state)),)
 
 
 def _practice(state: SessionState, e: ev.PracticeChanged) -> Result:
@@ -637,18 +726,32 @@ def _practice(state: SessionState, e: ev.PracticeChanged) -> Result:
 
 
 def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
-    if (
-        state.holding
-        or state.phase != "listening"
-        or state.utterances
-        or state.teacher_busy
-        or state.silence_nudges >= state.rules.max_silence_nudges
-    ):
+    """Nobody speaks. First she helps (Claude: a simpler question), then she asks whether they
+    are still there (fixed words), and after one more wait she says goodbye and the lesson
+    closes. Before anybody has answered "are you ready?" it is all fixed words."""
+    if state.holding or state.phase != "listening" or state.utterances or state.teacher_busy:
         return state, ()
-    state = replace(state, silence_nudges=state.silence_nudges + 1)
-    return _start_teacher_turn(
-        state, e.now, event="silence", event_seconds=state.rules.silence_nudge_s
-    )
+    leaves = state.rules.leave_after_s is not None
+    if state.silence_nudges >= _nudge_limit(state):
+        if not leaves:
+            return state, ()
+        if state.awaiting_ready:
+            return _leave(state, e.now, NOT_READY_GOODBYE, "not ready")
+        return _leave(state, e.now, AWAY_GOODBYE, "away")
+    asked = state.silence_nudges + 1
+    state = replace(state, silence_nudges=asked)
+    seconds = state.rules.silence_nudge_s
+    if state.awaiting_ready:
+        return _start_teacher_turn(
+            state, e.now, event="silence", event_seconds=seconds, fixed=READY_NUDGE, why="ready"
+        )
+    if leaves and asked == _nudge_limit(state) and asked > 1:
+        state, effects = _start_teacher_turn(
+            state, e.now, event="silence", event_seconds=seconds, fixed=STILL_THERE, why="silent"
+        )
+        state, shown = _waiting(state, "answer")
+        return state, (*effects, *shown)
+    return _start_teacher_turn(state, e.now, event="silence", event_seconds=seconds)
 
 
 def _camera_off(state: SessionState, _: ev.CameraOff) -> Result:
@@ -684,7 +787,7 @@ def _face(state: SessionState, e: ev.FaceObserved) -> Result:
     effects: tuple[fx.Effect, ...] = (fx.CancelTimer(fx.FACE_AWAY_TIMER),)
     if state.face_left_reported:
         state = replace(state, face_left_reported=False)
-        if _idle_for_event(state):
+        if _idle_for_event(state) and not state.awaiting_ready:
             state, turn = _start_teacher_turn(state, e.now, event="face_returned")
             return state, (*effects, *turn)
     return state, effects
@@ -692,6 +795,8 @@ def _face(state: SessionState, e: ev.FaceObserved) -> Result:
 
 def _face_away(state: SessionState, e: ev.FaceAwayTimeout) -> Result:
     if state.face_present is not False or state.face_left_reported or not _idle_for_event(state):
+        return state, ()
+    if state.awaiting_ready:  # she has not begun: the question "are you ready?" covers it
         return state, ()
     state = replace(state, face_left_reported=True)
     return _start_teacher_turn(state, e.now, event="face_left")

@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     force_commit_silence_s: float = 1.2
     silence_nudge_s: float = 10.0
     max_silence_nudges: int = 2
+    # Emma opens with "Are you ready to start?" in fixed words; Claude is asked nothing until
+    # the learner answers. Nobody answers (then, or later in the lesson): she asks again, says
+    # goodbye and the lesson closes by itself (session/reducer.py)
+    ready_check: bool = True
+    ready_wait_s: float = 15.0
+    leave_after_s: float | None = 30.0  # None: a silent lesson stays open
     min_utterance_s: float = 0.3
     no_speech_drop: float = 0.6
     compression_ratio_drop: float = 2.4

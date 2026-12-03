@@ -22,6 +22,8 @@ const mission = (patch: Partial<Mission> = {}): Mission => ({
   dueOn: "2026-12-02",
   slot: 1,
   targetSkill: "",
+  tries: 0,
+  canRetry: false,
   ...patch,
 });
 const drill = mission({ id: "m0", type: "shadowing", kind: "drill", xp: 40, slot: 0 });
@@ -48,15 +50,93 @@ const game = {
   totalXp: 1090,
 };
 
+describe("a failed mission, and a day with nothing left to do", () => {
+  const on = () => ({ onStartTopic: vi.fn(), onSkipTopic: vi.fn() });
+
+  it("a mission that failed once can be tried again, but not skipped", () => {
+    const again = mission({ status: "failed", tries: 1, canRetry: true });
+    const vm = todayView([drill, again, review]);
+    const card = vm.cards.find((c) => c.id === "m1");
+    expect(card).toMatchObject({
+      state: "retry",
+      stateText: "Chưa đạt · còn 1 lần làm lại",
+      canStart: true,
+      startLabel: "Làm lại",
+      canSkip: false,
+    });
+    expect(vm.closed).toEqual([]); // it is still open
+    const handlers = on();
+    const root = todaySection(vm, handlers);
+    const article = root.querySelector("article[data-topic=m1]") as HTMLElement;
+    expect(article.querySelector(".topic-skip")).toBeNull();
+    const retry = article.querySelector("[data-testid=topic-retry]") as HTMLButtonElement;
+    expect(retry.textContent).toBe("Làm lại");
+    retry.click();
+    expect(handlers.onStartTopic).toHaveBeenCalledWith("m1");
+  });
+
+  it("failed twice it is over: a line, no card", () => {
+    const over = mission({ status: "failed", tries: 2, canRetry: false });
+    const vm = todayView([drill, over, review]);
+    expect(vm.cards.map((c) => c.id)).toEqual(["m0", "m2"]);
+    expect(vm.closed).toEqual([
+      { id: "m1", title: "Cuối tuần vừa rồi", passed: false, text: "Chưa đạt" },
+    ]);
+  });
+
+  it("when no mission is open any more the cards give way to a congratulation", () => {
+    const all = [drill, mission(), review].map((m) => ({ ...m, status: "done" }));
+    const vm = todayView(all, { earned: 150, cap: 400 });
+    expect(vm.cards).toEqual([]);
+    expect(vm.finished).toMatchObject({ glad: true });
+    expect(vm.finished?.title).toBe("Chúc mừng, bạn đã xong nhiệm vụ hôm nay!");
+    expect(vm.finished?.text).toContain("Đạt 3/3 nhiệm vụ, +150 XP");
+    expect(vm.finished?.text).toContain("ngày mai");
+    const root = todaySection(vm, on());
+    expect(root.querySelector("[data-testid=today-finished]")?.textContent).toContain("Chúc mừng");
+    expect(root.querySelector(".topic-grid")).toBeNull(); // nothing left to start
+    expect(root.querySelectorAll("[data-testid=today-closed] li")).toHaveLength(3);
+  });
+
+  it("a day in which nothing was passed is not congratulated", () => {
+    const none = [drill, mission(), review].map((m) => ({ ...m, status: "failed", tries: 2 }));
+    const vm = todayView(none, { earned: 0, cap: 400 });
+    expect(vm.finished).toMatchObject({ glad: false, title: "Hôm nay bạn đã làm hết nhiệm vụ" });
+  });
+
+  it("a mission being graded keeps the day open", () => {
+    const vm = todayView([
+      { ...drill, status: "done" },
+      mission({ status: "active" }),
+      { ...review, status: "done" },
+    ]);
+    expect(vm.finished).toBeNull();
+    expect(vm.cards.map((c) => c.state)).toEqual(["active"]);
+  });
+
+  it("the day's XP is full: no more missions are offered, whatever is still open", () => {
+    const vm = todayView([drill, mission(), review], { earned: 400, cap: 400 });
+    expect(vm.cards).toEqual([]);
+    expect(vm.finished?.title).toBe("Bạn đã đạt mức XP tối đa của hôm nay!");
+    expect(vm.finished?.text).toContain("400 XP");
+    expect(todayView([drill], { earned: 399, cap: 400 }).finished).toBeNull();
+    expect(todayView([drill], { earned: 500, cap: 0 }).finished).toBeNull(); // no cap known
+  });
+});
+
 describe("the day's three missions", () => {
   it("shows each mission with what it pays and whether it was done", () => {
     const vm = todayView([review, mission({ status: "done" }), drill]);
-    // in the order of the day: drill, roadmap station, review
+    // the open ones, in the order of the day: drill, (roadmap station: done), review
     expect(vm.cards.map((c) => [c.id, c.kind, c.xpText, c.stateText, c.canStart])).toEqual([
       ["m0", "Nói theo", "+40 XP", "Chưa làm", true],
-      ["m1", "Trò chuyện", "+70 XP", "Đã đạt", false],
       ["m2", "Phản xạ nhanh", "+40 XP", "Chưa làm", true],
     ]);
+    // the one that is over left the cards: it is a line under them
+    expect(vm.closed).toEqual([
+      { id: "m1", title: "Cuối tuần vừa rồi", passed: true, text: "Đã đạt +70 XP" },
+    ]);
+    expect(vm.finished).toBeNull();
     expect([vm.doneText, vm.bonusText, vm.bonusEarned]).toEqual([
       "1/3 nhiệm vụ",
       "Đủ cả ba: +30 XP",
@@ -71,7 +151,9 @@ describe("the day's three missions", () => {
     const root = todaySection(todayView([drill, failed, grading]), on);
     expect(root.querySelector("h2")?.textContent).toBe("Hôm nay");
     expect(root.querySelectorAll("[data-testid=topic-start]")).toHaveLength(1);
-    const card = root.querySelector("[data-topic=m1]") as HTMLElement;
+    // failed for good: no card any more, a line among the missions that are over
+    expect(root.querySelector("article[data-topic=m1]")).toBeNull();
+    const card = root.querySelector("[data-testid=today-closed] [data-topic=m1]") as HTMLElement;
     expect(card.textContent).toContain("Chưa đạt");
     expect(card.querySelector("button")).toBeNull(); // neither start nor skip
     expect(root.querySelector("[data-topic=m2]")?.textContent).toContain("Đang chấm");
@@ -90,7 +172,7 @@ describe("the day's three missions", () => {
     expect(root.querySelector("button")).toBeNull();
     // one was skipped: it is not replaced, so the set can not be completed today
     const two = todayView([drill, mission({ status: "done" }), { ...review, status: "skipped" }]);
-    expect(two.cards).toHaveLength(2);
+    expect([two.cards.length, two.closed.length]).toEqual([1, 1]);
     expect(two.bonusEarned).toBe(false);
     expect(two.bonusText).toContain("không có thưởng đủ bộ");
   });

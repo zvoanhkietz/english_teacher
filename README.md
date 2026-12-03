@@ -22,7 +22,7 @@ Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Clau
 | Màn hình | Có gì |
 |---|---|
 | Chọn hồ sơ | Mỗi người (ví dụ bố và con) một hồ sơ trên máy, không mật khẩu |
-| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung, vòng ngưỡng để thi trên radar) và thẻ **Nỗ lực** (con rồng của bạn, thanh XP "Fledgling · Lv 6/10", nhiệm vụ tuần) tách riêng; thẻ **Thi lên giai đoạn mới** (còn thiếu gì, nút vào thi); ba nhiệm vụ "Hôm nay" kèm XP và trạng thái; bài xếp lớp cho hồ sơ mới; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit (icon đồng xu) trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
+| Trang chủ | Thẻ **Năng lực** (sáu kỹ năng, mức chung, vòng ngưỡng để thi trên radar) và thẻ **Nỗ lực** (con rồng của bạn, thanh XP "Fledgling · Lv 6/10", nhiệm vụ tuần) tách riêng; thẻ **Thi lên giai đoạn mới** (còn thiếu gì, nút vào thi); ba nhiệm vụ "Hôm nay" kèm XP và trạng thái (nhiệm vụ đã xong rời khỏi các thẻ thành một dòng bên dưới; hết nhiệm vụ mở, hoặc đủ trần XP của ngày, thì các thẻ nhường chỗ cho lời chúc mừng và hẹn ngày mai); thẻ **Động lực và trình độ** (XP được và mất mỗi ngày trong 14 ngày, và ngay dưới là trình độ chung trên thang A1 → C2 theo cùng các ngày đó); thẻ **Lịch sử XP** (5 dòng cộng trừ gần nhất, có ngày giờ và lý do, "Xem thêm" để xem cũ hơn); điểm buổi gần nhất kèm thanh điểm từng hạng mục; bài xếp lớp cho hồ sơ mới; thẻ mục tiêu; thẻ **Khoá học** (quỹ còn lại, nhiệm vụ đã đạt, thi cuối khoá, gia hạn); số credit (icon đồng xu) trên thanh trên cùng; 7 ngày gần nhất; buổi gần nhất |
 | Buổi học | Cuộc gọi với Emma; thẻ nhiệm vụ phía trên nhân vật (ẩn được); thanh tiến độ buổi; nút Gợi ý; kết thúc sớm thì app hỏi lại và nói rõ sẽ mất gì. Khi **thi**: khung chat bị khoá ở trạng thái đóng và không có gợi ý |
 | Báo cáo buổi | Vòng điểm tổng; nhiệm vụ ĐẠT hay CHƯA ĐẠT so với ngưỡng; từng kỹ năng thay đổi bao nhiêu điểm và vì bằng chứng nào; điểm nổi bật và việc cần luyện; sổ XP của buổi; huy hiệu mới; chi tiết và lời thoại gập lại |
 | Lộ trình | Con đường zigzag từ trên xuống, 32 kỹ năng nghe–nói từ A1 đến B2; mỗi đoạn đường là một giai đoạn của con rồng (Hatchling → Fledgling → Flyer → Soarer → Legend) kèm tên và ý nghĩa; mỗi kỹ năng đầy dần theo điểm, đạt 70 là xong; bấm một kỹ năng để chọn kiểu luyện |
@@ -104,6 +104,7 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 | Nhiệm vụ tuần (đủ số ngày cam kết, 2 nhiệm vụ đạt và 4 phút nói cho mỗi ngày đó) | +200 |
 | Nói tự do không có nhiệm vụ | 1 XP mỗi 20 giây bạn nói, tối đa 30 mỗi ngày |
 | Nhiệm vụ không đạt / bỏ dở | −30% / −50% XP của nhiệm vụ đó |
+| Làm lại nhiệm vụ không đạt | một lần, trong ngày của nhiệm vụ: đạt thì nhận XP của nhiệm vụ một lần, phần đã trừ của lần trượt không hoàn; trượt lần hai thì bị trừ thêm một lần và nhiệm vụ đóng (`MAX_TRIES` trong `server/src/tutor/learner/missions.py`) |
 | Tuần học thiếu so với cam kết | −40 mỗi ngày thiếu, −100 vì hụt nhiệm vụ tuần |
 
 - **Càng giỏi càng khó.** Điều kiện đạt lấy theo mức của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
@@ -169,6 +170,14 @@ Cử chỉ và cảm xúc đến từ hai nguồn: thẻ `<mood/>`, `<gesture/>`
 Thêm nhân vật Live2D khác (mua hoặc thuê vẽ, file `.model3.json` + thư mục đi kèm): chép vào `web/public/live2d/Ten/`, rồi thêm vào `AVATARS` trong `web/src/config.ts`:
 `ten: { label: "Tên", url: "/live2d/Ten/Ten.model3.json", framing: { fill: 1.9, top: 0.03, gestures: {} } }`.
 `fill` > 1 là phóng to để cắt ngang eo (khung gọi video); `gestures` gán tên cử chỉ tay (`wave`, `thumbup`, `index`, `open`, `shrug`…) vào số thứ tự động tác trong nhóm `TapBody`. Nhân vật cần tham số chuẩn `ParamAngleX/Y/Z`, `ParamBodyAngleX/Y/Z`, `ParamMouthOpenY`, `ParamMouthForm`.
+
+## Emma chờ ai, và khi nào tự đóng buổi học
+
+Bên phải đầu Emma có một đám mây cho biết cô đang làm gì và bạn làm được gì: đang nói, đang nghĩ, đến lượt bạn, đang nghe bạn, chờ bạn nghĩ ("Đợi đã"), "Sẵn sàng chưa?", "Bạn còn đó không?", "Hẹn gặp lại!". Đám mây hiện cả khi khung chat đóng và trên điện thoại; nó chỉ nêu trạng thái, không hiện lời của bài học (`web/src/ui/head-cue.ts`).
+
+Buổi học mở đầu bằng câu có sẵn "Hi …! Are you ready to start?". Claude chưa được hỏi gì cho tới khi học viên trả lời (nói gì cũng được, hoặc bấm Gợi ý); lúc đó Emma mới chào theo hồ sơ và vào bài. Không ai trả lời sau 15 giây: Emma hỏi lại một lần, chờ thêm 30 giây rồi chào "we will meet again later" và buổi học tự đóng, không tốn token nào. Nhiệm vụ của buổi như vậy không bị tính là bỏ cuộc (dưới 2 phút và chưa nói câu nào).
+
+Giữa buổi mà học viên im lặng: sau 10 giây Emma gợi ý bằng câu hỏi dễ hơn (Claude), 10 giây nữa cô hỏi "Are you still there?" (câu có sẵn), thêm 30 giây thì chào và buổi học tự đóng, được lưu và chấm như khi bấm dừng. Nút "Đợi đã" tạm ngừng việc này. Chỉnh bằng `TUTOR_READY_CHECK`, `TUTOR_READY_WAIT_S`, `TUTOR_SILENCE_NUDGE_S`, `TUTOR_LEAVE_AFTER_S`.
 
 ## Tiết kiệm token
 

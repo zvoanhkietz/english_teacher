@@ -35,10 +35,13 @@ import {
 } from "../ui/exams";
 import { type LineIcon, lineIcon } from "../ui/icons";
 import { infoTip, TERMS } from "../ui/info-tip";
+import { type ProgressView, progressBody, progressView } from "../ui/progress-chart";
 import { type XpBarView, xpBarView } from "../ui/xp";
+import { type XpHistoryView, xpHistoryBody, xpHistoryView } from "../ui/xp-history";
 import { type LessonRow, lessonRow } from "./format";
 import { LEVELS, type LevelInfo, levelInfo } from "./levels";
 import { errorBox } from "./profiles";
+import { allBars, meter, type ScoreBar } from "./report";
 
 export interface StatTile {
   readonly key: string;
@@ -126,12 +129,17 @@ export interface HomeViewModel {
   readonly breakthrough: BreakthroughView | null;
   /** The course card: none yet (how it works), or the running course. */
   readonly course: CourseCardView | null;
-  /** The newest graded lesson: its score and what to practise next. */
+  /** The newest graded lesson: its score, what it is made of and what to practise next. */
   readonly last: {
     readonly id: string;
     readonly score: number;
     readonly focus: readonly string[];
+    readonly parts: readonly ScoreBar[];
   } | null;
+  /** The last days: XP won and lost, and the level beside it (null before the first lesson). */
+  readonly progress: ProgressView | null;
+  /** The newest lines of the XP book. */
+  readonly xpHistory: XpHistoryView | null;
 }
 
 /** Six skills, none measured yet (a server without competency, or a brand-new learner). */
@@ -223,6 +231,8 @@ function emptyView(error: string | null): HomeViewModel {
     breakthrough: null,
     course: null,
     last: null,
+    progress: null,
+    xpHistory: null,
   };
 }
 
@@ -258,14 +268,24 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
     canSeeAll: home.totalLessons > home.recentLessons.length,
     error,
     xp: home.game ? xpBarView(home.game) : null,
-    today: first || home.suggestions.length === 0 ? null : todayView(home.suggestions),
+    today:
+      first || home.suggestions.length === 0
+        ? null
+        : todayView(home.suggestions, { earned: home.dayXp, cap: home.dayXpCap }),
     effort: home.game && !first ? effortView(home.game, home.quest) : null,
     placement: placementCardView(home.exams),
     breakthrough: first ? null : breakthroughView(home.exams, home.game),
     course: home.balance === null ? null : courseCardView(home.course, home.balance),
     last: graded
-      ? { id: graded.id, score: Math.round(graded.overall ?? 0), focus: graded.focusVi }
+      ? {
+          id: graded.id,
+          score: Math.round(graded.overall ?? 0),
+          focus: graded.focusVi,
+          parts: allBars(graded.parts),
+        }
       : null,
+    progress: first || home.progress.length === 0 ? null : progressView(home.progress),
+    xpHistory: home.game && !first ? xpHistoryView(home.ledger, home.ledgerMore, now) : null,
   };
 }
 
@@ -276,6 +296,8 @@ export interface HomeHandlers {
   readonly onOpenLesson: (id: string) => void;
   readonly onSeeAll: () => void;
   readonly onRetry: () => void;
+  /** "Xem thêm" under the XP history: bring older lines. */
+  readonly onMoreXp?: () => void;
   readonly onRoadmap?: () => void;
   readonly onSetGoal?: () => void;
   /** Take the placement test. */
@@ -466,7 +488,7 @@ function lastCard(last: NonNullable<HomeViewModel["last"]>, onOpen: (id: string)
     lineIcon("chevron", 16),
   ]);
   open.addEventListener("click", () => onOpen(last.id));
-  return el("section", { class: "sheet last-lesson", "data-testid": "last-lesson" }, [
+  const blocks: Node[] = [
     el("div", { class: "score-ring", style: `--p:${last.score}` }, [
       el("strong", { text: String(last.score) }),
     ]),
@@ -479,8 +501,31 @@ function lastCard(last: NonNullable<HomeViewModel["last"]>, onOpen: (id: string)
           ])
         : el("p", { class: "last-focus", text: "Giữ phong độ nhé!" }),
     ]),
-    open,
-  ]);
+  ];
+  if (last.parts.length > 0) {
+    // what the score is made of, one bar a line
+    blocks.push(
+      el(
+        "div",
+        { class: "score-parts last-parts", "data-testid": "last-parts" },
+        last.parts.map((p) => meter(p.label, p.value)),
+      ),
+    );
+  }
+  blocks.push(open);
+  return el("section", { class: "sheet last-lesson", "data-testid": "last-lesson" }, blocks);
+}
+
+function progressCard(vm: ProgressView): HTMLElement {
+  return card("Động lực và trình độ", "trend", "teal", progressBody(vm), {
+    "data-testid": "progress",
+  });
+}
+
+function xpHistoryCard(vm: XpHistoryView, onMore?: () => void): HTMLElement {
+  return card("Lịch sử XP", "history", "sun", xpHistoryBody(vm, onMore), {
+    "data-testid": "xp-book",
+  });
 }
 
 /**
@@ -492,6 +537,8 @@ export function dashCards(vm: HomeViewModel, on: HomeHandlers): HTMLElement[] {
   const cards: HTMLElement[] = [competencyCard(vm.competency, vm.breakthrough?.threshold ?? null)];
   if (vm.last) cards.push(lastCard(vm.last, on.onOpenLesson));
   if (vm.effort) cards.push(effortCard(vm.effort));
+  if (vm.progress) cards.push(progressCard(vm.progress));
+  if (vm.xpHistory) cards.push(xpHistoryCard(vm.xpHistory, on.onMoreXp));
   if (vm.breakthrough) {
     cards.push(breakthroughCard(vm.breakthrough, () => on.onBreakthrough?.()));
   }

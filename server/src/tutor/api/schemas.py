@@ -17,6 +17,7 @@ from tutor.learner.competency import points
 from tutor.learner.competency_service import CompetencyView, SkillView
 from tutor.learner.curriculum import skill as find_skill
 from tutor.learner.effort import (
+    DAILY_HALF_XP,
     FLOORS,
     KIND_XP,
     WEEKLY_QUEST_XP,
@@ -32,9 +33,10 @@ from tutor.learner.effort import (
 from tutor.learner.exam_service import ExamsView
 from tutor.learner.game_service import GameView
 from tutor.learner.goal import GoalView
-from tutor.learner.missions import Mission
+from tutor.learner.missions import Mission, can_retry
 from tutor.learner.models import Lesson, Mistake, Profile, Turn
 from tutor.learner.notebook import Notebook
+from tutor.learner.progress import DayProgress
 from tutor.learner.report import CEFR_ORDER
 from tutor.learner.roadmap import RoadmapView
 from tutor.learner.service import HomeView, LessonDetail
@@ -125,11 +127,18 @@ class LessonOut(_Api):
     listening: float | None
     summary_vi: str | None
     focus_vi: tuple[str, ...]
+    parts: dict[str, int] = {}  # what the score is made of (fluency, accuracy, ...), 0..100
 
     @classmethod
     def of(cls, x: Lesson) -> LessonOut:
         ai = (x.report or {}).get("ai") or {}
+        scored = ((x.report or {}).get("scores") or {}).get("parts") or {}
         return cls(
+            parts={
+                str(name): round(max(0.0, min(100.0, float(value))))
+                for name, value in scored.items()
+                if isinstance(value, int | float)
+            },
             id=x.id,
             profile_id=x.profile_id,
             started_at=x.started_at,
@@ -187,6 +196,8 @@ class MissionOut(_Api):
     due_on: str | None  # set for the three missions of a day
     slot: int | None
     target_skill: str
+    tries: int = 0  # how often it was played and not passed
+    can_retry: bool = False  # failed, with one more try left
 
     @classmethod
     def of(cls, m: Mission) -> MissionOut:
@@ -199,6 +210,8 @@ class MissionOut(_Api):
             due_on=m.due_on,
             slot=m.slot,
             target_skill=m.target_skill,
+            tries=m.tries,
+            can_retry=can_retry(m),
             id=m.id,
             type=m.type,
             skill_id=m.skill_id,
@@ -500,6 +513,17 @@ class GoalOut(_Api):
         return cls(**{**asdict(g), "deadline": g.deadline.isoformat()})
 
 
+class DayProgressOut(_Api):
+    day: str
+    gained: int
+    lost: int
+    level: int | None  # overall level in points at the end of the day
+
+    @classmethod
+    def of(cls, d: DayProgress) -> DayProgressOut:
+        return cls(day=d.day.isoformat(), gained=d.gained, lost=d.lost, level=d.level)
+
+
 class HomeOut(_Api):
     profile: ProfileOut
     recent_lessons: tuple[LessonOut, ...]
@@ -516,10 +540,19 @@ class HomeOut(_Api):
     exams: ExamsOut | None
     course: CourseOut | None
     balance: int | None
+    progress: tuple[DayProgressOut, ...] = ()
+    ledger: tuple[LedgerOut, ...] = ()
+    ledger_more: bool = False
+    day_xp: int = 0  # mission and practice XP won today
+    day_xp_cap: int = DAILY_HALF_XP  # from here on today's missions pay nothing more
 
     @classmethod
     def of(cls, h: HomeView) -> HomeOut:
         return cls(
+            progress=tuple(DayProgressOut.of(d) for d in h.progress),
+            ledger=tuple(LedgerOut.of(r) for r in h.ledger),
+            ledger_more=h.ledger_more,
+            day_xp=h.day_xp,
             quest=QuestOut.of(h.quest, h.profile.commit_days) if h.quest else None,
             exams=ExamsOut.of(h.exams) if h.exams else None,
             course=CourseOut.running(h.course) if h.course else None,

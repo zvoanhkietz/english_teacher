@@ -239,3 +239,253 @@
   align-items: center;
   gap: 12px;
 }
+
+/* ---------- today: a mission to try again, the ones that are over, a finished day ---------- */
+.today-state.is-retry {
+  background: var(--coral-soft);
+  color: var(--bad);
+}
+
+.today-closed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-closed li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: 14px;
+}
+
+.today-closed li.is-done {
+  color: var(--good);
+}
+
+.today-closed li.is-failed {
+  color: var(--bad);
+}
+
+.today-closed-title {
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-closed-text {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.today-finished {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.today-finished h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.today-finished p {
+  margin: 0;
+}
+
+.today-finished-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.today-finished.glad .today-finished-icon {
+  background: var(--sun-soft);
+  color: var(--sun);
+}
+
+/* ---------- home: the XP book as a table ---------- */
+.xp-history {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.xp-history th {
+  padding: 4px 8px 6px 0;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.xp-history td {
+  padding: 8px 8px 8px 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.xp-history tr:last-child td {
+  border-bottom: 0;
+}
+
+.xp-history .xp-when {
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.xp-history .xp-note {
+  display: block;
+  font-size: 12.5px;
+}
+
+.xp-history .xp-delta {
+  padding-right: 0;
+  text-align: right;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xp-row.gain .xp-delta {
+  color: var(--good);
+}
+
+.xp-row.loss .xp-delta {
+  color: var(--bad);
+}
+
+.xp-row.none .xp-delta {
+  color: var(--muted);
+}
+
+/* ---------- home: XP per day, and the level beside it ---------- */
+.chart-title {
+  margin: 10px 0 2px;
+  font-size: 15px;
+}
+
+.chart-title:first-of-type {
+  margin-top: 0;
+}
+
+.progress-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.progress-chart .zero {
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.progress-chart .axis {
+  fill: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-chart .axis.today,
+.progress-chart .band-name {
+  fill: var(--ink);
+  font-weight: 700;
+}
+
+.progress-chart .gain {
+  fill: var(--good);
+}
+
+.progress-chart .loss {
+  fill: var(--bad);
+}
+
+.progress-chart .day:not(.today) .gain,
+.progress-chart .day:not(.today) .loss {
+  opacity: 0.75;
+}
+
+.progress-chart .band {
+  fill: var(--panel-2);
+}
+
+.progress-chart .band.alt {
+  fill: transparent;
+}
+
+.progress-chart .line {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.progress-chart .dot {
+  fill: var(--panel);
+  stroke: var(--violet);
+  stroke-width: 2;
+}
+
+.progress-chart .dot.today {
+  fill: var(--violet);
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  font-size: 12.5px;
+}
+
+.chart-legend .key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.chart-legend .key.gain {
+  background: var(--good);
+}
+
+.chart-legend .key.loss {
+  margin-left: 10px;
+  background: var(--bad);
+}
+
+/* the newest lesson's score, part by part */
+.last-lesson .last-parts {
+  grid-column: 1 / -1;
+  align-self: stretch; /* the card centres its ring; the bars take the whole width */
+  margin: 2px 0 0;
+}
+
+/* the charts are drawn 600 wide: on a phone their numbers would shrink to half that */
+@media (max-width: 760px) {
+  .progress-chart {
+    overflow: visible;
+  }
+
+  .progress-chart .axis {
+    font-size: 18px;
+  }
+}

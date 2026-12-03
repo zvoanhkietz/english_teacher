@@ -22,6 +22,7 @@ from tutor.learner.evidence import (
     lesson_evidence,
 )
 from tutor.learner.grading import GradeOutcome
+from tutor.learner.progress import AbilityStep
 from tutor.learner.repository import LessonRepository, ProfileRepository
 from tutor.learner.sqlite_competency import EvidenceRow, SqliteCompetencyRepository
 
@@ -125,6 +126,10 @@ class CompetencyService:
 
     async def lesson_evidence(self, lesson_id: str) -> tuple[EvidenceRow, ...]:
         return await self._repo.find_lesson_evidence(lesson_id)
+
+    async def steps(self, profile_id: str) -> tuple[AbilityStep, ...]:
+        """Where each piece of evidence left its skill, oldest first (the level over time)."""
+        return await self._repo.find_steps(profile_id)
 
     async def after_grade(self, outcome: GradeOutcome) -> None:
         lesson = outcome.lesson

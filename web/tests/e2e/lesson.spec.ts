@@ -67,8 +67,8 @@ test("a lesson: greeting, learner speaks, teacher corrects, lesson ends", async 
   await expect(page.locator(".app")).toHaveAttribute("data-chat", "closed");
   await expect(page.getByTestId("captions")).toBeHidden();
   await page.screenshot({ path: "test-results/chat-closed.png" });
+  await expect(page.getByTestId("head-cue")).toBeVisible(); // the cloud beside her head
   await page.getByTestId("chat-toggle").click();
-  await expect(page.getByTestId("head-cue")).toBeVisible(); // cue over her head with chat open
 
   // the turn bar shows whose turn it is
   await expect(page.getByTestId("turn")).toHaveAttribute("data-turn", /emma|you/);

@@ -46,6 +46,9 @@ class RunTeacherTurn:
     utterance_ids: tuple[str, ...] = ()
     # how fluently it was spoken, from the time of each word
     learner_speech: SpeechStats | None = None
+    # words she says without Claude being asked (None: Claude answers), and why
+    fixed: str | None = None
+    why: str = ""
 
 
 @dataclass(frozen=True, slots=True)

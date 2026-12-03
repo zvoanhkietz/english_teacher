@@ -22,6 +22,8 @@ if __name__ == "__main__":
         debug_audio_dir=None,
         db_path=None,  # in memory: every run starts with no profiles
         eval_min_turns=1,  # e2e lessons are short: grade them anyway
+        ready_check=False,  # the browser tests start with her greeting and never fall silent
+        leave_after_s=None,
         eval_min_seconds=0,
         stun_servers=(),  # the direct path uses this Mac's own addresses: tests stay offline
     )

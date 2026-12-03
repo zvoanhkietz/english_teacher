@@ -452,66 +452,143 @@ select:focus-visible {
   background: rgb(255 255 255 / 0.22);
 }
 
-/* cue above her head (chat open only): mic / thinking dots / sound waves */
+/* The cloud beside her head (ui/head-cue.ts): what Emma is doing and what the learner can do.
+   A thought cloud: a white blob with two bumps on top and two small bubbles that lead down to
+   her head on its left. One colour per kind of moment (--c). */
 .head-cue {
   --c: var(--turn-you);
+  --cloud: #fff;
   position: absolute;
-  top: 70px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 92px;
+  left: calc(50% + 96px);
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 14px 7px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.92);
+  gap: 10px;
+  min-height: 54px;
+  max-width: min(250px, 44%);
+  padding: 9px 18px 9px 11px;
+  border-radius: 30px;
+  background: var(--cloud);
   color: #1d232b;
-  font-size: 14px;
-  font-weight: 600;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+  /* one shadow for the whole shape: the bumps and the bubbles too */
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.28));
   pointer-events: none;
+  animation: cue-in 0.24s ease-out;
 }
 
 .head-cue[hidden] {
   display: none;
 }
 
+/* the cloud's bumps */
+.head-cue::before,
 .head-cue::after {
-  /* the bubble's tail, pointing down at her */
   content: "";
   position: absolute;
-  left: 50%;
-  bottom: -6px;
-  width: 12px;
-  height: 12px;
-  background: inherit;
-  transform: translateX(-50%) rotate(45deg);
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--cloud);
 }
 
-.head-cue[data-turn="emma-thinking"] {
+.head-cue::before {
+  top: -11px;
+  left: 20px;
+  width: 36px;
+  height: 36px;
+}
+
+.head-cue::after {
+  top: -17px;
+  left: 46px;
+  width: 50px;
+  height: 50px;
+}
+
+/* the bubbles that lead from the cloud down to her head */
+.cue-tail i {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--cloud);
+}
+
+.cue-tail i:first-child {
+  left: 2px;
+  bottom: -13px;
+  width: 15px;
+  height: 15px;
+}
+
+.cue-tail i:last-child {
+  left: -11px;
+  bottom: -24px;
+  width: 9px;
+  height: 9px;
+}
+
+.head-cue[data-cue="thinking"],
+.head-cue[data-cue="holding"] {
   --c: var(--turn-think);
 }
 
-.head-cue[data-turn="emma-speaking"] {
+.head-cue[data-cue="speaking"],
+.head-cue[data-cue="bye"] {
   --c: var(--turn-emma);
 }
 
+.head-cue[data-cue="ready"],
+.head-cue[data-cue="still-there"] {
+  --c: #e8743b;
+}
+
 .cue-icon {
-  display: inline-flex;
-  align-items: center;
+  flex: none;
+  display: grid;
+  grid-auto-flow: column;
+  place-items: center;
   gap: 3px;
-  height: 14px;
-}
-
-.cue-icon i {
-  width: 5px;
-  height: 5px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--c);
+  background: color-mix(in srgb, var(--c) 18%, #fff);
+  color: color-mix(in srgb, var(--c) 80%, #1d232b);
 }
 
-/* the three marks move one after another */
+.cue-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.cue-text {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cue-hint {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: #5d6672;
+}
+
+.cue-hint[hidden] {
+  display: none;
+}
+
+/* thinking: three dots that run like typing */
+.cue-icon i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
+  /* longhands: the shorthand would reset each dot's animation-delay */
+  animation-name: typing;
+  animation-duration: 1s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
 .cue-icon i:nth-child(2) {
   animation-delay: 0.15s;
 }
@@ -520,36 +597,73 @@ select:focus-visible {
   animation-delay: 0.3s;
 }
 
-/* speaking: three bars that bounce like a sound wave */
-.head-cue[data-turn="emma-speaking"] .cue-icon i {
-  width: 3px;
-  height: 12px;
-  border-radius: 2px;
-  animation-name: wave;
-  animation-duration: 0.7s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
+/* their turn, and while they are heard: a ring that spreads from the picture */
+.head-cue[data-cue="you"] .cue-icon,
+.head-cue[data-cue="listening"] .cue-icon,
+.head-cue[data-cue="go-on"] .cue-icon {
+  animation: cue-ring 1.6s ease-out infinite;
 }
 
-/* thinking: dots that run like typing */
-.head-cue[data-turn="emma-thinking"] .cue-icon i {
-  /* longhands: the shorthand would reset each mark's animation-delay */
-  animation-name: typing;
-  animation-duration: 1s;
-  animation-timing-function: ease-in-out;
-  animation-iteration-count: infinite;
+.head-cue[data-cue="listening"] .cue-icon {
+  animation-duration: 0.9s;
 }
 
-/* your turn / listening: one pulsing dot */
-.head-cue[data-turn^="you"] .cue-icon i:not(:first-child) {
-  display: none;
+/* speaking: the sound lines breathe */
+.head-cue[data-cue="speaking"] .cue-icon svg {
+  animation: cue-sound 0.7s ease-in-out infinite alternate;
 }
 
-.head-cue[data-turn^="you"] .cue-icon i:first-child {
-  width: 9px;
-  height: 9px;
-  animation: blink 1.2s ease-in-out infinite;
+/* a question to the learner: the whole cloud nods to be noticed */
+.head-cue[data-cue="ready"],
+.head-cue[data-cue="still-there"] {
+  animation:
+    cue-in 0.24s ease-out,
+    cue-nod 1.8s ease-in-out 0.3s infinite;
+}
+
+.head-cue[data-cue="bye"] .cue-icon svg {
+  transform-origin: 50% 90%;
+  animation: cue-wave 0.9s ease-in-out infinite;
+}
+
+@keyframes cue-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes cue-ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 11px transparent;
+  }
+}
+
+@keyframes cue-sound {
+  from {
+    transform: scaleY(0.7);
+  }
+  to {
+    transform: scaleY(1.15);
+  }
+}
+
+@keyframes cue-nod {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes cue-wave {
+  25% {
+    transform: rotate(16deg);
+  }
+  75% {
+    transform: rotate(-12deg);
+  }
 }
 
 @keyframes typing {
@@ -562,15 +676,6 @@ select:focus-visible {
   30% {
     transform: translateY(-4px);
     opacity: 1;
-  }
-}
-
-@keyframes wave {
-  from {
-    transform: scaleY(0.35);
-  }
-  to {
-    transform: scaleY(1);
   }
 }
 

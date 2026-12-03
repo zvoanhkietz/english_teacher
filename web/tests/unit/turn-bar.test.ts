@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initialState, type UiState } from "../../src/state/store";
-import { renderHeadCue, renderTurn, turnInfo } from "../../src/ui/turn-bar";
+import { renderTurn, turnInfo } from "../../src/ui/turn-bar";
 
 const live = (patch: Partial<UiState>): UiState => ({
   ...initialState,
@@ -18,6 +18,11 @@ describe("turn bar", () => {
     expect(turnInfo(live({ pending: true }))).toMatchObject({ turn: "you", canHint: false });
     expect(turnInfo(live({ phase: "thinking" })).turn).toBe("emma-thinking");
     expect(turnInfo(live({ phase: "speaking" })).turn).toBe("emma-speaking");
+    // what Emma waits for is said in words too
+    expect(turnInfo(live({ waitingFor: "ready" }))).toMatchObject({ turn: "you", canHint: false });
+    expect(turnInfo(live({ waitingFor: "ready" })).text).toContain("sẵn sàng chưa");
+    expect(turnInfo(live({ waitingFor: "answer" })).text).toContain("còn đó không");
+    expect(turnInfo(live({ waitingFor: "bye", phase: "speaking" })).text).toContain("tạm biệt");
   });
 
   it("renders the turn on the app root and shows the hint only on the learner's turn", () => {
@@ -34,19 +39,5 @@ describe("turn bar", () => {
     renderTurn(ui, live({ phase: "speaking" }));
     expect(ui.turnBar.dataset.turn).toBe("emma-speaking");
     expect(ui.hintButton.hidden).toBe(true);
-  });
-});
-
-describe("head cue", () => {
-  it("shows over her head only with the chat open", () => {
-    const ui = { headCue: document.createElement("div"), cueText: document.createElement("span") };
-    renderHeadCue(ui, live({ phase: "thinking" }), true);
-    expect(ui.headCue.hidden).toBe(false);
-    expect(ui.headCue.dataset.turn).toBe("emma-thinking");
-    expect(ui.cueText.textContent).toBe("Đang nghĩ");
-    renderHeadCue(ui, live({ phase: "thinking" }), false); // chat closed: no text on screen
-    expect(ui.headCue.hidden).toBe(true);
-    renderHeadCue(ui, initialState, true); // no lesson: nothing to show
-    expect(ui.headCue.hidden).toBe(true);
   });
 });

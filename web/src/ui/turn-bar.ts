@@ -34,6 +34,13 @@ export function turnInfo(state: UiState): TurnInfo {
       canHint: false,
     };
   }
+  if (state.waitingFor === "bye") {
+    return {
+      turn: "emma-speaking",
+      text: "Emma chào tạm biệt — buổi học sẽ tự đóng",
+      canHint: false,
+    };
+  }
   switch (state.phase) {
     case "thinking":
       return { turn: "emma-thinking", text: "Emma đang suy nghĩ…", canHint: false };
@@ -44,31 +51,22 @@ export function turnInfo(state: UiState): TurnInfo {
         canHint: false,
       };
     default:
+      if (state.waitingFor === "ready") {
+        return {
+          turn: "you",
+          text: "Emma hỏi bạn sẵn sàng chưa — nói “Yes” để bắt đầu",
+          canHint: false,
+        };
+      }
+      if (state.waitingFor === "answer") {
+        return {
+          turn: "you",
+          text: "Emma hỏi bạn còn đó không — nói gì đó để học tiếp",
+          canHint: true,
+        };
+      }
       return { turn: "you", text: "Đến lượt bạn — hãy nói", canHint: true };
   }
-}
-
-/** Short words for the cue above the teacher's head (the full sentence is in the turn bar). */
-const CUE_TEXT: Readonly<Record<Turn, string>> = {
-  none: "",
-  you: "Đến lượt bạn",
-  "you-speaking": "Đang nghe",
-  "emma-thinking": "Đang nghĩ",
-  "emma-speaking": "Đang nói",
-};
-
-export interface HeadCueElements {
-  readonly headCue: HTMLElement;
-  readonly cueText: HTMLElement;
-}
-
-/** The cue over her head, shown only with the chat open (closed chat = no text at all). */
-export function renderHeadCue(ui: HeadCueElements, state: UiState, chatOpen: boolean): void {
-  const { turn } = turnInfo(state);
-  ui.headCue.hidden = !chatOpen || turn === "none";
-  ui.headCue.dataset.turn = turn;
-  const text = CUE_TEXT[turn];
-  if (ui.cueText.textContent !== text) ui.cueText.textContent = text;
 }
 
 export interface TurnBarElements {

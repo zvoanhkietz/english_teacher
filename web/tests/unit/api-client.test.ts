@@ -61,7 +61,15 @@ describe("ApiClient", () => {
     const { api, fetch } = client(ok([lesson], meta), ok(home), ok(detail), ok(profile), ok(null));
     expect(await api.lessons("p1", 1, 20)).toEqual({
       items: [
-        { ...lesson, overall: null, speaking: null, listening: null, summaryVi: null, focusVi: [] },
+        {
+          ...lesson,
+          overall: null,
+          speaking: null,
+          listening: null,
+          summaryVi: null,
+          focusVi: [],
+          parts: {},
+        },
       ],
       meta,
     });

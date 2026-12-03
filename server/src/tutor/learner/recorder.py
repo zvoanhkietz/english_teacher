@@ -31,6 +31,7 @@ class LessonStartInfo:
     goal_turns: int = 0  # learner turns the mission asks for (0: it does not count turns)
     goal_rounds: int = 0  # rounds the mission asks for
     cefr: str | None = None  # the learner's level (None: not placed yet): sets her pace
+    name: str | None = None  # what Emma calls them in her first words
 
 
 @dataclass(frozen=True, slots=True)

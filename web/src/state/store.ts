@@ -29,6 +29,8 @@ export interface CorrectionCard {
   readonly whyVi: string;
 }
 
+export type WaitingFor = "ready" | "answer" | "bye";
+
 export interface UiState {
   readonly connection: Connection;
   readonly lessonActive: boolean;
@@ -36,6 +38,8 @@ export interface UiState {
   readonly pending: boolean;
   /** The learner pressed "Đợi đã": Emma waits until they speak or release it. */
   readonly holding: boolean;
+  /** What Emma is waiting for, said by the server: "are you ready?", "still there?", goodbye. */
+  readonly waitingFor: WaitingFor | null;
   /** The microphone hears the learner right now (local VAD). */
   readonly learnerSpeaking: boolean;
   readonly headphones: boolean;
@@ -56,6 +60,7 @@ export const initialState: UiState = {
   phase: "idle",
   pending: false,
   holding: false,
+  waitingFor: null,
   learnerSpeaking: false,
   headphones: false,
   captions: [],
@@ -119,6 +124,8 @@ function onServer(state: UiState, msg: ServerJson): UiState {
           text: msg.text,
         }),
       };
+    case "lesson.wait":
+      return { ...state, waitingFor: msg.what };
     case "turn.pending":
       return { ...state, pending: true };
     case "speech.segment":
@@ -166,7 +173,7 @@ export function reduce(state: UiState, action: Action): UiState {
     case "lesson":
       return action.active
         ? { ...state, lessonActive: true, captions: [], corrections: [], error: null }
-        : { ...state, lessonActive: false, holding: false, slowLink: false };
+        : { ...state, lessonActive: false, holding: false, slowLink: false, waitingFor: null };
     case "headphones":
       return { ...state, headphones: action.value };
     case "learnerSpeaking":

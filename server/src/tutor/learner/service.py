@@ -9,7 +9,7 @@ import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import structlog
@@ -57,6 +57,7 @@ from tutor.learner.notebook import (
     review_brief,
 )
 from tutor.learner.practice import Practised, practised
+from tutor.learner.progress import LEDGER_ON_HOME, DayProgress, progress, window
 from tutor.learner.recorder import LearnerTurnStats, LessonStartInfo, Notify, RoundNotify
 from tutor.learner.report import CEFR_ORDER, AiReport
 from tutor.learner.repository import LessonRepository, ProfileRepository
@@ -130,6 +131,11 @@ class HomeView:
     exams: ExamsView | None = None
     course: CourseView | None = None
     balance: int | None = None  # credit in the wallet
+    # the last days: XP won and lost, and the overall level at the end of each
+    progress: tuple[DayProgress, ...] = ()
+    ledger: tuple[LedgerRow, ...] = ()  # the newest lines of the XP book
+    ledger_more: bool = False  # older lines are waiting
+    day_xp: int = 0  # mission and practice XP won today (counted against the day's cap)
 
 
 class LearnerService:
@@ -376,6 +382,10 @@ class LearnerService:
         since = (now - timedelta(days=ACTIVITY_DAYS)).isoformat()
         week = await self.lessons.find_since(profile_id, since)
         road = await self.roadmap.roadmap(profile) if self.roadmap else None
+        able = await self.competency.view(profile_id) if self.competency else None
+        ledger, more = (
+            await self.game.ledger_page(profile_id, LEDGER_ON_HOME) if self.game else ((), False)
+        )
         return HomeView(
             profile,
             lessons,
@@ -395,12 +405,27 @@ class LearnerService:
             )
             if road
             else None,
-            await self.competency.view(profile_id) if self.competency else None,
+            able,
             played.quest if played else None,
             await self.exams.view(profile) if self.exams else None,
             await self.courses.view(profile) if self.courses else None,
             await self.courses.balance(profile_id) if self.courses else None,
+            await self._progress(profile_id, today, able.overall if able else None),
+            ledger,
+            more,
+            await self.game.day_xp(profile_id) if self.game else 0,
         )
+
+    async def _progress(
+        self, profile_id: str, today: date, level_now: int | None
+    ) -> tuple[DayProgress, ...]:
+        """The last days for the home page's two charts (effort, and the level beside it)."""
+        if self.game is None:
+            return ()
+        first = datetime.combine(window(today)[0], time.min).astimezone().astimezone(UTC)
+        moves = await self.game.moves_since(profile_id, first.isoformat())
+        steps = await self.competency.steps(profile_id) if self.competency else ()
+        return progress(moves, steps, today, level_now)
 
     async def lessons_page(
         self, profile_id: str, page: int, limit: int
@@ -622,6 +647,7 @@ class ServiceRecorder:
             goal_turns=PLACEMENT_TURNS if placement else (asked.turns if asked else 0),
             goal_rounds=asked.rounds if asked and not placement else 0,
             cefr=profile.cefr,
+            name=profile.name,
         )
 
     def learner_turn(self, text: str, stats: LearnerTurnStats) -> None:

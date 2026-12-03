@@ -85,6 +85,9 @@ def rules_from(settings: Settings) -> TurnRules:
         short_turn_words=settings.short_turn_words,
         short_turn_wait_s=settings.short_turn_wait_s,
         unfinished_wait_s=settings.unfinished_wait_s,
+        ready_check=settings.ready_check,
+        ready_wait_s=settings.ready_wait_s,
+        leave_after_s=settings.leave_after_s,
     )
 
 

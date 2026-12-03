@@ -12,6 +12,9 @@ MissionStatus = Literal["suggested", "active", "done", "failed", "skipped"]
 MissionSource = Literal["roadmap", "review", "interest", "starter", "practice", "exam"]
 EXAM_KINDS = ("checkpoint", "placement", "final", "breakthrough")  # learner/checkpoint.py
 SUGGESTIONS = 3
+# A mission that was not passed may be played once more (decided 2026-12-03): the XP the failed
+# try cost stays lost, a pass still pays the mission once, a second failure closes it.
+MAX_TRIES = 2
 MAX_SUGGESTED = 12  # unused suggestions kept per profile
 SOURCE_ORDER: tuple[str, ...] = ("roadmap", "review", "interest")
 
@@ -56,6 +59,18 @@ class Mission:
     due_on: str | None = None  # one of the three missions of that day (ISO date)
     slot: int | None = None  # its place among the day's missions (0, 1, 2)
     target_skill: str = ""  # the competency it trains (learner/competency.py SKILLS)
+    tries: int = 0  # how often it was played and judged "not passed"
+
+
+def can_retry(mission: Mission) -> bool:
+    """Failed, but not for the last time: it may be started again. Never an exam (those have
+    their own waits, learner/checkpoint.py)."""
+    return (
+        mission.status == "failed"
+        and mission.kind not in EXAM_KINDS
+        and mission.source != "exam"
+        and 0 < mission.tries < MAX_TRIES
+    )
 
 
 def mission_text(mission: Mission, skill: Skill | None, band: int | None = None) -> str:

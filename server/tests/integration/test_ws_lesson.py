@@ -27,7 +27,13 @@ def fakes():
 @pytest.fixture
 def client(fakes):
     settings = Settings(  # type: ignore[call-arg]
-        _env_file=None, silence_nudge_s=30, journal_dir=None, debug_audio_dir=None, db_path=None
+        _env_file=None,
+        silence_nudge_s=30,
+        journal_dir=None,
+        debug_audio_dir=None,
+        db_path=None,
+        ready_check=False,  # these lessons begin with her greeting (tests/…/test_ready_flow.py)
+        leave_after_s=None,
     )
 
     def factory(_s):

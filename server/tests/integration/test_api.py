@@ -184,6 +184,15 @@ def test_roadmap_topics_and_missions(client, auth):
         (2, "standard", 70),
     ]
     assert ideas[0]["type"] == "shadowing" and ideas[0]["targetSkill"] == "pronunciation"
+    # the home page's XP book and charts: empty for a learner who has not played yet
+    assert (home["ledger"], home["ledgerMore"], home["dayXp"], home["dayXpCap"]) == (
+        [],
+        False,
+        0,
+        400,
+    )
+    assert len(home["progress"]) == 14 and home["progress"][-1]["level"] is None
+    assert (ideas[0]["tries"], ideas[0]["canRetry"]) == (0, False)
     today = datetime.now().astimezone().date().isoformat()  # the app's own day: local
     assert {i["dueOn"] for i in ideas} == {today} and ideas[0]["band"] is None
     road = client.get(f"/api/profiles/{pid}/roadmap", headers=auth).json()["data"]

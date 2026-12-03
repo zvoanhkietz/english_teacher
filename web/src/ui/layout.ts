@@ -4,11 +4,12 @@
  */
 import { AVATARS, BACKGROUNDS } from "../config";
 import { el } from "./dom";
+import type { HeadCueElements } from "./head-cue";
 import { lineIcon } from "./icons";
 import { buildProgress, type ProgressElements } from "./lesson-progress";
 import { buildMissionCard, type MissionCardElements } from "./mission-card";
 import type { StatusElements } from "./status-bar";
-import type { HeadCueElements, TurnBarElements } from "./turn-bar";
+import type { TurnBarElements } from "./turn-bar";
 
 export interface Layout
   extends StatusElements,
@@ -120,11 +121,15 @@ export function buildLayout(): Layout {
     "aria-pressed": "false",
   });
   chatToggle.append(icon("chat"), el("span", { text: "Chat" }));
-  // a cue above her head: mic (your turn), dots (thinking), waves (speaking)
+  // the cloud beside her head: what she is doing and what the learner can do (ui/head-cue.ts)
+  const cueIcon = el("span", { class: "cue-icon", "aria-hidden": "true" });
   const cueText = el("span", { class: "cue-text", "data-testid": "cue-text" });
-  const headCue = el("div", { class: "head-cue", "data-testid": "head-cue" }, [
-    el("span", { class: "cue-icon", "aria-hidden": "true" }, [el("i"), el("i"), el("i")]),
-    cueText,
+  const cueHint = el("span", { class: "cue-hint", "data-testid": "cue-hint" });
+  const headCue = el("div", { class: "head-cue", "data-testid": "head-cue", role: "status" }, [
+    cueIcon,
+    el("span", { class: "cue-words" }, [cueText, cueHint]),
+    // the little bubbles that lead from the cloud to her head
+    el("span", { class: "cue-tail", "aria-hidden": "true" }, [el("i"), el("i")]),
   ]);
   headCue.hidden = true;
   const doneButton = el("button", {
@@ -264,7 +269,9 @@ export function buildLayout(): Layout {
     hintButton,
     chatToggle,
     headCue,
+    cueIcon,
     cueText,
+    cueHint,
     ...mission,
     ...progress,
     hintFab,

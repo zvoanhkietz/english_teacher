@@ -14,6 +14,7 @@ class LessonStarted:
     profile: str | None = None  # what the teacher remembers about this learner (learner/memory.py)
     mission: str | None = None  # today's goal, if the learner picked one
     short_answers: bool = False  # a game answered in a word or two
+    name: str | None = None  # what she calls the learner in her first words
 
 
 @dataclass(frozen=True, slots=True)
