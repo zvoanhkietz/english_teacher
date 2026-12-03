@@ -12,6 +12,7 @@ import {
   missionResultView,
 } from "../ui/mission-result";
 import { rateLaterButton } from "../ui/rating";
+import type { FetchVoice } from "../ui/speaker";
 import { ledgerList, ledgerTotal, signed } from "../ui/xp";
 import { badgeMedal } from "./badges";
 import { dateText, durationText } from "./format";
@@ -107,6 +108,8 @@ export interface LessonDetailHandlers {
   readonly onHome: () => void;
   /** Rate the lesson later, or change the rating (stars: what this browser already sent). */
   readonly rating?: { readonly stars: number | undefined; readonly open: () => void };
+  /** Emma's English voice, for the speakers on the practised sentences. */
+  readonly voice?: FetchVoice;
 }
 
 export function renderLessonDetail(
@@ -131,7 +134,7 @@ export function renderLessonDetail(
     }
     if (vm.canRate && on.rating) children.push(rateLaterButton(on.rating.stars, on.rating.open));
     if (vm.mission) children.push(missionResultBlock(vm.mission, on.onHome));
-    if (vm.report) children.push(renderReport(vm.report, on.onRegrade));
+    if (vm.report) children.push(renderReport(vm.report, on.onRegrade, on.voice));
     if (vm.xp.length > 0 || vm.newBadges.length > 0) children.push(xpBlock(vm));
     const again = el("button", { class: "primary", type: "button" }, [
       lineIcon("mic", 18),

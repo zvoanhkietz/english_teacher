@@ -237,6 +237,21 @@ describe("pronunciation practice in the report", () => {
       "phát âm đúng 71% (3 câu luyện)",
     );
   });
+
+  it("has a speaker on each sentence that reads it in Emma's voice", async () => {
+    const voice = vi.fn(async () => {
+      throw new Error("offline"); // the browser's voice then reads: none in the test
+    });
+    const page = renderReport(reportView({ ...graded, pronunciation: said }), vi.fn(), voice);
+    const speakers = page.querySelectorAll<HTMLButtonElement>("[data-testid=practice] .speak-btn");
+    expect(speakers).toHaveLength(3);
+    speakers[1]?.click();
+    await Promise.resolve();
+    expect(voice).toHaveBeenCalledWith("He went home.");
+    // without a voice (an older caller) the sentences still show, with no speaker
+    const plain = renderReport(reportView({ ...graded, pronunciation: said }), vi.fn());
+    expect(plain.querySelector(".speak-btn")).toBeNull();
+  });
 });
 
 describe("trend chart", () => {

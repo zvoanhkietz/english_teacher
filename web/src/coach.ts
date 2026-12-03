@@ -859,6 +859,8 @@ export class Coach {
       onRetry: () => void this.showLesson(lessonId),
       onRegrade: () => void this.regrade(lessonId),
       onHome: () => this.go({ name: "home" }),
+      voice: (text) =>
+        this.deps.api.speak ? this.deps.api.speak(text) : Promise.reject(new Error("no voice")),
       // only the learner rates their own lesson: not an admin looking at it
       rating:
         this.support === null && this.deps.rating

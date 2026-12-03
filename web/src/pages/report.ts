@@ -9,6 +9,7 @@ import {
 } from "../ui/competency";
 import { el } from "../ui/dom";
 import { type LineIcon, lineIcon } from "../ui/icons";
+import { type FetchVoice, speakerButton } from "../ui/speaker";
 
 export type ReportState = "grading" | "skipped" | "failed" | "evaluated";
 
@@ -299,8 +300,9 @@ function scoreGroup(title: string, value: number | null, parts: readonly ScoreBa
   return details;
 }
 
-/** The sentences Emma had the learner say, with how their sounds came out. */
-function practiceBox(rows: readonly PracticeRow[]): HTMLElement {
+/** The sentences Emma had the learner say, with how their sounds came out, and a speaker
+ * on each that reads it the right way (the sounds alone, as symbols, say little to most). */
+function practiceBox(rows: readonly PracticeRow[], voice?: FetchVoice): HTMLElement {
   return el("section", { class: "challenge-box practice-box", "data-testid": "practice" }, [
     el("div", { class: "challenge-top" }, [
       el("span", { class: "icon-badge violet" }, [lineIcon("audio", 18)]),
@@ -311,7 +313,10 @@ function practiceBox(rows: readonly PracticeRow[]): HTMLElement {
       { class: "round-list" },
       rows.map((r) =>
         el("li", {}, [
-          el("strong", { text: r.text }),
+          el("strong", { class: "practice-said" }, [
+            ...(voice ? [speakerButton(r.text, voice)] : []),
+            el("span", { text: r.text }),
+          ]),
           el("span", { class: "muted", text: r.detail }),
           el("span", { class: `pts ${r.tone}`, text: r.percent }),
         ]),
@@ -351,7 +356,12 @@ function highlight(title: string, text: string, tone: string, icon: LineIcon): H
   ]);
 }
 
-export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement {
+/** `voice`: Emma's English voice for the speakers on the practised sentences. */
+export function renderReport(
+  vm: ReportView,
+  onRegrade: () => void,
+  voice?: FetchVoice,
+): HTMLElement {
   const children: Node[] = [];
   if (vm.overall !== null) {
     const ring = el("div", { class: "score-ring big", "aria-label": `Tổng điểm ${vm.overall}` }, [
@@ -398,7 +408,7 @@ export function renderReport(vm: ReportView, onRegrade: () => void): HTMLElement
     children.push(again);
   }
   if (vm.challenge) children.push(challengeBox(vm.challenge));
-  if (vm.practice.length > 0) children.push(practiceBox(vm.practice));
+  if (vm.practice.length > 0) children.push(practiceBox(vm.practice, voice));
   const changes = skillChangeList(vm.evidence);
   if (changes) children.push(changes);
   // at a glance: one line each; everything else waits behind "Xem nhận xét chi tiết"
