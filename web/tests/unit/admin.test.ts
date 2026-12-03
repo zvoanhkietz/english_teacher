@@ -18,13 +18,14 @@ import {
   findLearners,
   groupBreakdown,
   groupStatus,
-  ITEMS_PAGE,
   matchesStatus,
   NO_ACCESS,
   NOTHING_TO_DIGEST,
   noteCounts,
+  pageOf,
   plain,
   starBars,
+  TABLE_ROWS,
   TABS,
   withStatus,
   withStatuses,
@@ -291,8 +292,19 @@ describe("the admin page", () => {
       items: Array.from({ length: 25 }, (_, i) => ({ id: i + 1, kind: "issue", textVi: "x" })),
     });
     const first = adminView(many, DEFAULT_FILTERS, NOW, null);
-    expect(first.items).toHaveLength(ITEMS_PAGE);
-    expect(first.moreItems).toBe(true);
+    expect(first.items).toHaveLength(25); // every note: the table pages them
+    const root = el("div");
+    renderAdmin(
+      root,
+      { ...first, filters: { ...first.filters, tab: "notes" } },
+      { busy: false, message: null },
+      handlers(),
+      NOW,
+    );
+    expect(root.querySelectorAll("[data-testid=item-table] tbody tr")).toHaveLength(TABLE_ROWS);
+    expect(root.querySelector("[data-testid=item-table-pager]")?.textContent).toContain(
+      "Trang 1/2",
+    );
   });
 
   it("a 404 means no access, another error can be retried", () => {
@@ -454,7 +466,7 @@ function handlers() {
     onGroupStatus: vi.fn(),
     onActionStatus: vi.fn(),
     onSuggestion: vi.fn(),
-    onMore: vi.fn(),
+    onPage: vi.fn(),
     onStatus: vi.fn(),
     onDigest: vi.fn(),
     onRetry: vi.fn(),
@@ -772,5 +784,61 @@ describe("what the code says about a note", () => {
     await vi.waitFor(() => expect(api.adminAnswerSuggestion).toHaveBeenCalledWith(7, true));
     await vi.waitFor(() => expect(root.querySelector("[data-testid=suggestion]")).toBeNull());
     expect(api.adminOverview).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("every admin table shows at most 20 rows a page", () => {
+  it("cuts rows into pages and keeps a page past the end on the last one", () => {
+    const rows = Array.from({ length: 45 }, (_, i) => i + 1);
+    expect(pageOf(rows)).toMatchObject({ page: 1, pages: 3, total: 45, from: 1, to: 20 });
+    expect(pageOf(rows, 3).rows).toEqual([41, 42, 43, 44, 45]);
+    expect(pageOf(rows, 9)).toMatchObject({ page: 3, from: 41, to: 45 }); // rows were removed
+    expect(pageOf(rows, 0).page).toBe(1);
+    expect(pageOf([], 2)).toMatchObject({ page: 1, pages: 1, from: 0, to: 0, rows: [] });
+    expect(pageOf(rows.slice(0, 20)).pages).toBe(1); // exactly one page: no pager
+  });
+});
+
+describe("paging the notes on the admin page", () => {
+  it("goes to the next page, stays there after a status change, and starts over on a new filter", async () => {
+    const data = overviewSchema.parse({
+      ...overview(),
+      items: Array.from({ length: 25 }, (_, i) => ({
+        id: i + 1,
+        kind: "issue",
+        textVi: `n${i + 1}`,
+      })),
+    });
+    const api = {
+      adminOverview: vi.fn(async () => data),
+      adminSetStatus: vi.fn(async () => undefined),
+      adminDigest: vi.fn(
+        async (): Promise<Digest> => ({ createdAt: "", summary_vi: "", actions: [] }),
+      ),
+    };
+    const root = el("div");
+    const page = new AdminPage({ root, api, now: () => NOW, current: () => true });
+    await page.load();
+    (root.querySelector("[data-tab=notes]") as HTMLButtonElement).click();
+    const rows = () => root.querySelectorAll("[data-testid=item-table] tbody tr").length;
+    const pagerText = () => root.querySelector("[data-testid=item-table-pager]")?.textContent ?? "";
+    const next = () =>
+      root.querySelector("[data-testid=item-table-pager] [rel=next]") as HTMLButtonElement;
+    expect([rows(), pagerText()]).toEqual([20, expect.stringContaining("Trang 1/2")]);
+    expect(
+      (root.querySelector("[data-testid=item-table-pager] [rel=prev]") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    next().click();
+    expect([rows(), pagerText()]).toEqual([5, expect.stringContaining("21–25 / 25")]);
+    expect(next().disabled).toBe(true);
+    await page.changeStatus(3, "doing"); // a note on another page changed: this page stays
+    expect(pagerText()).toContain("Trang 2/2");
+    (
+      [...root.querySelectorAll("[data-testid=admin-items] .chip")].find((b) =>
+        b.textContent?.startsWith("Tất cả"),
+      ) as HTMLButtonElement
+    ).click();
+    expect(pagerText()).toContain("Trang 1/2"); // another filter: from the first page
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { overviewSchema } from "../../src/api/admin-schemas";
 import { costSection, costView, creditDecimal, tokens, usd } from "../../src/pages/admin-costs";
 
@@ -81,6 +81,22 @@ describe("what Claude costs per learner", () => {
     expect(section.querySelectorAll("[data-cost=p1] .coin")).toHaveLength(3);
     expect(section.querySelector(".cost-alert")?.textContent).toContain("1 học viên");
     expect(section.querySelector(".cost-total")?.textContent).toContain("+21,5");
+  });
+
+  it("pages the learners 20 at a time; the digests' line and the total stay on every page", () => {
+    const vm = costView(overviewSchema.parse({ ratings: {}, aiUsage: raw }).aiUsage);
+    const many = { ...(vm as NonNullable<typeof vm>) };
+    const rows = Array.from({ length: 23 }, (_, i) => ({ ...many.rows[0], profileId: `p${i}` }));
+    const onPage = vi.fn();
+    const second = costSection({ ...many, rows } as never, { page: 2, onPage });
+    expect(second.querySelectorAll("tbody tr")).toHaveLength(4); // 3 learners + the digests
+    expect(second.querySelector(".cost-total")).not.toBeNull();
+    expect(second.querySelector("[data-testid=cost-table-pager]")?.textContent).toContain(
+      "Trang 2/2",
+    );
+    (second.querySelector("[rel=prev]") as HTMLButtonElement).click();
+    expect(onPage).toHaveBeenCalledWith(1);
+    expect(costSection(many).querySelector("[data-testid=cost-table-pager]")).toBeNull();
   });
 
   it("says so when nothing was counted, and an old server sends nothing", () => {

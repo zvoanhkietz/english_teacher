@@ -14,7 +14,43 @@ import { dateText } from "./format";
 
 export const PERIODS = [7, 30, 90] as const;
 export type Period = (typeof PERIODS)[number];
-export const ITEMS_PAGE = 20;
+/** At most this many rows a table shows at once; the rest are on its next pages. */
+export const TABLE_ROWS = 20;
+
+/** Every paged table of the admin page. */
+export type TableId =
+  | "low-table"
+  | "group-table"
+  | "item-table"
+  | "learner-table"
+  | "action-table"
+  | "cost-table";
+
+/** One page of a table's rows. */
+export interface Page<T> {
+  readonly rows: readonly T[];
+  readonly page: number; // 1-based, always within 1..pages
+  readonly pages: number; // at least 1
+  readonly total: number;
+  readonly from: number; // the first row shown, 1-based (0 when there is none)
+  readonly to: number;
+}
+
+/** The rows of one page; a page past the end shows the last one (rows were removed). */
+export function pageOf<T>(rows: readonly T[], page = 1, size = TABLE_ROWS): Page<T> {
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const at = Math.min(pages, Math.max(1, Math.floor(page) || 1));
+  const start = (at - 1) * size;
+  const shown = rows.slice(start, start + size);
+  return {
+    rows: shown,
+    page: at,
+    pages,
+    total: rows.length,
+    from: shown.length ? start + 1 : 0,
+    to: start + shown.length,
+  };
+}
 
 export const KIND_LOOK: Readonly<Record<Kind, { readonly label: string; readonly tone: string }>> =
   {
@@ -77,7 +113,8 @@ export interface AdminFilters {
   readonly kind: Kind | null; // null: every kind
   /** Which notes are listed: still open ("Mới" and "Đang xử lý"), all, or one status. */
   readonly status: NoteFilter;
-  readonly shown: number; // items shown ("Xem thêm" adds a page)
+  /** The page each table is on (1 when it is not here). */
+  readonly pages: Readonly<Partial<Record<TableId, number>>>;
 }
 
 export const DEFAULT_FILTERS: AdminFilters = {
@@ -86,7 +123,7 @@ export const DEFAULT_FILTERS: AdminFilters = {
   period: 30,
   kind: null,
   status: "open",
-  shown: ITEMS_PAGE,
+  pages: {},
 };
 
 export interface StarBar {
@@ -156,7 +193,6 @@ export interface AdminView {
   readonly low: readonly LowRatingRow[];
   readonly groups: readonly Group[];
   readonly items: readonly ItemRow[];
-  readonly moreItems: boolean;
   /** How many notes each filter chip would list. */
   readonly noteCounts: Readonly<Record<NoteFilter, number>>;
   readonly learners: readonly LearnerRow[];
@@ -257,7 +293,6 @@ const EMPTY_VIEW = {
   low: [],
   groups: [],
   items: [],
-  moreItems: false,
   noteCounts: { open: 0, new: 0, doing: 0, done: 0, ignored: 0, all: 0 },
   learners: [],
   digest: null,
@@ -291,8 +326,7 @@ export function adminView(
     bars: starBars(data.ratings.stars),
     low: data.ratings.low.map((r) => lowRow(r, now)),
     groups: filterGroups(data.groups, filters.kind),
-    items: items.slice(0, filters.shown).map((i) => itemRow(i, now, data.commitBase)),
-    moreItems: items.length > filters.shown,
+    items: items.map((i) => itemRow(i, now, data.commitBase)),
     noteCounts: noteCounts(data.items, filters.kind),
     learners: [...data.learners]
       .sort((a, b) => (b.lastLessonAt ?? "").localeCompare(a.lastLessonAt ?? ""))

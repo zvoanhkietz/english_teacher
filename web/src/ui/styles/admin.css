@@ -759,3 +759,19 @@
 .admin-table tr.is-closed td.status-cell {
   opacity: 1;
 }
+
+/* ---------- pages of a table: "‹ Trước · Trang 2/5 · 21–40 / 83 · Sau ›" (ui/pager.ts) ---------- */
+.admin-table-block > .pager,
+.admin-card > .pager {
+  margin-top: 10px;
+}
+
+.pager-at {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+/* a card scrolled to (another page of its table) keeps a little room above it */
+.admin-card {
+  scroll-margin-top: 12px;
+}

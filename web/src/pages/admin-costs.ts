@@ -7,6 +7,8 @@ import { amountEl } from "../ui/amounts";
 import { el } from "../ui/dom";
 import { shortDate } from "../ui/exams";
 import { lineIcon } from "../ui/icons";
+import { pager } from "../ui/pager";
+import { pageOf } from "./admin-view";
 
 /** 950 -> "950", 86 400 -> "86k", 1 250 000 -> "1,3M". */
 export function tokens(n: number): string {
@@ -136,9 +138,18 @@ function row(r: CostRow, cls = ""): HTMLElement {
   ]);
 }
 
-export function costSection(vm: CostView): HTMLElement {
+/** Which page of the learners' rows is shown, and how to show another. */
+export interface CostPaging {
+  readonly page: number | undefined;
+  readonly onPage: (page: number) => void;
+}
+
+export function costSection(vm: CostView, paged?: CostPaging): HTMLElement {
+  // the learners are paged; the system's own line and the total stay under every page
+  const at = pageOf(vm.rows, paged?.page);
+  const nav = paged ? pager(at, paged.onPage, "cost-table-pager") : null;
   const body = [
-    ...vm.rows.map((r) => row(r)),
+    ...at.rows.map((r) => row(r)),
     ...(vm.system ? [row(vm.system, "cost-system")] : []),
   ];
   const table = el("table", { class: "cost-table" }, [
@@ -178,5 +189,6 @@ export function costSection(vm: CostView): HTMLElement {
     el("p", { class: "muted", text: vm.note }),
     ...alert,
     el("div", { class: "table-scroll h-scroll" }, [table]),
+    ...(nav ? [nav] : []),
   ]);
 }

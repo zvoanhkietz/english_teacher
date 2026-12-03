@@ -7,7 +7,7 @@ import { KINDS, STATUSES } from "../api/admin-schemas";
 import { ApiError } from "../api/client";
 import { el } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
-import { loadMoreButton } from "../ui/load-more";
+import { pager } from "../ui/pager";
 import { costSection, costView } from "./admin-costs";
 import {
   type AdminFilters,
@@ -19,7 +19,6 @@ import {
   findLearners,
   groupBreakdown,
   groupStatus,
-  ITEMS_PAGE,
   type ItemRow,
   KIND_LOOK,
   type LearnerRow,
@@ -31,9 +30,11 @@ import {
   PERIODS,
   type Period,
   PRIORITY_LABEL,
+  pageOf,
   STATUS_LABEL,
   TAB_LABEL,
   TABS,
+  type TableId,
   withActionStatus,
   withStatus,
   withStatuses,
@@ -60,7 +61,8 @@ export interface AdminHandlers {
   readonly onPeriod: (p: Period) => void;
   readonly onKind: (k: Kind | null) => void;
   readonly onNoteFilter: (f: NoteFilter) => void;
-  readonly onMore: () => void;
+  /** Show another page of one table. */
+  readonly onPage: (table: TableId, page: number) => void;
   readonly onStatus: (itemId: number, status: Status) => void;
   /** Every note of a group at once. */
   readonly onGroupStatus: (itemIds: readonly number[], status: Status) => void;
@@ -107,20 +109,42 @@ function empty(text: string): HTMLElement {
   return el("p", { class: "muted admin-empty", text });
 }
 
-/** A table every section uses: one header row, and on a phone each row becomes a card whose
- * cells are labelled lines (styles/admin.css .admin-table). */
-function table(testid: string, headers: readonly string[], rows: readonly HTMLElement[]) {
-  return el("div", { class: "admin-table-wrap" }, [
-    el("table", { class: "admin-table", "data-testid": testid }, [
-      el("thead", {}, [
-        el(
-          "tr",
-          {},
-          headers.map((h) => el("th", { scope: "col", text: h })),
-        ),
+/** Which page of a table is shown, and how to show another. */
+interface Paging {
+  readonly page: number | undefined;
+  readonly onPage: (page: number) => void;
+}
+
+function paging(vm: AdminView, on: AdminHandlers, id: TableId): Paging {
+  return { page: vm.filters.pages[id], onPage: (page) => on.onPage(id, page) };
+}
+
+/** A table every section uses: one header row, at most TABLE_ROWS rows with a pager under it
+ * for the rest, and on a phone each row becomes a card whose cells are labelled lines
+ * (styles/admin.css .admin-table). */
+function table(
+  testid: TableId,
+  headers: readonly string[],
+  rows: readonly HTMLElement[],
+  paged: Paging,
+  cls = "",
+): HTMLElement {
+  const at = pageOf(rows, paged.page);
+  const nav = pager(at, paged.onPage, `${testid}-pager`);
+  return el("div", { class: "admin-table-block" }, [
+    el("div", { class: "admin-table-wrap" }, [
+      el("table", { class: `admin-table${cls ? ` ${cls}` : ""}`, "data-testid": testid }, [
+        el("thead", {}, [
+          el(
+            "tr",
+            {},
+            headers.map((h) => el("th", { scope: "col", text: h })),
+          ),
+        ]),
+        el("tbody", {}, [...at.rows]),
       ]),
-      el("tbody", {}, [...rows]),
     ]),
+    ...(nav ? [nav] : []),
   ]);
 }
 
@@ -159,7 +183,7 @@ function tabBar(vm: AdminView, on: AdminHandlers): HTMLElement {
   return bar;
 }
 
-function satisfaction(vm: AdminView): HTMLElement {
+function satisfaction(vm: AdminView, on: AdminHandlers): HTMLElement {
   const bars = el("div", { class: "star-bars", role: "list", "aria-label": "Phân bố số sao" });
   for (const b of vm.bars) {
     const fill = el("span", { class: "star-fill" });
@@ -185,6 +209,7 @@ function satisfaction(vm: AdminView): HTMLElement {
         "low-table",
         ["Lúc", "Học viên", "Sao", "Nhận xét", "Lý do (AI suy luận)"],
         vm.low.map((r) => lowItem(r)),
+        paging(vm, on, "low-table"),
       )
     : empty("Không có đánh giá thấp (≤ 2 sao).");
   return section(
@@ -240,6 +265,7 @@ function groupsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
         "group-table",
         ["Loại", "Khu vực", "Gần nhất", "Số lần", "Học viên", "Chưa xử lý", "Trạng thái"],
         rows,
+        paging(vm, on, "group-table"),
       )
     : empty("Chưa có vấn đề nào.");
   return section("Vấn đề nổi bật", "flag", [filters, list], "admin-groups");
@@ -344,10 +370,10 @@ function itemsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
           "item-table",
           ["Lúc", "Học viên", "Loại", "Nội dung", "Khu vực · nguồn", "Trạng thái"],
           rows,
+          paging(vm, on, "item-table"),
         )
       : empty("Không có ghi chú nào."),
   );
-  if (vm.moreItems) body.push(loadMoreButton(on.onMore));
   return section("Ghi chú chi tiết", "book", body, "admin-items");
 }
 
@@ -400,28 +426,21 @@ function learnersSection(vm: AdminView, on: AdminHandlers): HTMLElement {
   search.addEventListener("input", () => on.onQuery(search.value));
   const shown = findLearners(vm.learners, vm.filters.query);
   const body = shown.length
-    ? el("table", { class: "admin-table learner-table", "data-testid": "learner-table" }, [
-        el("thead", {}, [
-          el(
-            "tr",
-            {},
-            [
-              "Học viên",
-              "Lần học gần nhất",
-              "Số buổi",
-              "Đánh giá",
-              "Kỹ năng yếu nhất",
-              "Chi phí AI",
-              "",
-            ].map((h) => el("th", { scope: "col", text: h })),
-          ),
-        ]),
-        el(
-          "tbody",
-          {},
-          shown.map((l) => learnerLine(l, on)),
-        ),
-      ])
+    ? table(
+        "learner-table",
+        [
+          "Học viên",
+          "Lần học gần nhất",
+          "Số buổi",
+          "Đánh giá",
+          "Kỹ năng yếu nhất",
+          "Chi phí AI",
+          "",
+        ],
+        shown.map((l) => learnerLine(l, on)),
+        paging(vm, on, "learner-table"),
+        "learner-table",
+      )
     : empty(vm.learners.length ? "Không có học viên nào khớp." : "Chưa có học viên.");
   return section(
     `Học viên (${shown.length}/${vm.learners.length})`,
@@ -476,6 +495,7 @@ function digestSection(
             ),
           ]),
         ),
+        paging(vm, on, "action-table"),
       ),
     );
   } else {
@@ -516,10 +536,12 @@ export function renderAdmin(
   }
   if (vm.state === "ready") {
     const panes: Readonly<Record<AdminTab, readonly HTMLElement[]>> = {
-      overview: [satisfaction(vm), digestSection(vm, digest, on, now), groupsSection(vm, on)],
+      overview: [satisfaction(vm, on), digestSection(vm, digest, on, now), groupsSection(vm, on)],
       learners: [learnersSection(vm, on)],
       notes: [itemsSection(vm, on)],
-      costs: costs ? [costSection(costs)] : [empty("Máy chủ chưa đếm chi phí AI.")],
+      costs: costs
+        ? [costSection(costs, paging(vm, on, "cost-table"))]
+        : [empty("Máy chủ chưa đếm chi phí AI.")],
     };
     const tab = vm.filters.tab;
     children.push(
@@ -581,22 +603,36 @@ export class AdminPage {
       onTab: (tab) => this.set({ tab }),
       onQuery: (query) => this.query(query),
       onViewProfile: (id, name) => this.deps.viewProfile?.(id, name),
-      onPeriod: (period) => this.set({ period, shown: ITEMS_PAGE }, true),
-      onKind: (kind) => this.set({ kind, shown: ITEMS_PAGE }),
-      onNoteFilter: (status) => this.set({ status, shown: ITEMS_PAGE }),
+      onPeriod: (period) => this.set({ period, pages: {} }, true),
+      onKind: (kind) => this.set({ kind, pages: this.firstPage("group-table", "item-table") }),
+      onNoteFilter: (status) => this.set({ status, pages: this.firstPage("item-table") }),
       onGroupStatus: (ids, status) => void this.changeStatuses(ids, status),
       onActionStatus: (index, status) => void this.changeActionStatus(index, status),
       onSuggestion: (id, accept) => void this.answerSuggestion(id, accept),
-      onMore: () => this.set({ shown: this.filters.shown + ITEMS_PAGE }),
+      onPage: (table, page) => this.showPage(table, page),
       onStatus: (id, status) => void this.changeStatus(id, status),
       onDigest: () => void this.makeDigest(),
       onRetry: () => void this.load(),
     };
   }
 
+  /** Another page of a table, read from its top (the pager is at its bottom). */
+  private showPage(table: TableId, page: number): void {
+    this.set({ pages: { ...this.filters.pages, [table]: page } });
+    const card = this.deps.root.querySelector(`[data-testid="${table}"]`)?.closest(".admin-card");
+    card?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }
+
+  /** These tables start again at their first page (what they list changed). */
+  private firstPage(...tables: readonly TableId[]): AdminFilters["pages"] {
+    const pages = { ...this.filters.pages };
+    for (const t of tables) delete pages[t];
+    return pages;
+  }
+
   /** Typing in the search: redraw, then give the focus back to the box (it was redrawn). */
   private query(query: string): void {
-    this.set({ query });
+    this.set({ query, pages: this.firstPage("learner-table") });
     const box = this.deps.root.querySelector<HTMLInputElement>("[data-testid=learner-search]");
     if (box) {
       box.focus();
