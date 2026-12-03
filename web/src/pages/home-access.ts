@@ -49,8 +49,9 @@ export function startView(access: Access | null, first: boolean): StartView {
   if (talk.chatsLeft < 1 || talk.leftS < MIN_START_S) {
     return {
       action: "buy",
-      label: `Mua thêm ${talk.extraChats} lần · ${talk.extraPrice} credit`,
-      subtitle: "Hôm nay bạn đã dùng hết lượt tán gẫu. Nhiệm vụ vẫn học được bình thường.",
+      label: `Tán gẫu thêm ${talk.extraChats} lần · ${talk.extraPrice} credit`,
+      // why one would pay at all: the free chats of the day are used (2026-12-03)
+      subtitle: `Hôm nay bạn đã tán gẫu đủ ${talk.chatsAllowed} lần miễn phí. Nhiệm vụ bên dưới vẫn học bình thường.`,
       missionsOpen: true,
     };
   }

@@ -13,11 +13,15 @@ const PHASE_LABEL: Readonly<Record<UiState["phase"], string>> = {
 export function statusText(state: UiState): string {
   if (state.connection === "connecting" || state.connection === "idle") return "Đang kết nối…";
   if (state.connection === "disconnected") return "Mất kết nối với server";
+  // said here, in a few words: as a message box it covered the lesson (2026-12-02). First: in a
+  // lesson the pill shows only for this, and it once showed "đang chờ bạn nói tiếp" beside the
+  // cloud that said the same (2026-12-03)
+  if (state.lessonActive && state.slowLink && state.phase !== "speaking") {
+    return "Đường truyền chậm…";
+  }
   if (state.holding) return "Emma đang chờ bạn suy nghĩ";
   if (state.pending) return "Emma đang chờ bạn nói tiếp…";
   if (!state.lessonActive) return "Chưa bắt đầu";
-  // said here, in a few words: as a message box it covered the lesson (2026-12-02)
-  if (state.slowLink && state.phase !== "speaking") return "Đường truyền chậm…";
   return PHASE_LABEL[state.phase];
 }
 

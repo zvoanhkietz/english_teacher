@@ -22,7 +22,8 @@ export interface LessonDetailView {
   readonly state: "loading" | "error" | "ready";
   readonly title: string;
   readonly meta: string;
-  readonly recap: string;
+  /** A few words on the lesson, shown first: the grader's summary, or her goodbye. */
+  readonly summary: string;
   readonly captions: readonly Caption[];
   readonly corrections: readonly CorrectionCard[];
   readonly emptyText: string | null;
@@ -46,7 +47,7 @@ export function lessonDetailView(
       state: error ? "error" : "loading",
       title: "Buổi học",
       meta: "",
-      recap: "",
+      summary: "",
       captions: [],
       corrections: [],
       emptyText: null,
@@ -68,7 +69,7 @@ export function lessonDetailView(
     state: "ready",
     title: `Buổi học ${dateText(lesson.startedAt, now)}`,
     meta: meta.filter(Boolean).join(" · "),
-    recap: lesson.recap,
+    summary: shortSummary(detail.lesson),
     captions: turns.map((t) => ({ id: `h-${t.seq}`, who: t.who, lang: t.lang, text: t.text })),
     corrections: mistakes.map((m, i) => ({ id: i + 1, ...m })),
     emptyText: turns.length === 0 ? "Buổi này chưa có lời thoại nào được lưu." : null,
@@ -79,6 +80,23 @@ export function lessonDetailView(
     mission: missionResultView(detail),
     canRate: lesson.learnerTurns > 0,
   };
+}
+
+const SUMMARY_SENTENCES = 2;
+/**
+ * The top of the report: two sentences of the grader's summary. While grading runs the report
+ * says so itself (and the page reloads when it is done); a lesson never graded keeps her goodbye.
+ */
+export function shortSummary(lesson: LessonDetail["lesson"]): string {
+  const graded = (lesson.summaryVi ?? "").trim();
+  if (graded) return sentences(graded, SUMMARY_SENTENCES);
+  if (lesson.status === "recorded") return "";
+  return lesson.recap.trim();
+}
+
+function sentences(text: string, count: number): string {
+  const parts = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [text];
+  return parts.slice(0, count).join("").trim();
 }
 
 export interface LessonDetailHandlers {
@@ -103,18 +121,18 @@ export function renderLessonDetail(
   if (vm.error) children.push(errorBox(vm.error, on.onRetry));
   if (vm.state === "ready") {
     children.push(el("p", { class: "muted", text: vm.meta }));
+    if (vm.summary) {
+      children.push(
+        el("section", { class: "sheet recap", "data-testid": "lesson-summary" }, [
+          el("img", { class: "recap-face", src: "/emma.jpg", alt: "" }),
+          el("p", { text: vm.summary }),
+        ]),
+      );
+    }
     if (vm.canRate && on.rating) children.push(rateLaterButton(on.rating.stars, on.rating.open));
     if (vm.mission) children.push(missionResultBlock(vm.mission, on.onHome));
     if (vm.report) children.push(renderReport(vm.report, on.onRegrade));
     if (vm.xp.length > 0 || vm.newBadges.length > 0) children.push(xpBlock(vm));
-    if (vm.recap) {
-      children.push(
-        el("section", { class: "sheet recap" }, [
-          el("img", { class: "recap-face", src: "/emma.jpg", alt: "" }),
-          el("p", { lang: "en", text: vm.recap }),
-        ]),
-      );
-    }
     const again = el("button", { class: "primary", type: "button" }, [
       lineIcon("mic", 18),
       el("span", { text: "Học tiếp với Emma" }),

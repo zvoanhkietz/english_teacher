@@ -337,6 +337,12 @@ describe("rendering", () => {
     const lesson = { connection: "connected", lessonActive: true, slowLink: true } as const;
     expect(statusText(state({ ...lesson, phase: "listening" }))).toBe("Đường truyền chậm…");
     expect(statusText(state({ ...lesson, phase: "speaking" }))).toBe("Đang nói");
+    // shown for the slow line, the pill says that, not what the cloud already says (2026-12-03)
+    for (const wait of [{ pending: true }, { holding: true }]) {
+      const s = state({ ...lesson, ...wait, phase: "listening" });
+      expect(statusShown(s)).toBe(true);
+      expect(statusText(s)).toBe("Đường truyền chậm…");
+    }
   });
 
   it("the status pill steps aside while the cloud beside her head says what she is doing", () => {

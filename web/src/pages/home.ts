@@ -372,7 +372,12 @@ const START_ICON: Readonly<Record<StartAction, LineIcon>> = {
 function hero(vm: HomeViewModel, on: HomeHandlers): HTMLElement {
   const start = el(
     "button",
-    { class: "primary big", type: "button", "data-testid": "start-lesson" },
+    {
+      // buying is an extra, not the day's main step: a small button, not the big orange one
+      class: vm.startAction === "buy" ? "ghost" : "primary big",
+      type: "button",
+      "data-testid": "start-lesson",
+    },
     [lineIcon(START_ICON[vm.startAction], 22), el("span", { text: vm.startLabel })],
   );
   start.dataset.action = vm.startAction;

@@ -3,7 +3,7 @@ import type { Home, Lesson, LessonDetail, Profile } from "../../src/api/schemas"
 import { avatarHue, dateText, durationText, initial } from "../../src/pages/format";
 import { historyView, renderHistory } from "../../src/pages/history";
 import { greetingFor, homeView, renderHome } from "../../src/pages/home";
-import { lessonDetailView, renderLessonDetail } from "../../src/pages/lesson-detail";
+import { lessonDetailView, renderLessonDetail, shortSummary } from "../../src/pages/lesson-detail";
 import { profilesView, readProfileForm, renderProfiles } from "../../src/pages/profiles";
 import { el } from "../../src/ui/dom";
 import { activeLink, buildShell, renderShell } from "../../src/ui/shell";
@@ -318,8 +318,12 @@ describe("home", () => {
     expect(chat.root.querySelector("[data-testid=topic-start]")).not.toBeNull();
     expect(on.onStart).toHaveBeenCalledTimes(2);
 
-    expect(press("open", 0).label).toBe("Mua thêm 1 lần · 15 credit");
-    expect(press("open", 2, 30).label).toBe("Mua thêm 1 lần · 15 credit"); // minutes used up
+    const buy = press("open", 0);
+    expect(buy.label).toBe("Tán gẫu thêm 1 lần · 15 credit");
+    // it says why, and it is a small button: the day's free chats are used
+    expect(buy.root.textContent).toContain("đã tán gẫu đủ 3 lần miễn phí");
+    expect(buy.root.querySelector("[data-testid=start-lesson]")?.className).toBe("ghost");
+    expect(press("open", 2, 30).label).toBe("Tán gẫu thêm 1 lần · 15 credit"); // minutes used up
     expect(on.onBuyFreeTalk).toHaveBeenCalledTimes(2);
   });
 
@@ -401,8 +405,12 @@ describe("lesson detail", () => {
     evidence: [],
   };
 
-  it("shows the recap, the corrections and the transcript as plain text", () => {
-    const vm = lessonDetailView(detail, NOW, null);
+  it("shows the summary, the corrections and the transcript as plain text", () => {
+    const vm = lessonDetailView(
+      { ...detail, lesson: { ...detail.lesson, status: "failed" } },
+      NOW,
+      null,
+    );
     expect(vm.title).toBe("Buổi học Hôm nay 09:05");
     expect(vm.meta).toBe("10 phút · 12 lượt nói · Flyer · B1");
     const root = document.createElement("div");
@@ -418,15 +426,29 @@ describe("lesson detail", () => {
     expect(root.querySelectorAll(".caption")).toHaveLength(2);
     expect(root.textContent).toContain("I went");
     expect(root.textContent).toContain("You talked about AWS.");
+    // the summary comes first, right under the lesson's numbers
+    const summary = root.querySelector("[data-testid=lesson-summary]");
+    expect(summary?.previousElementSibling?.textContent).toBe(vm.meta);
     (root.querySelector(".ghost") as HTMLButtonElement).click();
     (root.querySelector(".primary") as HTMLButtonElement).click();
     expect(on.onBack).toHaveBeenCalled();
     expect(on.onStart).toHaveBeenCalled();
   });
 
+  it("tops the report with two sentences of the summary", () => {
+    const graded = lesson("l1", {
+      status: "evaluated",
+      summaryVi: "Bạn nói tự tin. Bạn dùng thì quá khứ tốt! Lần sau luyện âm cuối.",
+    });
+    expect(shortSummary(graded)).toBe("Bạn nói tự tin. Bạn dùng thì quá khứ tốt!");
+    expect(shortSummary(lesson("l1", { status: "recorded" }))).toBe(""); // the report says it
+    expect(shortSummary(lesson("l1", { status: "failed" }))).toBe("You talked about AWS.");
+    expect(shortSummary(lesson("l1", { status: "skipped", learnerTurns: 0, recap: "" }))).toBe("");
+  });
+
   it("copes with an empty lesson, loading and errors", () => {
     const bare = {
-      lesson: lesson("l1", { recap: "", cefr: null }),
+      lesson: lesson("l1", { recap: "", cefr: null, learnerTurns: 0 }),
       turns: [],
       mistakes: [],
       metrics: null,
@@ -441,7 +463,7 @@ describe("lesson detail", () => {
     const root = document.createElement("div");
     const on = { onBack: noop, onStart: noop, onRetry: vi.fn(), onRegrade: noop, onHome: noop };
     renderLessonDetail(root, vm, on);
-    expect(root.querySelector(".recap")).toBeNull();
+    expect(root.querySelector("[data-testid=lesson-summary]")).toBeNull();
     renderLessonDetail(root, lessonDetailView(null, NOW, null), on);
     expect(root.textContent).toContain("Đang tải");
     renderLessonDetail(root, lessonDetailView(null, NOW, "Mất mạng"), on);

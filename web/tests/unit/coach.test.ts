@@ -325,7 +325,7 @@ describe("Coach", () => {
     expect(t.hash()).toBe("#/history/l1");
     await flush();
     expect(t.api.lesson).toHaveBeenCalledWith("l1");
-    expect(t.page.textContent).toContain("Nice talk.");
+    expect(t.page.textContent).toContain("Emma đang chấm"); // the summary comes once graded
     t.click(".lesson-detail .primary"); // "Học tiếp"
     await flush();
     (t.shell.root.querySelector("[data-testid=challenge-start]") as HTMLButtonElement).click();
