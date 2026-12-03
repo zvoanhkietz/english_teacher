@@ -1,6 +1,7 @@
 /** Wires store, socket, microphone, camera, avatar and speech playback to the layout. */
 
 import { BargeInController } from "../audio/barge-in";
+import type { SpeechEndInfo } from "../audio/early-preview";
 import { type MicReport, MicWatch } from "../audio/mic-health";
 import type { MicVad } from "../audio/mic-vad";
 import { type AudioOut, SpeechQueue } from "../audio/speech-queue";
@@ -102,6 +103,11 @@ export class App {
   private learnerTalking = false;
   /** The sound being recorded began before the lesson did. */
   private spokenBeforeLesson = false;
+  /** The preview sent ahead while the learner paused (audio/early-preview.ts). */
+  private aheadId: string | null = null;
+  /** When the learner stopped speaking (ms, nowMs clock): the wait until Emma's voice. */
+  private waitFrom: number | null = null;
+  private waitAhead = false;
   /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
   private reopenedSilentMic = false;
   /** The noise filter is left out until the app is opened again: with it the mic was silent. */
@@ -263,7 +269,7 @@ export class App {
       return;
     }
     if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
-    if (msg.type === "ready") this.upload.serverReadsCompressed(msg.opus);
+    if (msg.type === "ready") this.upload.serverReadsCompressed(msg.opus, msg.early);
     if (msg.type === "lesson.info") {
       this.ask = { turns: msg.turns, rounds: msg.rounds };
       this.setExam(msg.exam);
@@ -587,7 +593,10 @@ export class App {
       const queue = new SpeechQueue(
         out,
         (msg) => this.socket.sendJson(msg),
-        (playing) => this.bargeIn?.onPlayingChange(playing),
+        (playing) => {
+          this.bargeIn?.onPlayingChange(playing);
+          if (playing) this.heardEmma();
+        },
         (turnId, segmentId) => this.segmentStarted(turnId, segmentId),
       );
       this.out = out;
@@ -625,7 +634,8 @@ export class App {
             this.bargeIn?.onMisfire();
             this.setLearnerTalking(false);
           },
-          onSpeechEnd: (audio) => this.onUtterance(audio),
+          onSpeechEnd: (audio, info) => this.onUtterance(audio, info),
+          onPreview: (audio) => this.onPreview(audio),
         },
         { denoise: this.prefs.denoise && !this.withoutFilter },
       );
@@ -718,7 +728,27 @@ export class App {
     if (this.store.current.lessonActive) this.socket.sendJson({ type: "diag", what, detail });
   }
 
-  private onUtterance(audio: Float32Array): void {
+  /** What the learner said so far, as they pause: transcribed ahead on the server. */
+  private onPreview(audio: Float32Array): void {
+    if (!this.store.current.lessonActive || this.spokenBeforeLesson || !this.upload.sendsAhead) {
+      return;
+    }
+    const id = this.deps.newId();
+    this.aheadId = id;
+    this.upload.pushAhead(id, audio, this.bargeIn?.lastOverlap ?? false);
+  }
+
+  /** Emma's voice started: how long the learner waited for it since they stopped speaking. */
+  private heardEmma(): void {
+    if (this.waitFrom === null) return;
+    const ms = Math.max(0, Math.round(this.deps.nowMs() - this.waitFrom));
+    this.diag("wait", `ms=${ms} ahead=${this.waitAhead ? 1 : 0}`);
+    this.waitFrom = null;
+  }
+
+  private onUtterance(audio: Float32Array, info?: SpeechEndInfo): void {
+    const earlyId = info?.sentAhead ? this.aheadId : null;
+    this.aheadId = null;
     this.setLearnerTalking(false);
     this.bargeIn?.onSpeechEnd();
     const open = this.socket.isOpen;
@@ -732,7 +762,11 @@ export class App {
       this.diag("vad.early");
       return;
     }
-    this.upload.push(this.deps.newId(), audio, this.bargeIn?.lastOverlap ?? false);
+    this.upload.push(this.deps.newId(), audio, this.bargeIn?.lastOverlap ?? false, earlyId);
+    // the wait they feel: from their last word (not from when the detector gave up waiting)
+    // to her voice; not measured when she was still talking (they spoke over her)
+    this.waitFrom = this.queue?.playing ? null : this.deps.nowMs() - (info?.quietMs ?? 0);
+    this.waitAhead = earlyId !== null;
     void this.vision?.sendFrame(); // fresh view in case the teacher needs to look
   }
 
@@ -743,6 +777,8 @@ export class App {
     this.deps.layout.root.querySelector(".end-confirm")?.remove();
     this.store.dispatch({ type: "lesson", active: false });
     this.ask = null;
+    this.aheadId = null;
+    this.waitFrom = null;
     this.setExam(false); // the chat is the learner's again
     this.queue?.reset();
     this.vision?.disable(); // camera off between lessons

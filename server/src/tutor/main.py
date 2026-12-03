@@ -321,6 +321,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
     try:
         orch.send(
             Ready(
+                early=settings.early_stt,
                 lesson_goal=LessonGoal(
                     seconds=int(QUALIFIED_MIN_SECONDS),
                     turns=QUALIFIED_MIN_TURNS,

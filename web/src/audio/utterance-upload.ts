@@ -7,7 +7,7 @@
  * written in the lesson journal), and the learner is told when the connection is the reason
  * Emma is slow.
  */
-import { opusUtteranceFrame, utteranceFrame } from "../protocol";
+import { type AheadMark, opusUtteranceFrame, utteranceFrame } from "../protocol";
 
 /** Compressing takes about 10 ms per second of speech; a browser that needs longer sends raw. */
 export const ENCODE_TIMEOUT_MS = 500;
@@ -43,6 +43,8 @@ interface Sent {
 export class UtteranceUpload {
   /** The server said it reads compressed recordings and tells when each one arrived. */
   private serverReads = false;
+  /** The server said it transcribes previews ahead (an older one would take them for turns). */
+  private serverAhead = false;
   /** Compressing did not work here: raw samples from now on. */
   private gaveUp = false;
   /** Recordings being compressed: later ones wait, so they arrive in the order spoken. */
@@ -63,19 +65,37 @@ export class UtteranceUpload {
    * What the server said when the connection opened. An older server reads raw samples only
    * and never says a recording arrived, so nothing is expected from it.
    */
-  serverReadsCompressed(reads: boolean): void {
+  serverReadsCompressed(reads: boolean, ahead = false): void {
     this.serverReads = reads;
+    this.serverAhead = ahead;
   }
 
-  push(id: string, audio: Float32Array, overlap: boolean): void {
+  /** Previews may be sent (the server transcribes them ahead). */
+  get sendsAhead(): boolean {
+    return this.serverAhead;
+  }
+
+  /** `earlyId`: the preview this recording only added silence to (see early-preview.ts). */
+  push(id: string, audio: Float32Array, overlap: boolean, earlyId: string | null = null): void {
+    const mark: AheadMark = earlyId && this.serverAhead ? { earlyId } : {};
     this.handed.set(id, this.deps.now());
+    this.queue(id, audio, overlap, mark);
+  }
+
+  /** What the learner said so far, sent ahead: no answer is awaited for it, nothing retried. */
+  pushAhead(id: string, audio: Float32Array, overlap: boolean): void {
+    if (!this.serverAhead) return;
+    this.queue(id, audio, overlap, { preview: true });
+  }
+
+  private queue(id: string, audio: Float32Array, overlap: boolean, mark: AheadMark): void {
     if (!this.compress && this.busy === 0) {
-      this.sendRaw(id, audio, overlap);
+      this.sendRaw(id, audio, overlap, mark);
       return;
     }
     this.busy += 1;
     this.tail = this.tail
-      .then(() => this.sendSmall(id, audio, overlap))
+      .then(() => this.sendSmall(id, audio, overlap, mark))
       .finally(() => {
         this.busy -= 1;
       });
@@ -105,13 +125,18 @@ export class UtteranceUpload {
     this.setWeak(false);
   }
 
-  private async sendSmall(id: string, audio: Float32Array, overlap: boolean): Promise<void> {
+  private async sendSmall(
+    id: string,
+    audio: Float32Array,
+    overlap: boolean,
+    mark: AheadMark,
+  ): Promise<void> {
     const ogg = this.compress ? await this.compressed(audio) : null;
     if (!ogg) {
-      this.sendRaw(id, audio, overlap);
+      this.sendRaw(id, audio, overlap, mark);
       return;
     }
-    this.sent(id, audio, overlap, opusUtteranceFrame(id, ogg, overlap), "opus");
+    this.sent(id, audio, overlap, opusUtteranceFrame(id, ogg, overlap, mark), "opus", mark);
   }
 
   private compressed(audio: Float32Array): Promise<Uint8Array | null> {
@@ -139,8 +164,8 @@ export class UtteranceUpload {
     this.deps.report("upload.raw", `why=${why}`);
   }
 
-  private sendRaw(id: string, audio: Float32Array, overlap: boolean): void {
-    this.sent(id, audio, overlap, utteranceFrame(id, audio, overlap), "f32");
+  private sendRaw(id: string, audio: Float32Array, overlap: boolean, mark: AheadMark = {}): void {
+    this.sent(id, audio, overlap, utteranceFrame(id, audio, overlap, mark), "f32", mark);
   }
 
   private sent(
@@ -149,8 +174,10 @@ export class UtteranceUpload {
     overlap: boolean,
     frame: ArrayBuffer,
     codec: Sent["codec"],
+    mark: AheadMark = {},
   ): void {
     this.deps.send(frame);
+    if (mark.preview) return; // a preview is not a recording: nothing to wait for or resend
     const now = this.deps.now();
     const waited = Math.round(now - (this.handed.get(id) ?? now));
     this.handed.delete(id);

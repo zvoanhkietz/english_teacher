@@ -60,6 +60,8 @@ interface SetupOpts {
   onBusy?: (code: string, text: string) => void;
   encodeUtterance?: (audio: Float32Array) => Promise<Uint8Array | null>;
   createPeer?: (stun: readonly string[]) => RTCPeerConnection;
+  /** Ids handed out in turn (then "id-1"). */
+  ids?: string[];
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -99,7 +101,7 @@ function setup(opts: SetupOpts = {}) {
       micOptions.push(options);
       return micApi as unknown as MicVad;
     },
-    newId: () => "id-1",
+    newId: () => opts.ids?.shift() ?? "id-1",
     nowMs: () => 100_000,
     createAvatar:
       opts.avatar === undefined
@@ -215,6 +217,60 @@ describe("App", () => {
       what: "upload",
       detail: expect.stringMatching(/^ms=0 held=0 kb=0\.\d codec=opus$/),
     });
+  });
+
+  it("sends what was said so far ahead, marks the recording that only added silence, and times the wait", async () => {
+    const { layout, ws, open, mic } = setup({ ids: ["p1", "u1"] });
+    await open();
+    ws().server({ type: "ready", models: {}, opus: false, early: true });
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onSpeechRealStart();
+    mic().onPreview?.(new Float32Array([0.1, 0.2]));
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2, 0, 0]), { sentAhead: true, quietMs: 900 });
+    const frames = ws()
+      .sent.filter((d): d is ArrayBuffer => d instanceof ArrayBuffer)
+      .map(
+        (b) =>
+          decodeBinary(b).header as { utteranceId: string; preview?: boolean; earlyId?: string },
+      );
+    expect(frames.map((h) => [h.utteranceId, h.preview, h.earlyId])).toEqual([
+      ["p1", true, undefined],
+      ["u1", undefined, "p1"],
+    ]);
+    ws().server({ type: "speech.segment", turnId: 2, segmentId: 0, lang: "en", text: "Nice!" });
+    ws().onmessage?.({
+      data: encodeBinary(
+        { type: "speech.audio", turnId: 2, segmentId: 0, seq: 0, sampleRate: 24000, last: true },
+        new Int16Array(4).buffer,
+      ),
+    });
+    // from the learner's last word (900 ms before the detector ended) to Emma's voice
+    expect(
+      ws()
+        .json()
+        .find((m) => (m as { what?: string }).what === "wait"),
+    ).toMatchObject({
+      type: "diag",
+      detail: "ms=900 ahead=1",
+    });
+  });
+
+  it("sends nothing ahead to a server that does not transcribe previews", async () => {
+    const { layout, ws, open, mic } = setup({ ids: ["u1"] });
+    await open();
+    ws().server({ type: "ready", models: {} });
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onPreview?.(new Float32Array([0.1]));
+    mic().onSpeechEnd(new Float32Array([0.1, 0]), { sentAhead: true, quietMs: 0 });
+    const ids = ws()
+      .sent.filter((d): d is ArrayBuffer => d instanceof ArrayBuffer)
+      .map((b) => decodeBinary(b).header as { utteranceId: string; earlyId?: string });
+    expect(ids).toEqual([expect.objectContaining({ utteranceId: "u1" })]);
+    expect(ids[0]?.earlyId).toBeUndefined();
   });
 
   it("sends raw samples to a server that does not read compressed recordings", async () => {

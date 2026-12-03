@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     # application's AUD tag, used to check the login token Cloudflare sends with each request.
     # a direct path (WebRTC) for what the device sends, beside the socket (see direct_link.py)
     direct_link: bool = True
+    # transcribe what the learner said while their device still waits to be sure they finished
+    # (session/early_stt.py): Emma answers ~0.6 s sooner, the answer itself is the same
+    early_stt: bool = True
     # tell a device and this Mac their public addresses, so they also meet across networks
     stun_servers: tuple[str, ...] = (
         "stun:stun.l.google.com:19302",

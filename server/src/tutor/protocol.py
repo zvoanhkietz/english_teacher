@@ -57,6 +57,11 @@ class UtteranceAudioHeader(_Msg):
     overlap: bool = False
     # "f32": raw float32 samples; "opus": an Ogg Opus file (much smaller on a weak connection)
     codec: Literal["f32", "opus"] = "f32"
+    # what the learner said so far, sent while the device still waits to be sure they finished:
+    # transcribed ahead (session/early_stt.py), never a recording of its own
+    preview: bool = False
+    # the preview this recording only added silence to: its transcript may be used
+    early_id: str | None = Field(default=None, max_length=64)
 
 
 class SpeechStarted(_Msg):
@@ -180,6 +185,8 @@ class Ready(_Msg):
     # this server reads recordings sent as Ogg Opus (an app talking to an older server that
     # does not say so keeps sending raw samples)
     opus: bool = True
+    # this server transcribes previews ahead (an older one would take them for recordings)
+    early: bool = False
 
 
 class LessonInfo(_Msg):

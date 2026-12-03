@@ -74,7 +74,7 @@ describe("store reducer", () => {
     expect(s.e2eHistory).toEqual([1200]);
     expect(s.error?.code).toBe("llm_auth");
     expect(s.phase).toBe("thinking");
-    expect(server(s, { type: "ready", models: {}, lessonGoal: null, opus: false })).toBe(s);
+    expect(server(s, { type: "ready", models: {}, lessonGoal: null, opus: false, early: false })).toBe(s);
   });
 
   it("handles local actions", () => {

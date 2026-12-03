@@ -11,6 +11,7 @@ import {
   VENDOR_VAD_PATH,
 } from "../config";
 import { type DenoisedStream, denoise, RNNOISE_RATE } from "./denoise";
+import { EarlyPreview, type SpeechEndInfo } from "./early-preview";
 import { EndOfSpeech, rms } from "./end-of-speech";
 import { FilterRest } from "./filter-rest";
 import { MicMeter, type MicReport } from "./mic-health";
@@ -25,12 +26,36 @@ export interface MicCallbacks {
   onSpeechStart: () => void;
   onSpeechRealStart: () => void;
   onMisfire: () => void;
-  onSpeechEnd: (audio: Float32Array) => void;
+  onSpeechEnd: (audio: Float32Array, info?: SpeechEndInfo) => void;
+  /** What the learner said so far, as they pause: sent ahead (see early-preview.ts). */
+  onPreview?: (audio: Float32Array) => void;
+}
+
+/**
+ * The detector's recording so far, read from inside the library (pinned at 0.0.31 in
+ * package.json: its frame processor keeps `speaking` and `audioBuffer`). Missing: no preview.
+ */
+interface DetectorInside {
+  readonly frameProcessor?: {
+    readonly speaking?: boolean;
+    readonly audioBuffer?: readonly { readonly frame: Float32Array }[];
+  };
+}
+
+function concatFrames(frames: readonly Float32Array[]): Float32Array {
+  const out = new Float32Array(frames.reduce((n, f) => n + f.length, 0));
+  let at = 0;
+  for (const f of frames) {
+    out.set(f, at);
+    at += f.length;
+  }
+  return out;
 }
 
 export class MicVad {
   private constructor(
     private readonly vad: MicVAD,
+    private readonly early: EarlyPreview,
     /** false when the browser could not enable echo cancellation (barge-in will misfire). */
     readonly echoCancellation: () => boolean,
     /** false when denoising was requested but could not start (raw mic is used). */
@@ -86,6 +111,8 @@ export class MicVad {
       context = null;
     };
     const ending = new EndOfSpeech(VAD_LISTENING, (t) => vadRef?.setOptions({ ...t }));
+    const early = new EarlyPreview();
+    const inside = () => (vadRef as unknown as DetectorInside | null)?.frameProcessor;
     const vad = await MicVAD.new({
       model: "v6",
       baseAssetPath: VENDOR_VAD_PATH,
@@ -121,17 +148,38 @@ export class MicVad {
       },
       onSpeechStart: callbacks.onSpeechStart,
       onSpeechRealStart: callbacks.onSpeechRealStart,
-      onVADMisfire: callbacks.onMisfire,
-      onSpeechEnd: callbacks.onSpeechEnd,
+      onVADMisfire: () => {
+        early.reset();
+        callbacks.onMisfire();
+      },
+      onSpeechEnd: (audio) => callbacks.onSpeechEnd(audio, early.end(audio)),
       onFrameProcessed: (probs, frame) => {
         const level = rms(frame);
         meter.frame(probs.isSpeech, level);
         ending.frame(probs.isSpeech, level);
+        if (!callbacks.onPreview) return;
+        // called before the detector adds this frame to its recording
+        const processor = inside();
+        const threshold =
+          vadRef?.options.positiveSpeechThreshold ?? VAD_LISTENING.positiveSpeechThreshold;
+        const ahead = early.frame(
+          {
+            probability: probs.isSpeech,
+            isSpeech: probs.isSpeech >= threshold,
+            speaking: processor?.speaking === true,
+          },
+          () => {
+            const held = processor?.audioBuffer;
+            return held ? concatFrames([...held.map((x) => x.frame), frame]) : null;
+          },
+        );
+        if (ahead) callbacks.onPreview(ahead);
       },
     });
     vadRef = vad;
     return new MicVad(
       vad,
+      early,
       () => echoCancellation,
       () => denoised !== null,
       close,
@@ -165,6 +213,7 @@ export class MicVad {
   }
 
   async pause(): Promise<void> {
+    this.early.reset();
     await this.vad.pause();
   }
 

@@ -69,6 +69,7 @@ from tutor.protocol import (
 )
 from tutor.session import effects as fx
 from tutor.session import events as ev
+from tutor.session.early_stt import EarlyStt, SttArgs
 from tutor.session.held_output import HeldOutput
 from tutor.session.journal import Journal, NullJournal
 from tutor.session.playback import (
@@ -224,6 +225,7 @@ class Orchestrator:
         self._live: tuple[str | None, str] | None = None
         self._cue: tuple[str, float] | None = None  # the last listening cue and when it began
         self._screening = 0  # recordings being checked for real words right now
+        self._early = EarlyStt(engines.stt)  # a preview transcribed ahead (early_stt.py)
         self._goodbye = False  # this reply closes the lesson (the teacher's <end/>)
         self._held: tuple[int, HeldOutput] | None = None  # the current reply's output gate
         self._playback = Playback()  # how far the device is with playing her words
@@ -252,6 +254,7 @@ class Orchestrator:
                     self._end_while_opening = True
                     return
                 self._journal.write("lesson.end")
+                self._early.drop()
                 self.dispatch(ev.LessonEndRequested(now=now))
             case SpeechStarted():
                 self.dispatch(ev.SpeechStarted())
@@ -383,6 +386,9 @@ class Orchestrator:
         audio = self._recording(head, payload)
         if audio is None:
             return
+        if head.preview:
+            self._on_preview(head, audio)
+            return
         if head.utterance_id in self._audio or len(self._audio) >= MAX_PENDING_UTTERANCES:
             raise ProtocolError("duplicate or too many pending utterances")
         self.send(UtteranceArrived(utterance_id=head.utterance_id))
@@ -405,8 +411,22 @@ class Orchestrator:
         self.dispatch(ev.SpeechEnded())
         self._screening += 1
         self._spawn(
-            self._screened(head.utterance_id, seconds, received_at, head.overlap),
+            self._screened(head.utterance_id, seconds, received_at, head.overlap, head.early_id),
             f"screen-{head.utterance_id}",
+        )
+
+    def _on_preview(self, head: UtteranceAudioHeader, audio: Audio) -> None:
+        """What the learner said so far: transcribed ahead while their device waits to be
+        sure they finished. Only in a lesson, and never in place of a real recording's turn."""
+        if not self.state.lesson_active:
+            return
+        args = self._stt_args(head.overlap)
+        what = self._early.start(head.utterance_id, audio, args, busy=self._screening > 0)
+        self._journal.write(
+            "stt.ahead",
+            id=head.utterance_id[:8],
+            seconds=round(len(audio) / head.sample_rate, 2),
+            started=what,
         )
 
     def _recording(self, head: UtteranceAudioHeader, payload: bytes) -> Audio | None:
@@ -424,9 +444,11 @@ class Orchestrator:
             self.send(UtteranceArrived(utterance_id=head.utterance_id, ok=False))
             return None
 
-    async def _screened(self, uid: str, seconds: float, received_at: float, overlap: bool) -> None:
+    async def _screened(
+        self, uid: str, seconds: float, received_at: float, overlap: bool, early_id: str | None
+    ) -> None:
         try:
-            await self._screen(uid, seconds, received_at, overlap)
+            await self._screen(uid, seconds, received_at, overlap, early_id)
         finally:
             self._screening -= 1
             self._release_held()  # noise: her held words go out (real words cancelled them)
@@ -439,13 +461,20 @@ class Orchestrator:
         if self._held is not None:
             self._held[1].release()
 
-    async def _screen(self, uid: str, seconds: float, received_at: float, overlap: bool) -> None:
+    async def _screen(
+        self,
+        uid: str,
+        seconds: float,
+        received_at: float,
+        overlap: bool,
+        early_id: str | None = None,
+    ) -> None:
         """Transcribe first: only real words (not noise, not the teacher's echo) join the turn,
         so a cough or the teacher's own voice can never interrupt her or cancel a reply."""
         audio = self._audio.get(uid)
         if audio is None:
             return
-        result = await self._transcribe(uid, audio, overlap)
+        result = await self._transcribe(uid, audio, overlap, early_id)
         teacher_text = "".join(self._speaking.outcome.spoken) if self._speaking else ""
         echo = (overlap and not result.is_empty and is_echo(result.text, teacher_text)) or (
             self._cue_echo(result.text, received_at)
@@ -483,6 +512,7 @@ class Orchestrator:
         self.dispatch(ev.FrameReceived(head.scene_changed))
 
     async def close(self) -> None:
+        self._early.drop()
         if self.in_lesson:
             self._journal.write("socket.closed")  # the connection dropped in mid-lesson
         tasks = [*self._tasks, *self._timers.values()]
@@ -603,15 +633,25 @@ class Orchestrator:
         text = " ".join("".join(t.outcome.spoken_en).strip() for t in turns if t is not None)
         return text.strip()[-STT_CONTEXT_CHARS:]
 
-    async def _transcribe(self, uid: str, audio: Audio, overlap: bool) -> Transcript:
+    def _stt_args(self, overlap: bool) -> SttArgs:
+        return SttArgs(self._stt_context(), self._expected, self._short_answers and not overlap)
+
+    async def _transcribe(
+        self, uid: str, audio: Audio, overlap: bool, early_id: str | None = None
+    ) -> Transcript:
         t0 = time.monotonic()
-        try:
-            result = await self._engines.stt.transcribe(
-                audio, self._stt_context(), self._expected, self._short_answers and not overlap
-            )
-        except TutorError as exc:
-            self.send_error(exc)
-            result = EMPTY
+        args = self._stt_args(overlap)
+        # the preview's transcript when this recording only added silence to it (early_stt.py)
+        ahead = await self._early.take(early_id, args)
+        result = ahead
+        if result is None:
+            try:
+                result = await self._engines.stt.transcribe(
+                    audio, args.context, args.expected, args.short_answers
+                )
+            except TutorError as exc:
+                self.send_error(exc)
+                result = EMPTY
         ms = round((time.monotonic() - t0) * 1000)
         log.info("turn.stt_done", utterance=uid, ms=ms, chars=len(result.text))
         probs = [w.p for w in result.words]
@@ -628,6 +668,7 @@ class Orchestrator:
             no_speech=result.no_speech_prob,
             logprob=result.avg_logprob,
             overlap=overlap,
+            early=True if ahead is not None else None,  # ms: what was left to wait for
         )
         return result
 

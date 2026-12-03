@@ -16,6 +16,8 @@ const serverJson = z.discriminatedUnion("type", [
       .default(null),
     // the server reads compressed recordings (an older one does not say so)
     opus: z.boolean().default(false),
+    /** It transcribes previews ahead (audio/early-preview.ts); an older server does not. */
+    early: z.boolean().default(false),
   }),
   // sent when a lesson with a profile begins: what it asks, and whether it is an exam
   z.object({
@@ -206,14 +208,21 @@ export function parseSpeechAudio(frame: ArrayBuffer): SpeechAudio | null {
 }
 
 /** `overlap`: the learner started speaking while the teacher's audio was playing. */
+/** A recording sent ahead (`preview`), or one that only added silence to one (`earlyId`). */
+export interface AheadMark {
+  readonly preview?: true;
+  readonly earlyId?: string;
+}
+
 export function utteranceFrame(
   utteranceId: string,
   audio: Float32Array,
   overlap = false,
+  mark: AheadMark = {},
 ): ArrayBuffer {
   const copy = new Float32Array(audio); // little-endian on every platform we target
   return encodeBinary(
-    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap },
+    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap, ...mark },
     copy.buffer,
   );
 }
@@ -223,9 +232,10 @@ export function opusUtteranceFrame(
   utteranceId: string,
   ogg: Uint8Array,
   overlap = false,
+  mark: AheadMark = {},
 ): ArrayBuffer {
   return encodeBinary(
-    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap, codec: "opus" },
+    { type: "utterance.audio", utteranceId, sampleRate: 16000, overlap, codec: "opus", ...mark },
     new Uint8Array(ogg).buffer,
   );
 }

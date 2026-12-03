@@ -189,3 +189,30 @@ describe("UtteranceUpload", () => {
     expect(report).not.toHaveBeenCalled();
   });
 });
+
+describe("sending what was said so far ahead (a server that transcribes previews)", () => {
+  it("sends a preview marked as one, compressed like a recording, and awaits no answer", async () => {
+    const { upload, frames, weak, advance, settle } = setup(async () => OGG);
+    upload.serverReadsCompressed(true, true);
+    expect(upload.sendsAhead).toBe(true);
+    upload.pushAhead("p1", AUDIO, false);
+    upload.push("u1", AUDIO, false, "p1");
+    await settle();
+    const [ahead, final] = frames.map(
+      (f) => f.header as Header & { preview?: boolean; earlyId?: string },
+    );
+    expect([ahead?.utteranceId, ahead?.preview, ahead?.codec]).toEqual(["p1", true, "opus"]);
+    expect([final?.utteranceId, final?.earlyId, final?.preview]).toEqual(["u1", "p1", undefined]);
+    advance(SLOW_UPLOAD_MS + 1);
+    expect(weak).toHaveBeenCalledTimes(1); // the recording is awaited, never the preview
+  });
+
+  it("an older server gets no preview and no mark (it would take a preview for a turn)", () => {
+    const { upload, frames } = setup();
+    expect(upload.sendsAhead).toBe(false);
+    upload.pushAhead("p1", AUDIO, false);
+    upload.push("u1", AUDIO, false, "p1");
+    expect(frames.map((f) => f.header.utteranceId)).toEqual(["u1"]);
+    expect((frames[0]?.header as { earlyId?: string }).earlyId).toBeUndefined();
+  });
+});
