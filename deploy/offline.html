@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Emma đang nghỉ một chút</title>
+<!-- Shown when the app cannot answer: by Caddy when the Mac is on but the app is not running,
+     and by the Cloudflare Worker (scripts/cf_worker.py) when the Mac or its tunnel is off.
+     Self-contained on purpose: nothing else can be loaded while the app is down. -->
+<style>
+  :root {
+    --ink: #1f2a44; --soft: #5b6782; --sky1: #eef3ff; --sky2: #fdf1f6;
+    --card: rgba(255, 255, 255, .82); --accent: #6c63ff; --accent2: #ff7aa8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #eef1fa; --soft: #aab3cc; --sky1: #141a2e; --sky2: #231a2e; --card: rgba(30, 36, 58, .82); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(160deg, var(--sky1), var(--sky2));
+    display: grid; place-items: center; padding: 24px;
+  }
+  main {
+    width: min(440px, 100%); text-align: center; padding: 32px 28px 26px;
+    background: var(--card); border-radius: 24px;
+    box-shadow: 0 18px 50px rgba(40, 50, 90, .16); backdrop-filter: blur(8px);
+  }
+  svg { width: 150px; height: 120px; display: block; margin: 0 auto 8px; }
+  .float { animation: float 4s ease-in-out infinite; transform-origin: center; }
+  .z { animation: z 3s ease-in-out infinite; opacity: 0; }
+  .z2 { animation-delay: 1s; } .z3 { animation-delay: 2s; }
+  @keyframes float { 50% { transform: translateY(-6px); } }
+  @keyframes z { 0% { opacity: 0; transform: translate(0, 0); } 40% { opacity: 1; }
+                 100% { opacity: 0; transform: translate(10px, -16px); } }
+  h1 { font-size: 1.45rem; margin: 6px 0 4px; }
+  .en { color: var(--soft); margin: 0 0 14px; font-style: italic; }
+  p { margin: 0 0 12px; }
+  .status { color: var(--soft); font-size: .92rem; min-height: 1.4em; }
+  button {
+    margin-top: 6px; border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer;
+    font: inherit; font-weight: 600; color: #fff;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  @media (prefers-reduced-motion: reduce) { .float, .z { animation: none; } .z { opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 150 120" aria-hidden="true">
+    <g class="float">
+      <path d="M38 92a24 24 0 0 1 2-48 30 30 0 0 1 56-8 22 22 0 0 1 22 30 14 14 0 0 1-4 26z"
+            fill="#fff" stroke="#c9d1f2" stroke-width="2"/>
+      <path d="M58 66q5 5 10 0M84 66q5 5 10 0" fill="none" stroke="#1f2a44" stroke-width="3"
+            stroke-linecap="round"/>
+      <ellipse cx="56" cy="76" rx="6" ry="3.5" fill="#ffb3c9"/>
+      <ellipse cx="98" cy="76" rx="6" ry="3.5" fill="#ffb3c9"/>
+      <path d="M72 80q4 3 8 0" fill="none" stroke="#1f2a44" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g fill="#6c63ff" font-family="system-ui, sans-serif" font-weight="700">
+      <text class="z" x="112" y="34" font-size="14">z</text>
+      <text class="z z2" x="122" y="22" font-size="18">z</text>
+      <text class="z z3" x="134" y="12" font-size="22">z</text>
+    </g>
+  </svg>
+  <h1>Emma đang nghỉ một chút</h1>
+  <p class="en">Emma is taking a short break.</p>
+  <p>Lớp học đang tạm đóng hoặc đang được cập nhật. Bạn cứ để trang này mở: Emma sẵn sàng là trang tự vào lớp.</p>
+  <p class="status" id="status" role="status" aria-live="polite">Đang chờ Emma…</p>
+  <button id="retry" type="button">Thử lại ngay</button>
+</main>
+<script>
+  (function () {
+    var WAIT_S = 20;
+    var left = WAIT_S, busy = false;
+    var status = document.getElementById("status");
+    var button = document.getElementById("retry");
+
+    function check() {
+      if (busy) return;
+      busy = true; button.disabled = true; status.textContent = "Đang kiểm tra…";
+      fetch("/health", { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (body) {
+          if (body && body.status === "ok") {
+            status.textContent = "Emma đã sẵn sàng, đang vào lớp…";
+            location.reload();
+            return;
+          }
+          busy = false; button.disabled = false; left = WAIT_S; tick();
+        });
+    }
+    function tick() {
+      if (!busy) status.textContent = "Emma chưa sẵn sàng. Thử lại sau " + left + " giây.";
+    }
+    button.addEventListener("click", check);
+    setInterval(function () {
+      if (busy || document.hidden) return;
+      left -= 1;
+      if (left <= 0) check(); else tick();
+    }, 1000);
+    tick();
+  })();
+</script>
+</body>
+</html>

@@ -27,9 +27,15 @@ services:
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
+      - source: offline
+        target: /srv/offline/offline.html
     restart: unless-stopped
 
 configs:
+  # our own page while the app is not running (the Mac is on); when the Mac or the tunnel is off,
+  # the Cloudflare Worker of scripts/cf_worker.py shows the same page
+  offline:
+    file: ./deploy/offline.html
   caddyfile:
     content: |
       :80 {
@@ -45,5 +51,22 @@ configs:
         }
         reverse_proxy host.docker.internal:8787 {
           header_up Host localhost:8787
+        }
+        # the app is not answering: a page someone opens gets ours, the app's own calls the error
+        handle_errors 502 503 504 {
+          @page {
+            method GET
+            header Accept *text/html*
+          }
+          handle @page {
+            root * /srv/offline
+            rewrite * /offline.html
+            header Cache-Control no-store
+            header Retry-After 20
+            file_server {
+              status 503
+            }
+          }
+          respond "Emma is not running" 503
         }
       }
