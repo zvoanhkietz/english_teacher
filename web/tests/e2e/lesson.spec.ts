@@ -394,6 +394,7 @@ test.describe("on a phone-sized screen", () => {
     await expect(admin).toContainText("Mức hài lòng");
     await expect(admin).toContainText("Lỗi hệ thống");
     await expect(admin).toContainText("Lý do (AI suy luận)");
+    await admin.locator("[data-tab=costs]").click(); // the costs have a tab of their own
     await expect(page.getByTestId("admin-costs")).toContainText("Nguyễn Thị Lan Anh");
     await noSideScroll(page); // the cost table scrolls inside its own box
     const box = await page.locator("[data-testid=admin-costs] .table-scroll").boundingBox();

@@ -29,6 +29,8 @@ export interface CourseFlowDeps {
   readonly refresh: () => void;
   /** Show a mission's rules, then start it ("Bắt đầu"). */
   readonly startMission: (mission: Mission) => void;
+  /** True (and says so) when nothing may be changed: an admin looking at a learner. */
+  readonly readOnly?: () => boolean;
 }
 
 const FAILED = "Không thực hiện được. Bạn thử lại nhé.";
@@ -54,7 +56,7 @@ export function courseActions(
   d: CourseFlowDeps,
 ): CourseActions {
   const api = d.api;
-  return {
+  const actions: CourseActions = {
     onRegister: () => {
       if (!api.quote || !api.startCourse) return;
       const quote = api.quote.bind(api);
@@ -94,6 +96,20 @@ export function courseActions(
         () => void attempt(d, () => abandon(profileId)),
       );
     },
+  };
+  const blocked = d.readOnly;
+  if (!blocked) return actions;
+  // every course action changes money or a course: none of them in the support view
+  const guard =
+    (run: () => void): (() => void) =>
+    () => {
+      if (!blocked()) run();
+    };
+  return {
+    onRegister: guard(actions.onRegister),
+    onExam: guard(actions.onExam),
+    onExtend: guard(actions.onExtend),
+    onAbandon: guard(actions.onAbandon),
   };
 }
 

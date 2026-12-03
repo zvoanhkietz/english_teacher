@@ -153,6 +153,7 @@ const adminPage = new AdminPage({
   api,
   now: () => new Date(),
   current: () => location.hash === "#/admin",
+  viewProfile: (id, name) => coach.viewProfile(id, name),
 });
 
 const coach = new Coach({

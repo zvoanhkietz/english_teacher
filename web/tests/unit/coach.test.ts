@@ -9,7 +9,7 @@ import type {
   ProfileInput,
   Roadmap,
 } from "../../src/api/schemas";
-import { Coach, type CoachApi, type CoachDeps } from "../../src/coach";
+import { Coach, type CoachApi, type CoachDeps, READ_ONLY_NOTE } from "../../src/coach";
 import { el } from "../../src/ui/dom";
 import { buildShell } from "../../src/ui/shell";
 
@@ -902,5 +902,72 @@ describe("Coach", () => {
     expect(t.shell.toast.textContent).toBe(
       "Kỹ năng Nghe (−12 điểm) đang giảm vì lâu chưa luyện. Làm nhiệm vụ ôn trong “Hôm nay” để giữ lại nhé.",
     );
+  });
+});
+
+describe("support view: an admin looks at a learner's profile", () => {
+  const learnerHome = { ...home, profile: { ...home.profile, id: "p7", name: "Trung" } };
+
+  it("shows the learner's pages under a strip, saves nothing, and goes back on Thoát", async () => {
+    const homeOf = vi.fn(async (id: string) => (id === "p7" ? learnerHome : home));
+    const t = setup({ saved: "p1", api: { home: homeOf } });
+    t.coach.start();
+    await flush();
+    const checkins = (t.api.checkin as ReturnType<typeof vi.fn>).mock.calls.length;
+    t.go("#/admin");
+    t.coach.viewProfile("p7", "Trung");
+    await flush();
+    expect(t.hash()).toBe("#/home");
+    expect(homeOf).toHaveBeenLastCalledWith("p7");
+    expect(t.shell.supportBar.hidden).toBe(false);
+    expect(t.shell.supportText.textContent).toBe("Đang xem hồ sơ của Trung để hỗ trợ · chỉ xem");
+    expect(t.shell.root.dataset.support).toBe("on");
+    // nothing in this browser now points at the learner, and no missed days are charged
+    expect(t.session.save).not.toHaveBeenCalledWith("p7");
+    expect(t.lessonPort.setProfile).not.toHaveBeenCalledWith("p7");
+    expect((t.api.checkin as ReturnType<typeof vi.fn>).mock.calls.length).toBe(checkins);
+    // a lesson or the settings are not for an admin to open in the learner's name
+    t.go("#/lesson");
+    expect(t.hash()).toBe("#/home");
+    t.go("#/settings");
+    expect(t.hash()).toBe("#/home");
+    t.shell.supportExit.click();
+    await flush();
+    expect(t.hash()).toBe("#/admin");
+    expect(t.shell.supportBar.hidden).toBe(true);
+    expect(t.shell.root.dataset.support).toBeUndefined();
+    t.go("#/home");
+    await flush();
+    expect(homeOf).toHaveBeenLastCalledWith("p1"); // the admin's own profile again
+  });
+
+  it("every button that would change something says so and does nothing", async () => {
+    const t = setup({ saved: "p1" });
+    t.coach.start();
+    await flush();
+    t.coach.viewProfile("p7", "Trung");
+    await flush();
+    t.shell.learnButton.click(); // "Nói tự do"
+    await flush();
+    t.click("[data-testid=topic-start]"); // a mission of the day
+    await flush();
+    t.click(".topic-skip");
+    await flush();
+    expect(t.lessonPort.start).not.toHaveBeenCalled();
+    expect(t.api.skipMission).not.toHaveBeenCalled();
+    expect(t.api.rules).not.toHaveBeenCalled();
+    expect(t.shell.toast.textContent).toContain(READ_ONLY_NOTE);
+  });
+
+  it("a learner's report offers no rating to the admin", async () => {
+    const rating = { open: vi.fn(), stars: () => undefined };
+    const t = setup({ saved: "p1" });
+    t.coach.start();
+    await flush();
+    t.coach.viewProfile("p7", "Trung");
+    t.go("#/history/l1");
+    await flush();
+    expect(t.page.querySelector("[data-testid=rate-later]")).toBeNull();
+    expect(rating.open).not.toHaveBeenCalled();
   });
 });

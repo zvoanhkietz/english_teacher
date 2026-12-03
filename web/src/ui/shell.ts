@@ -34,6 +34,10 @@ export interface ShellElements {
   readonly toast: HTMLElement;
   /** A strip at the top when the server cannot be reached. */
   readonly banner: HTMLElement;
+  /** A strip at the top while an admin looks at a learner's profile (support view). */
+  readonly supportBar: HTMLElement;
+  readonly supportText: HTMLElement;
+  readonly supportExit: HTMLButtonElement;
 }
 
 export interface ShellView {
@@ -47,6 +51,8 @@ export interface ShellView {
   readonly xp: XpBarView | null;
   /** Credit in the wallet, once known. */
   readonly balance?: number | null;
+  /** The learner an admin is looking at (support view); null: the admin's own profile. */
+  readonly support?: string | null;
 }
 
 /** Which tab is highlighted for a route (a lesson's report belongs to the history). */
@@ -132,10 +138,23 @@ export function buildShell(call: HTMLElement): ShellElements {
   toast.hidden = true;
   const banner = el("div", { class: "banner", role: "alert", "data-testid": "offline" });
   banner.hidden = true;
+  const supportText = el("span", { class: "support-text" });
+  const supportExit = el("button", {
+    class: "support-exit",
+    type: "button",
+    "data-testid": "support-exit",
+  });
+  supportExit.append(lineIcon("close", 16), el("span", { text: "Thoát" }));
+  const supportBar = el("div", { class: "support-bar", role: "status", "data-testid": "support" }, [
+    lineIcon("user", 18),
+    supportText,
+    supportExit,
+  ]);
+  supportBar.hidden = true;
   const page = el("section", { class: "page", "data-testid": "page" });
   const root = el("div", { class: "shell" }, [
     topbar,
-    el("div", { class: "stage" }, [banner, page, call]),
+    el("div", { class: "stage" }, [supportBar, banner, page, call]),
     toast,
   ]);
   for (const a of Object.values(links)) {
@@ -157,6 +176,9 @@ export function buildShell(call: HTMLElement): ShellElements {
     walletChip,
     toast,
     banner,
+    supportBar,
+    supportText,
+    supportExit,
   };
 }
 
@@ -205,6 +227,12 @@ export function renderShell(ui: ShellElements, vm: ShellView): void {
       : [];
   ui.railXp.replaceChildren(...chips);
   paintWallet(ui.walletChip, vm.profileName === null ? null : (vm.balance ?? null));
+  const support = vm.support ?? null;
+  ui.supportBar.hidden = support === null;
+  if (support === null) delete ui.root.dataset.support;
+  else ui.root.dataset.support = "on";
+  const said = support === null ? "" : `Đang xem hồ sơ của ${support} để hỗ trợ · chỉ xem`;
+  if (ui.supportText.textContent !== said) ui.supportText.textContent = said;
 }
 
 function paintWallet(chip: HTMLAnchorElement, balance: number | null): void {

@@ -34,7 +34,20 @@ export const NO_ACCESS = "Không có quyền xem trang quản trị.";
 export const NOTHING_TO_DIGEST = "Chưa có gì để tóm tắt trong khoảng thời gian này.";
 
 /** What the learner picked on the page (kept while the data reloads). */
+/** The page's tabs: an overview, the learners (support), the notes, what Claude costs. */
+export const TABS = ["overview", "learners", "notes", "costs"] as const;
+export type AdminTab = (typeof TABS)[number];
+export const TAB_LABEL: Readonly<Record<AdminTab, string>> = {
+  overview: "Tổng quan",
+  learners: "Học viên",
+  notes: "Góp ý",
+  costs: "Chi phí AI",
+};
+
 export interface AdminFilters {
+  readonly tab: AdminTab;
+  /** Learners whose name or account contains this (case and accents ignored). */
+  readonly query: string;
   readonly period: Period;
   readonly kind: Kind | null; // null: every kind
   readonly openOnly: boolean; // "Mới" and "Đang xử lý"
@@ -42,6 +55,8 @@ export interface AdminFilters {
 }
 
 export const DEFAULT_FILTERS: AdminFilters = {
+  tab: "overview",
+  query: "",
   period: 30,
   kind: null,
   openOnly: true,
@@ -72,12 +87,22 @@ export interface ItemRow extends FeedbackItem {
 }
 
 export interface LearnerRow {
+  readonly profileId: string;
   readonly name: string;
   readonly account: string;
+  /** "Người lớn · A2", "Trẻ em · chưa xếp lớp" */
+  readonly who: string;
+  /** "Hôm nay 10:50", "Chưa học buổi nào" */
+  readonly last: string;
+  /** "12 buổi (3 trong kỳ · 41 phút)" */
   readonly activity: string;
   readonly stars: string;
   readonly weakest: string;
   readonly issues: readonly string[];
+  /** What Claude cost for this learner in the period, if known ("$0.42"). */
+  readonly cost: string;
+  /** Lower-case, without accents: what the search looks in. */
+  readonly haystack: string;
 }
 
 export interface AdminView {
@@ -126,16 +151,39 @@ function itemRow(item: FeedbackItem, now: Date): ItemRow {
   };
 }
 
-function learnerRow(card: LearnerCard): LearnerRow {
+/** For searching: lower case, accents gone ("Trung" finds "trung", "Kiệt" finds "kiet"). */
+export function plain(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+function learnerRow(card: LearnerCard, now: Date, costs: AiUsage | null): LearnerRow {
   const skill = card.weakest ? (SKILL_LOOK[card.weakest.skill]?.label ?? card.weakest.skill) : "";
+  const account = card.account ?? "Trên máy Mac";
+  const used = costs?.learners.find((l) => l.profileId === card.profileId);
   return {
+    profileId: card.profileId,
     name: card.name,
-    account: card.account ?? "Trên máy Mac",
-    activity: `${card.lessons} buổi · ${card.minutes} phút`,
+    account,
+    who: `${card.kind === "child" ? "Trẻ em" : "Người lớn"} · ${card.cefr ?? "chưa xếp lớp"}`,
+    last: card.lastLessonAt ? dateText(card.lastLessonAt, now) : "Chưa học buổi nào",
+    activity: `${card.totalLessons} buổi (${card.lessons} trong kỳ · ${card.minutes} phút)`,
     stars: card.averageStars === null ? "Chưa đánh giá" : `${card.averageStars.toFixed(1)} ★`,
-    weakest: card.weakest ? `Yếu nhất: ${skill} (${card.weakest.band})` : "Chưa đo kỹ năng",
+    weakest: card.weakest ? `${skill} (${card.weakest.band})` : "Chưa đo",
     issues: card.issues.slice(0, 3),
+    cost: used ? `$${used.costUsd.toFixed(2)}` : "",
+    haystack: plain(`${card.name} ${account}`),
   };
+}
+
+/** The learners the search lets through, most recently active first. */
+export function findLearners(rows: readonly LearnerRow[], query: string): LearnerRow[] {
+  const wanted = plain(query.trim());
+  return rows.filter((r) => !wanted || r.haystack.includes(wanted));
 }
 
 function lowRow(r: Overview["ratings"]["low"][number], now: Date): LowRatingRow {
@@ -192,7 +240,9 @@ export function adminView(
     groups: filterGroups(data.groups, filters.kind),
     items: items.slice(0, filters.shown).map((i) => itemRow(i, now)),
     moreItems: items.length > filters.shown,
-    learners: data.learners.map(learnerRow),
+    learners: [...data.learners]
+      .sort((a, b) => (b.lastLessonAt ?? "").localeCompare(a.lastLessonAt ?? ""))
+      .map((l) => learnerRow(l, now, data.aiUsage)),
     digest: data.digest,
     aiUsage: data.aiUsage,
   };

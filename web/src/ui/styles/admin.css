@@ -420,3 +420,220 @@
   z-index: 1;
   background: var(--panel);
 }
+
+/* ---------- tabs ---------- */
+.admin-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 16px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--panel-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.admin-tab {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.admin-tab.on {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.admin-grid.tab-learners,
+.admin-grid.tab-notes,
+.admin-grid.tab-costs {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- learners: search and a table ---------- */
+.admin-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.admin-note {
+  margin: 8px 0 12px;
+  font-size: 13px;
+}
+
+.learner-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.learner-table th {
+  padding: 6px 10px 8px 0;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.learner-table td {
+  padding: 10px 10px 10px 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.learner-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.learner-table .learner-who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+}
+
+.learner-table .learner-who .muted {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.learner-table .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.learner-table .learner-open {
+  padding-right: 0;
+  text-align: right;
+}
+
+.learner-table .learner-issues {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* a phone: the four tabs share the width (none hidden past the edge), each learner is a card,
+   every cell a labelled line */
+@media (max-width: 760px) {
+  .admin-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 4px;
+    font-size: 13.5px;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .learner-table thead {
+    display: none;
+  }
+
+  .learner-table,
+  .learner-table tbody,
+  .learner-table tr,
+  .learner-table td {
+    display: block;
+  }
+
+  .learner-table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .learner-table td {
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .learner-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .learner-table .learner-open {
+    padding-top: 8px;
+    text-align: left;
+  }
+}
+
+/* ---------- support view: an admin looking at a learner's profile ---------- */
+.support-bar {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--violet-soft);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+
+.support-bar[hidden] {
+  display: none;
+}
+
+.support-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.support-exit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+/* nothing that would change the learner's data is offered (the server refuses it anyway) */
+.shell[data-support="on"]
+  :is(
+    [data-testid="start-lesson"],
+    [data-testid="topic-start"],
+    [data-testid="topic-retry"],
+    [data-testid="placement-start"],
+    [data-testid="breakthrough-start"],
+    [data-testid="practice-skill"],
+    [data-testid="regrade"],
+    [data-testid="rate-later"],
+    [data-testid="course-pay"],
+    .topic-skip,
+    .course-actions
+  ),
+.shell[data-support="on"] .learn-fab,
+.shell[data-support="on"] a[href="#/settings"] {
+  display: none;
+}

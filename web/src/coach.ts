@@ -111,6 +111,16 @@ export interface CoachDeps {
   };
 }
 
+/** Said when an admin, looking at a learner's profile, presses something that would change it. */
+export const READ_ONLY_NOTE =
+  "Bạn đang xem hồ sơ của học viên để hỗ trợ: chỉ xem được, không thay đổi được gì.";
+
+/** An admin looking at another account's learner (support view); their own profile waits. */
+interface SupportView {
+  readonly ownId: string | null;
+  readonly name: string;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.messageVi : LOAD_FAILED;
 }
@@ -125,11 +135,48 @@ export class Coach {
   private xp: XpBarView | null = null;
   private balance: number | null = null;
   private readonly checkedIn = new Set<string>(); // missed days are checked once per profile
+  private support: SupportView | null = null;
 
   constructor(private readonly deps: CoachDeps) {
     deps.shell.learnButton.addEventListener("click", () => {
       if (this.profileId) void this.confirmFreeTalk();
     });
+    deps.shell.supportExit.addEventListener("click", () => this.exitSupport());
+  }
+
+  /**
+   * An admin opens a learner's profile from the admin page, to see what they see and help.
+   * Only reading: the server refuses any change, and the buttons that would make one say so.
+   * Nothing is saved in this browser: a reload comes back to the admin's own profile.
+   */
+  viewProfile(profileId: string, name: string): void {
+    if (this.deps.lesson.isActive()) return;
+    this.support = { ownId: this.support?.ownId ?? this.profileId, name };
+    this.profileId = profileId;
+    this.profileName = name;
+    this.xp = null;
+    this.balance = null;
+    this.go({ name: "home" });
+  }
+
+  /** Back to the admin's own profile and to the admin page. */
+  exitSupport(): void {
+    const view = this.support;
+    if (view === null) return;
+    this.support = null;
+    this.profileId = view.ownId;
+    this.profileName = null;
+    this.xp = null;
+    this.balance = null;
+    this.go({ name: "admin" });
+    if (view.ownId) void this.restore(view.ownId);
+  }
+
+  /** In the support view: say that nothing can be changed, and do nothing. */
+  private readOnly(): boolean {
+    if (this.support === null) return false;
+    this.toast(READ_ONLY_NOTE);
+    return true;
   }
 
   start(): void {
@@ -198,8 +245,15 @@ export class Coach {
       this.go({ name: "lesson" }); // mid-lesson: stay on the call until it ends
       return;
     }
-    if (this.profileId === null && wanted.name !== "profiles") {
+    if (this.profileId === null && wanted.name !== "profiles" && wanted.name !== "admin") {
       this.go({ name: "profiles" });
+      return;
+    }
+    // looking at a learner: no lesson, no settings, no switching profiles in their name
+    const changes = wanted.name === "lesson" || wanted.name === "settings";
+    if (this.support !== null && (changes || wanted.name === "profiles")) {
+      if (wanted.name === "profiles") this.exitSupport();
+      else this.go({ name: "home" });
       return;
     }
     this.handledHash = this.deps.nav.get();
@@ -255,6 +309,7 @@ export class Coach {
       lessonActive: this.deps.lesson.isActive(),
       xp: this.xp,
       balance: this.balance,
+      support: this.support?.name ?? null,
     });
   }
 
@@ -350,6 +405,7 @@ export class Coach {
   }
 
   private startLesson(mission: LessonMission | null = null): void {
+    if (this.readOnly()) return;
     this.go({ name: "lesson" });
     this.deps.lesson.start(mission);
   }
@@ -478,6 +534,7 @@ export class Coach {
         if (this.route.name === "home") void this.showHome(profileId);
       },
       startMission: (mission) => void this.confirmChallenge(mission),
+      readOnly: () => this.readOnly(),
     };
   }
 
@@ -593,6 +650,7 @@ export class Coach {
   }
 
   private async skipTopic(profileId: string, missionId: string): Promise<void> {
+    if (this.readOnly()) return;
     try {
       await this.deps.api.skipMission(profileId, missionId);
       this.toast("Đã bỏ qua nhiệm vụ. Thiếu một nhiệm vụ thì hôm nay không có thưởng đủ bộ.", {
@@ -630,6 +688,7 @@ export class Coach {
   }
 
   private async review(profileId: string, what: "words" | "mistakes"): Promise<void> {
+    if (this.readOnly()) return;
     try {
       await this.confirmChallenge(await this.deps.api.review(profileId, what));
     } catch (error) {
@@ -665,6 +724,7 @@ export class Coach {
     type: string | undefined,
     failed: (error: string) => void,
   ): Promise<void> {
+    if (this.readOnly()) return;
     try {
       await this.confirmChallenge(await this.deps.api.practice(profileId, skillId, type));
     } catch (error) {
@@ -674,6 +734,7 @@ export class Coach {
 
   /** Open an exam (placement or breakthrough) and show its rules; "Bắt đầu" starts it. */
   private async startExam(profileId: string, kind: ExamKind): Promise<void> {
+    if (this.readOnly()) return;
     try {
       await this.confirmChallenge(await this.deps.api.openExam(profileId, kind));
     } catch (error) {
@@ -686,6 +747,7 @@ export class Coach {
 
   /** Free talk has XP rules too: show them, then start on "Bắt đầu". */
   private async confirmFreeTalk(title = "Nói tự do"): Promise<void> {
+    if (this.readOnly()) return;
     const profileId = this.profileId;
     if (profileId === null) return;
     let rules: Rules | null = null;
@@ -706,6 +768,7 @@ export class Coach {
 
   /** Every mission starts with its rules on screen; "Bắt đầu" there starts the lesson. */
   private async confirmChallenge(mission: Mission): Promise<void> {
+    if (this.readOnly()) return;
     const profileId = this.profileId;
     if (profileId === null) return;
     let rules: Rules | null = null;
@@ -783,10 +846,14 @@ export class Coach {
       onRetry: () => void this.showLesson(lessonId),
       onRegrade: () => void this.regrade(lessonId),
       onHome: () => this.go({ name: "home" }),
-      rating: this.deps.rating && {
-        stars: this.deps.rating.stars(lessonId),
-        open: () => this.deps.rating?.open(lessonId),
-      },
+      // only the learner rates their own lesson: not an admin looking at it
+      rating:
+        this.support === null && this.deps.rating
+          ? {
+              stars: this.deps.rating.stars(lessonId),
+              open: () => this.deps.rating?.open(lessonId),
+            }
+          : undefined,
     });
   }
 
@@ -800,6 +867,7 @@ export class Coach {
   }
 
   private async regrade(lessonId: string): Promise<void> {
+    if (this.readOnly()) return;
     await this.load(
       () => this.deps.api.evaluate(lessonId),
       (detail, error) => {

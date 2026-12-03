@@ -66,6 +66,12 @@ export const learnerCardSchema = z.object({
   averageStars: z.number().nullable().catch(null).default(null),
   issues: z.array(z.string()).catch([]).default([]),
   weakest: z.object({ skill: z.string(), band: z.string() }).nullable().catch(null).default(null),
+  kind: z.string().catch("adult").default("adult"),
+  cefr: z.string().nullable().catch(null).default(null),
+  createdAt: z.string().nullable().catch(null).default(null),
+  /** Every lesson, not only those of the period. */
+  totalLessons: count,
+  lastLessonAt: z.string().nullable().catch(null).default(null),
 });
 export type LearnerCard = z.infer<typeof learnerCardSchema>;
 

@@ -574,3 +574,51 @@ def test_each_cloudflare_account_sees_only_its_own_profiles(client, auth):
     assert client.get("/api/profiles", headers=as_user(auth, "forged")).status_code == 403
     no_login = {**auth, "cf-ray": "1"}
     assert client.get("/api/profiles", headers=no_login).status_code == 403
+
+
+def test_an_admin_reads_any_profile_to_help_but_changes_nothing(client, auth):
+    """Support view: an admin opens a learner's pages; lessons, missions, settings and money
+    stay with the learner's own account."""
+    client.app.state.verifier = FakeVerifier()
+    client.app.state.settings = client.app.state.settings.model_copy(
+        update={"admin_emails": ("boss@example.com",)}
+    )
+    lan = as_user(auth, "lan@example.com")
+    boss = as_user(auth, "boss@example.com")
+    lan_id = client.post("/api/profiles", json={"name": "Lan"}, headers=lan).json()["data"]["id"]
+
+    for path in ("home", "lessons", "game", "wallet", "notebook", "roadmap", "competency"):
+        answer = client.get(f"/api/profiles/{lan_id}/{path}", headers=boss)
+        assert answer.status_code == 200, path
+    assert (
+        client.get(f"/api/profiles/{lan_id}/home", headers=boss).json()["data"]["profile"]["name"]
+        == "Lan"
+    )
+    # not on the admin's own list: it is only looked at, never taken over
+    assert client.get("/api/profiles", headers=boss).json()["data"] == []
+    # every change answers as if the profile did not exist
+    assert client.post(f"/api/profiles/{lan_id}/checkin", headers=boss).status_code == 404
+    assert (
+        client.patch(f"/api/profiles/{lan_id}", json={"name": "Hacked"}, headers=boss).status_code
+        == 404
+    )
+    assert client.delete(f"/api/profiles/{lan_id}", headers=boss).status_code == 404
+    assert (
+        client.get(f"/api/profiles/{lan_id}/home", headers=lan).json()["data"]["profile"]["name"]
+        == "Lan"
+    )
+    # someone who is not an admin still sees nothing of it
+    other = as_user(auth, "minh@example.com")
+    assert client.get(f"/api/profiles/{lan_id}/home", headers=other).status_code == 404
+    # the admin page lists the learner with what support needs to find them
+    card = next(
+        c
+        for c in client.get("/api/admin/overview", headers=boss).json()["data"]["learners"]
+        if c["profileId"] == lan_id
+    )
+    assert (card["account"], card["kind"], card["totalLessons"], card["lastLessonAt"]) == (
+        "lan@example.com",
+        "adult",
+        0,
+        None,
+    )

@@ -1,15 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
-import { type Digest, type Overview, overviewSchema } from "../../src/api/admin-schemas";
+import {
+  type Digest,
+  type LearnerCard,
+  type Overview,
+  overviewSchema,
+} from "../../src/api/admin-schemas";
 import { ApiClient, ApiError } from "../../src/api/client";
 import { AdminPage, renderAdmin } from "../../src/pages/admin";
 import {
+  type AdminTab,
   adminView,
   DEFAULT_FILTERS,
   filterItems,
+  findLearners,
   ITEMS_PAGE,
   NO_ACCESS,
   NOTHING_TO_DIGEST,
+  plain,
   starBars,
+  TABS,
   withStatus,
 } from "../../src/pages/admin-view";
 import { parseRoute, routeHref } from "../../src/router";
@@ -262,7 +271,7 @@ describe("the admin page", () => {
     expect(vm.items[0]?.kindLabel).toBe("Lỗi hệ thống");
     expect(vm.items[0]?.sourceLabel).toBe("từ đánh giá thấp");
     expect(vm.low[0]?.reason).toBe("Đang phân tích…");
-    expect(vm.learners[0]?.weakest).toBe("Yếu nhất: Nghe (A2)");
+    expect(vm.learners[0]?.weakest).toBe("Nghe (A2)");
     expect(vm.average).toBe("3.3");
     const all = { ...DEFAULT_FILTERS, openOnly: false };
     expect(filterItems(data.items, all)).toHaveLength(2);
@@ -303,22 +312,33 @@ describe("the admin page", () => {
         ],
       },
     });
-    renderAdmin(
-      root,
-      adminView(digest, DEFAULT_FILTERS, NOW, null),
-      { busy: true, message: null },
-      on,
-      NOW,
-    );
-    for (const id of [
-      "admin-ratings",
-      "admin-groups",
-      "admin-items",
-      "admin-learners",
-      "admin-digest",
-    ]) {
-      expect(root.querySelector(`[data-testid=${id}]`)).not.toBeNull();
+    const draw = (tab: AdminTab) =>
+      renderAdmin(
+        root,
+        adminView(digest, { ...DEFAULT_FILTERS, tab }, NOW, null),
+        { busy: true, message: null },
+        on,
+        NOW,
+      );
+    // each tab holds its own sections, and only those
+    const sections: Readonly<Record<AdminTab, readonly string[]>> = {
+      overview: ["admin-ratings", "admin-digest", "admin-groups"],
+      learners: ["admin-learners"],
+      notes: ["admin-items"],
+      costs: [],
+    };
+    const all = Object.values(sections).flat();
+    for (const tab of TABS) {
+      draw(tab);
+      for (const id of all) {
+        const there = root.querySelector(`[data-testid=${id}]`) !== null;
+        expect([tab, id, there]).toEqual([tab, id, sections[tab].includes(id)]);
+      }
+      expect(root.querySelector(`[data-tab=${tab}]`)?.getAttribute("aria-selected")).toBe("true");
     }
+    (root.querySelector("[data-tab=learners]") as HTMLButtonElement).click();
+    expect(on.onTab).toHaveBeenCalledWith("learners");
+    draw("overview");
     expect(root.textContent).toContain("Ưu tiên cao");
     expect((root.querySelector("[data-testid=make-digest]") as HTMLButtonElement).disabled).toBe(
       true,
@@ -331,6 +351,7 @@ describe("the admin page", () => {
       .find((b) => b.textContent === "Tính năng mới")
       ?.click();
     expect(on.onKind).toHaveBeenCalledWith("enhance");
+    draw("notes");
     const select = root.querySelector("[data-testid=admin-item] select") as HTMLSelectElement;
     select.value = "done";
     select.dispatchEvent(new Event("change"));
@@ -361,10 +382,12 @@ describe("the admin page", () => {
       current: () => true,
     });
     await page.load();
+    (root.querySelector("[data-tab=notes]") as HTMLButtonElement).click(); // the notes tab
     expect(root.querySelectorAll("[data-testid=admin-item]")).toHaveLength(1);
     await page.changeStatus(1, "done");
     expect(api.adminSetStatus).toHaveBeenCalledWith(1, "done");
     expect(root.querySelectorAll("[data-testid=admin-item]")).toHaveLength(1); // put back
+    (root.querySelector("[data-tab=overview]") as HTMLButtonElement).click();
     await page.makeDigest();
     expect(root.textContent).toContain(NOTHING_TO_DIGEST);
     api.adminDigest.mockResolvedValueOnce({ createdAt: "", summary_vi: "Tốt.", actions: [] });
@@ -413,5 +436,98 @@ function handlers() {
     onStatus: vi.fn(),
     onDigest: vi.fn(),
     onRetry: vi.fn(),
+    onTab: vi.fn(),
+    onQuery: vi.fn(),
+    onViewProfile: vi.fn(),
   };
 }
+
+describe("the learners tab: find a learner and open their profile to help", () => {
+  const card = (patch: Partial<LearnerCard>): LearnerCard => ({
+    profileId: "p1",
+    name: "Trung",
+    account: "trung@example.com",
+    lessons: 1,
+    minutes: 3,
+    averageStars: null,
+    issues: [],
+    weakest: null,
+    kind: "adult",
+    cefr: null,
+    createdAt: "2026-12-03T03:49:00Z",
+    totalLessons: 1,
+    lastLessonAt: "2026-12-03T03:50:53Z",
+    ...patch,
+  });
+  const data = () =>
+    overview({
+      learners: [
+        card({
+          profileId: "p0",
+          name: "Kiệt",
+          account: null,
+          lastLessonAt: "2026-12-02T15:00:00Z",
+        }),
+        card({}),
+        card({
+          profileId: "p2",
+          name: "Helen",
+          account: "mom@example.com",
+          kind: "child",
+          cefr: "A2",
+          lastLessonAt: null,
+        }),
+      ],
+    });
+
+  it("lists the most recently active first, with what support needs to know", () => {
+    const vm = adminView(data(), { ...DEFAULT_FILTERS, tab: "learners" }, NOW, null);
+    expect(vm.learners.map((l) => l.name)).toEqual(["Trung", "Kiệt", "Helen"]);
+    expect(vm.learners[0]).toMatchObject({
+      account: "trung@example.com",
+      who: "Người lớn · chưa xếp lớp",
+      activity: "1 buổi (1 trong kỳ · 3 phút)",
+      weakest: "Chưa đo",
+    });
+    expect(vm.learners[1]?.account).toBe("Trên máy Mac");
+    expect(vm.learners[2]).toMatchObject({ who: "Trẻ em · A2", last: "Chưa học buổi nào" });
+  });
+
+  it("finds a learner by name or email, without caring for accents or capitals", () => {
+    const rows = adminView(data(), DEFAULT_FILTERS, NOW, null).learners;
+    expect(findLearners(rows, "kiet").map((l) => l.name)).toEqual(["Kiệt"]);
+    expect(findLearners(rows, "TRUNG@").map((l) => l.name)).toEqual(["Trung"]);
+    expect(findLearners(rows, "  ").map((l) => l.name)).toHaveLength(3);
+    expect(findLearners(rows, "nobody")).toEqual([]);
+    expect(plain("Đặng Kiệt")).toBe("dang kiet");
+  });
+
+  it("opens a learner's profile from its row, and the search keeps the typing going", async () => {
+    const root = el("div");
+    document.body.append(root);
+    const viewProfile = vi.fn();
+    const api = {
+      adminOverview: vi.fn(async () => data()),
+      adminSetStatus: vi.fn(async () => undefined),
+      adminDigest: vi.fn(
+        async (): Promise<Digest> => ({ createdAt: "", summary_vi: "", actions: [] }),
+      ),
+    };
+    const page = new AdminPage({ root, api, now: () => NOW, current: () => true, viewProfile });
+    await page.load();
+    (root.querySelector("[data-tab=learners]") as HTMLButtonElement).click();
+    expect(root.querySelectorAll("[data-testid=learner-table] tbody tr")).toHaveLength(3);
+    const search = root.querySelector("[data-testid=learner-search]") as HTMLInputElement;
+    search.value = "hel";
+    search.dispatchEvent(new Event("input"));
+    expect(root.querySelectorAll("[data-testid=learner-table] tbody tr")).toHaveLength(1);
+    const again = root.querySelector("[data-testid=learner-search]") as HTMLInputElement;
+    expect([again.value, document.activeElement === again]).toEqual(["hel", true]);
+    (
+      root.querySelector("[data-profile=p2] [data-testid=view-profile]") as HTMLButtonElement
+    ).click();
+    expect(viewProfile).toHaveBeenCalledWith("p2", "Helen");
+    search.remove();
+    root.remove();
+  });
+});

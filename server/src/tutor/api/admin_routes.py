@@ -135,11 +135,17 @@ async def _learners(service: LearnerService, v: Overview, days: int) -> list[dic
             known = [s for s in (await service.competency.view(p.id)).skills if s.measured]
             weak = min(known, key=lambda s: s.points, default=None)
             weakest = {"skill": weak.skill, "band": weak.band} if weak else None
+        everything, total = await service.lessons.find_by_profile(p.id, 1, 1)
         out.append(
             {
                 "profileId": p.id,
                 "name": p.name,
                 "account": p.owner_email,
+                "kind": p.kind,
+                "cefr": p.cefr,
+                "createdAt": p.created_at,
+                "totalLessons": total,
+                "lastLessonAt": everything[0].started_at if everything else None,
                 "lessons": len(lessons),
                 "minutes": round(sum(x.duration_s for x in lessons) / 60),
                 "averageStars": round(sum(stars) / len(stars), 1) if stars else None,

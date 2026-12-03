@@ -11,9 +11,11 @@ import { loadMoreButton } from "../ui/load-more";
 import { costSection, costView } from "./admin-costs";
 import {
   type AdminFilters,
+  type AdminTab,
   type AdminView,
   adminView,
   DEFAULT_FILTERS,
+  findLearners,
   ITEMS_PAGE,
   type ItemRow,
   KIND_LOOK,
@@ -24,6 +26,8 @@ import {
   type Period,
   PRIORITY_LABEL,
   STATUS_LABEL,
+  TAB_LABEL,
+  TABS,
   withStatus,
 } from "./admin-view";
 import { dateText } from "./format";
@@ -35,6 +39,10 @@ export interface AdminApi {
 }
 
 export interface AdminHandlers {
+  readonly onTab: (tab: AdminTab) => void;
+  readonly onQuery: (query: string) => void;
+  /** Open a learner's profile to help them (read only). */
+  readonly onViewProfile: (profileId: string, name: string) => void;
   readonly onPeriod: (p: Period) => void;
   readonly onKind: (k: Kind | null) => void;
   readonly onOpenOnly: (open: boolean) => void;
@@ -86,6 +94,24 @@ function header(vm: AdminView, on: AdminHandlers): HTMLElement {
     el("h1", { class: "page-title", text: "Quản trị" }),
     periods,
   ]);
+}
+
+function tabBar(vm: AdminView, on: AdminHandlers): HTMLElement {
+  const bar = el("nav", { class: "admin-tabs", role: "tablist", "aria-label": "Mục quản trị" });
+  for (const tab of TABS) {
+    const on_ = vm.filters.tab === tab;
+    const b = el("button", {
+      class: `admin-tab${on_ ? " on" : ""}`,
+      type: "button",
+      role: "tab",
+      "aria-selected": String(on_),
+      "data-tab": tab,
+      text: TAB_LABEL[tab],
+    });
+    b.addEventListener("click", () => on.onTab(tab));
+    bar.append(b);
+  }
+  return bar;
 }
 
 function satisfaction(vm: AdminView): HTMLElement {
@@ -194,29 +220,91 @@ function itemsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
   return section("Ghi chú chi tiết", "book", body, "admin-items");
 }
 
-function learnerCard(l: LearnerRow): HTMLElement {
-  return el("li", { class: "learner-card" }, [
-    el("strong", { text: l.name }),
-    el("span", { class: "muted", text: l.account }),
-    el("span", { text: `${l.activity} · ${l.stars}` }),
-    el("span", { text: l.weakest }),
-    ...(l.issues.length
-      ? [
-          el(
-            "ul",
-            { class: "learner-issues" },
-            l.issues.map((t) => el("li", { text: t })),
-          ),
-        ]
-      : []),
+function learnerLine(l: LearnerRow, on: AdminHandlers): HTMLElement {
+  const open = el(
+    "button",
+    {
+      class: "ghost small",
+      type: "button",
+      "data-testid": "view-profile",
+      "aria-label": `Xem hồ sơ của ${l.name}`,
+    },
+    [lineIcon("user", 16), el("span", { text: "Xem hồ sơ" })],
+  );
+  open.addEventListener("click", () => on.onViewProfile(l.profileId, l.name));
+  const issues = l.issues.length
+    ? el(
+        "ul",
+        { class: "learner-issues" },
+        l.issues.map((t) => el("li", { text: t })),
+      )
+    : null;
+  return el("tr", { "data-profile": l.profileId }, [
+    el("td", { class: "learner-who" }, [
+      el("strong", { text: l.name }),
+      el("span", { class: "muted", text: l.account }),
+      el("span", { class: "muted", text: l.who }),
+    ]),
+    el("td", { "data-label": "Lần học gần nhất", text: l.last }),
+    el("td", { "data-label": "Số buổi", text: l.activity }),
+    el("td", { "data-label": "Đánh giá", text: l.stars }),
+    el("td", { "data-label": "Kỹ năng yếu nhất" }, [
+      el("span", { text: l.weakest }),
+      ...(issues ? [issues] : []),
+    ]),
+    el("td", { "data-label": "Chi phí AI", class: "num", text: l.cost || "—" }),
+    el("td", { class: "learner-open" }, [open]),
   ]);
 }
 
-function learnersSection(vm: AdminView): HTMLElement {
-  const list = vm.learners.length
-    ? el("ul", { class: "learner-grid" }, vm.learners.map(learnerCard))
-    : empty("Chưa có học viên.");
-  return section("Học viên", "user", [list], "admin-learners");
+function learnersSection(vm: AdminView, on: AdminHandlers): HTMLElement {
+  const search = el("input", {
+    class: "admin-search",
+    type: "search",
+    placeholder: "Tìm theo tên hoặc email…",
+    "aria-label": "Tìm học viên",
+    "data-testid": "learner-search",
+    value: vm.filters.query,
+  });
+  search.addEventListener("input", () => on.onQuery(search.value));
+  const shown = findLearners(vm.learners, vm.filters.query);
+  const body = shown.length
+    ? el("table", { class: "learner-table", "data-testid": "learner-table" }, [
+        el("thead", {}, [
+          el(
+            "tr",
+            {},
+            [
+              "Học viên",
+              "Lần học gần nhất",
+              "Số buổi",
+              "Đánh giá",
+              "Kỹ năng yếu nhất",
+              "Chi phí AI",
+              "",
+            ].map((h) => el("th", { scope: "col", text: h })),
+          ),
+        ]),
+        el(
+          "tbody",
+          {},
+          shown.map((l) => learnerLine(l, on)),
+        ),
+      ])
+    : empty(vm.learners.length ? "Không có học viên nào khớp." : "Chưa có học viên.");
+  return section(
+    `Học viên (${shown.length}/${vm.learners.length})`,
+    "user",
+    [
+      search,
+      el("p", {
+        class: "muted admin-note",
+        text: "“Xem hồ sơ” mở các trang của học viên như họ thấy, để hỗ trợ: chỉ xem, không đổi được gì.",
+      }),
+      body,
+    ],
+    "admin-learners",
+  );
 }
 
 function digestSection(
@@ -289,15 +377,20 @@ export function renderAdmin(
     );
   }
   if (vm.state === "ready") {
+    const panes: Readonly<Record<AdminTab, readonly HTMLElement[]>> = {
+      overview: [satisfaction(vm), digestSection(vm, digest, on, now), groupsSection(vm, on)],
+      learners: [learnersSection(vm, on)],
+      notes: [itemsSection(vm, on)],
+      costs: costs ? [costSection(costs)] : [empty("Máy chủ chưa đếm chi phí AI.")],
+    };
+    const tab = vm.filters.tab;
     children.push(
-      el("div", { class: "admin-grid" }, [
-        satisfaction(vm),
-        digestSection(vm, digest, on, now),
-        groupsSection(vm, on),
-        itemsSection(vm, on),
-        learnersSection(vm),
-        ...(costs ? [costSection(costs)] : []),
-      ]),
+      tabBar(vm, on),
+      el(
+        "div",
+        { class: `admin-grid tab-${tab}`, role: "tabpanel", "data-testid": `admin-tab-${tab}` },
+        [...panes[tab]],
+      ),
     );
   }
   root.replaceChildren(el("div", { class: "admin-page", "data-testid": "admin-page" }, children));
@@ -310,6 +403,8 @@ export interface AdminPageDeps {
   readonly now: () => Date;
   /** Still on this page? (the learner may have moved on while it loaded) */
   readonly current: () => boolean;
+  /** Open a learner's profile to help them (support view, read only). */
+  readonly viewProfile?: (profileId: string, name: string) => void;
 }
 
 export class AdminPage {
@@ -345,6 +440,9 @@ export class AdminPage {
 
   private handlers(): AdminHandlers {
     return {
+      onTab: (tab) => this.set({ tab }),
+      onQuery: (query) => this.query(query),
+      onViewProfile: (id, name) => this.deps.viewProfile?.(id, name),
       onPeriod: (period) => this.set({ period, shown: ITEMS_PAGE }, true),
       onKind: (kind) => this.set({ kind, shown: ITEMS_PAGE }),
       onOpenOnly: (openOnly) => this.set({ openOnly, shown: ITEMS_PAGE }),
@@ -353,6 +451,16 @@ export class AdminPage {
       onDigest: () => void this.makeDigest(),
       onRetry: () => void this.load(),
     };
+  }
+
+  /** Typing in the search: redraw, then give the focus back to the box (it was redrawn). */
+  private query(query: string): void {
+    this.set({ query });
+    const box = this.deps.root.querySelector<HTMLInputElement>("[data-testid=learner-search]");
+    if (box) {
+      box.focus();
+      box.setSelectionRange(query.length, query.length);
+    }
   }
 
   async changeStatus(itemId: number, status: Status): Promise<void> {
