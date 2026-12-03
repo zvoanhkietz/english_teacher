@@ -42,7 +42,7 @@ REFUSALS_VI: dict[str, str] = {
     NO_COURSE: "Bạn cần đăng ký khoá học (dùng credit trong ví) để học trực tiếp với Emma.",
     NEEDS_PLACEMENT: "Làm bài kiểm tra xếp lớp trước để Emma biết trình độ của bạn nhé.",
     FREE_TALK_USED_UP: (
-        f"Hôm nay bạn đã dùng hết giờ tán gẫu. Mua thêm {ft.EXTRA_MIN} phút "
+        f"Hôm nay bạn đã dùng hết {ft.DAILY_CHATS} lần tán gẫu. Mua thêm 1 lần "
         f"({ft.EXTRA_PRICE} credit) ở Trang chủ, hoặc làm nhiệm vụ để học tiếp."
     ),
 }
@@ -94,9 +94,10 @@ class AccessService:
     async def free_talk_day(self, profile_id: str) -> ft.FreeTalkDay:
         start, end = day_bounds(self._clock().astimezone().date())
         lessons = await self._lessons.find_since(profile_id, start)
-        used = sum(x.duration_s for x in lessons if x.mission_id is None and x.started_at < end)
+        chats = [x.duration_s for x in lessons if x.mission_id is None and x.started_at < end]
+        counted = sum(1 for s in chats if s >= ft.COUNTS_AFTER_S)
         bought = await self._wallet.count_since(profile_id, ft.WALLET_KIND, start, end)
-        return ft.FreeTalkDay(used, bought * ft.EXTRA_MIN)
+        return ft.FreeTalkDay(sum(chats), counted, bought * ft.EXTRA_CHATS)
 
     async def view(self, profile: Profile) -> AccessView:
         return AccessView(await self.stage(profile), await self.free_talk_day(profile.id))
@@ -123,8 +124,8 @@ class AccessService:
         async with self._lock:
             if await self.stage(profile) != OPEN:
                 raise ValidationFailed("free talk is not open yet")
-            detail = f"Thêm {ft.EXTRA_MIN} phút tán gẫu"
+            detail = f"Thêm {ft.EXTRA_CHATS} lần tán gẫu"
             at = self._clock().isoformat()
             await self._wallet.spend(profile.id, ft.WALLET_KIND, ft.EXTRA_PRICE, at, detail)
-            log.info("free_talk.bought", profile=profile.id, minutes=ft.EXTRA_MIN)
+            log.info("free_talk.bought", profile=profile.id, chats=ft.EXTRA_CHATS)
             return await self.free_talk_day(profile.id)

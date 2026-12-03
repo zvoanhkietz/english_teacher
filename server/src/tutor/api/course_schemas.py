@@ -178,13 +178,15 @@ class WalletOut(_Api):
 
 
 class FreeTalkOut(_Api):
-    """Free talk today (learner/free_talk.py), in whole seconds."""
+    """Free talk today (learner/free_talk.py): times in whole seconds, chats counted."""
 
     used_s: int
     left_s: int
     allowance_s: int
     lesson_max_s: int
-    extra_min: int
+    chats_left: int
+    chats_allowed: int
+    extra_chats: int
     extra_price: int
 
     @classmethod
@@ -194,7 +196,9 @@ class FreeTalkOut(_Api):
             left_s=int(day.left_s),
             allowance_s=int(day.allowance_s),
             lesson_max_s=ft.LESSON_MAX_MIN * 60,
-            extra_min=ft.EXTRA_MIN,
+            chats_left=day.chats_left,
+            chats_allowed=day.chats_allowed,
+            extra_chats=ft.EXTRA_CHATS,
             extra_price=ft.EXTRA_PRICE,
         )
 

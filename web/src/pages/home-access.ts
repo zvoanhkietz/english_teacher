@@ -1,7 +1,7 @@
 /**
  * The home page's main button follows what the learner may do live (server learner/access.py,
  * approved 2026-12-03): enrol in a course first, then take the placement test, then chat freely
- * within today's free-talk time, and buy more time when it is used up.
+ * (a few chats a day, each one timed), and buy one more chat when they are used up.
  */
 import type { Access } from "../api/schemas";
 
@@ -46,18 +46,18 @@ export function startView(access: Access | null, first: boolean): StartView {
     };
   }
   const talk = access.freeTalk;
-  if (talk.leftS < MIN_START_S) {
+  if (talk.chatsLeft < 1 || talk.leftS < MIN_START_S) {
     return {
       action: "buy",
-      label: `Mua thêm ${talk.extraMin} phút · ${talk.extraPrice} credit`,
-      subtitle: "Hôm nay bạn đã dùng hết giờ tán gẫu. Nhiệm vụ vẫn học được bình thường.",
+      label: `Mua thêm ${talk.extraChats} lần · ${talk.extraPrice} credit`,
+      subtitle: "Hôm nay bạn đã dùng hết lượt tán gẫu. Nhiệm vụ vẫn học được bình thường.",
       missionsOpen: true,
     };
   }
   return {
     action: "talk",
     label: "Tán gẫu với Emma",
-    subtitle: `Còn ${minutes(talk.leftS)} phút tán gẫu hôm nay (mỗi buổi tối đa ${minutes(talk.lessonMaxS)} phút).`,
+    subtitle: `Còn ${talk.chatsLeft}/${talk.chatsAllowed} lần tán gẫu hôm nay, mỗi lần tối đa ${minutes(Math.min(talk.lessonMaxS, talk.leftS))} phút.`,
     missionsOpen: true,
   };
 }

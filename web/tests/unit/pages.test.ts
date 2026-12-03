@@ -279,8 +279,8 @@ describe("home", () => {
   });
 
   it("the main button follows what the learner may do live: enrol, place, chat, buy", () => {
-    const talk = { usedS: 0, leftS: 1800, allowanceS: 1800, lessonMaxS: 900 };
-    const freeTalk = { ...talk, extraMin: 10, extraPrice: 5 };
+    const talk = { usedS: 0, leftS: 5400, allowanceS: 5400, lessonMaxS: 1800 };
+    const freeTalk = { ...talk, chatsLeft: 3, chatsAllowed: 3, extraChats: 1, extraPrice: 15 };
     const on = {
       onStart: vi.fn(),
       onStartTopic: vi.fn(),
@@ -292,9 +292,9 @@ describe("home", () => {
       onPlacement: vi.fn(),
       onBuyFreeTalk: vi.fn(),
     };
-    const press = (stage: "enroll" | "placement" | "open", leftS = 1800) => {
+    const press = (stage: "enroll" | "placement" | "open", chatsLeft = 3, leftS = 5400) => {
       const root = document.createElement("div");
-      const access = { stage, freeTalk: { ...freeTalk, leftS } };
+      const access = { stage, freeTalk: { ...freeTalk, chatsLeft, leftS } };
       renderHome(root, homeView({ ...home, access }, NOW, null), on);
       const start = root.querySelector('[data-testid="start-lesson"]') as HTMLButtonElement;
       start.click();
@@ -312,12 +312,15 @@ describe("home", () => {
 
     const chat = press("open");
     expect(chat.label).toBe("Tán gẫu với Emma");
-    expect(chat.root.textContent).toContain("Còn 30 phút tán gẫu hôm nay");
+    expect(chat.root.textContent).toContain("Còn 3/3 lần tán gẫu hôm nay, mỗi lần tối đa 30 phút.");
+    // the day's minutes nearly gone: the last chat is shorter
+    expect(press("open", 1, 600).root.textContent).toContain("mỗi lần tối đa 10 phút");
     expect(chat.root.querySelector("[data-testid=topic-start]")).not.toBeNull();
-    expect(on.onStart).toHaveBeenCalledOnce();
+    expect(on.onStart).toHaveBeenCalledTimes(2);
 
-    expect(press("open", 30).label).toBe("Mua thêm 10 phút · 5 credit");
-    expect(on.onBuyFreeTalk).toHaveBeenCalledOnce();
+    expect(press("open", 0).label).toBe("Mua thêm 1 lần · 15 credit");
+    expect(press("open", 2, 30).label).toBe("Mua thêm 1 lần · 15 credit"); // minutes used up
+    expect(on.onBuyFreeTalk).toHaveBeenCalledTimes(2);
   });
 
   it("starts a lesson, opens a past one, and reports trouble", () => {

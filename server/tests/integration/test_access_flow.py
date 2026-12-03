@@ -89,18 +89,20 @@ async def test_a_mission_waits_for_the_placement_test_too(env):
     assert (await service.access.admit(kiet, mission.id)).refusal == NEEDS_PLACEMENT
 
 
-async def test_free_talk_is_limited_per_day_and_more_can_be_bought(env):
+async def test_three_chats_a_day_of_thirty_minutes_and_one_more_can_be_bought(env):
     service, clock = env
     access = service.access
     kiet = await enrolled_and_placed(service, clock)
-    await talk(service, clock, kiet.id, minutes=15)
-    await talk(service, clock, kiet.id, minutes=10)
+    assert (await access.admit(kiet, None)).limit_s == ft.LESSON_MAX_MIN * 60
+    await talk(service, clock, kiet.id, minutes=30)
+    await talk(service, clock, kiet.id, minutes=1)  # a dropped connection: no chat used up
+    await talk(service, clock, kiet.id, minutes=20)
     day = await access.free_talk_day(kiet.id)
-    assert round(day.left_s) == 5 * 60
-    assert (await access.admit(kiet, None)).limit_s == pytest.approx(5 * 60, abs=1)
-    await talk(service, clock, kiet.id, minutes=5)
+    assert (day.chats_used, day.chats_left) == (2, 1)
+    assert (await access.admit(kiet, None)).limit_s == ft.LESSON_MAX_MIN * 60
+    await talk(service, clock, kiet.id, minutes=10)
     used_up = await access.admit(kiet, None)
-    assert used_up.refusal == FREE_TALK_USED_UP and "Mua thêm 10 phút" in used_up.message_vi
+    assert used_up.refusal == FREE_TALK_USED_UP and "Mua thêm 1 lần" in used_up.message_vi
 
     # missions never count against it
     mission = (await service.home(kiet.id)).suggestions[0]
@@ -108,15 +110,25 @@ async def test_free_talk_is_limited_per_day_and_more_can_be_bought(env):
 
     balance = await service.courses.balance(kiet.id)
     bought = await access.buy_free_talk(kiet)
-    assert round(bought.left_s) == ft.EXTRA_MIN * 60
+    assert bought.chats_left == ft.EXTRA_CHATS
     assert await service.courses.balance(kiet.id) == balance - ft.EXTRA_PRICE
     events = await service.courses.wallet_events(kiet.id)
     assert (events[0].kind, events[0].amount) == ("free_talk", -ft.EXTRA_PRICE)
-    assert (await access.admit(kiet, None)).limit_s == pytest.approx(ft.EXTRA_MIN * 60, abs=1)
+    assert (await access.admit(kiet, None)).limit_s == ft.LESSON_MAX_MIN * 60
 
-    clock[0] += timedelta(days=1)  # a new day: the day's time again, the purchase was for today
+    clock[0] += timedelta(days=1)  # a new day: the day's chats again, the purchase was for today
     fresh = await access.free_talk_day(kiet.id)
-    assert fresh.left_s == ft.DAILY_MIN * 60
+    assert (fresh.chats_left, fresh.used_s) == (ft.DAILY_CHATS, 0)
+
+
+async def test_many_short_chats_never_add_up_to_more_than_the_days_minutes(env):
+    service, clock = env
+    kiet = await enrolled_and_placed(service, clock)
+    for _ in range(46):  # 87.4 of the 90 minutes
+        await talk(service, clock, kiet.id, minutes=1.9, turns=1)  # each too short to count
+    day = await service.access.free_talk_day(kiet.id)
+    assert day.chats_left == ft.DAILY_CHATS and day.left_s < 5 * 60
+    assert (await service.access.admit(kiet, None)).limit_s == pytest.approx(day.left_s, abs=1)
 
 
 async def test_free_talk_cannot_be_bought_before_it_is_open_or_without_credit(env):
@@ -138,4 +150,4 @@ async def test_the_home_page_says_what_the_learner_may_do(env):
     kiet = await service.create_profile("Kiet", "adult")
     home = await service.home(kiet.id)
     assert home.access is not None and home.access.stage == "enroll"
-    assert home.access.free_talk.left_s == ft.DAILY_MIN * 60
+    assert home.access.free_talk.chats_left == ft.DAILY_CHATS
