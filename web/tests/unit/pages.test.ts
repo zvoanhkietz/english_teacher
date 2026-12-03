@@ -279,8 +279,14 @@ describe("home", () => {
   });
 
   it("the main button follows what the learner may do live: enrol, place, chat, buy", () => {
-    const talk = { usedS: 0, leftS: 5400, allowanceS: 5400, lessonMaxS: 1800 };
-    const freeTalk = { ...talk, chatsLeft: 3, chatsAllowed: 3, extraChats: 1, extraPrice: 15 };
+    const freeTalk = {
+      usedS: 0,
+      leftS: 10800,
+      allowanceS: 10800,
+      dailyS: 10800,
+      extraMin: 30,
+      extraPrice: 15,
+    };
     const on = {
       onStart: vi.fn(),
       onStartTopic: vi.fn(),
@@ -292,9 +298,9 @@ describe("home", () => {
       onPlacement: vi.fn(),
       onBuyFreeTalk: vi.fn(),
     };
-    const press = (stage: "enroll" | "placement" | "open", chatsLeft = 3, leftS = 5400) => {
+    const press = (stage: "enroll" | "placement" | "open", leftS = 10800) => {
       const root = document.createElement("div");
-      const access = { stage, freeTalk: { ...freeTalk, chatsLeft, leftS } };
+      const access = { stage, freeTalk: { ...freeTalk, leftS } };
       renderHome(root, homeView({ ...home, access }, NOW, null), on);
       const start = root.querySelector('[data-testid="start-lesson"]') as HTMLButtonElement;
       start.click();
@@ -312,18 +318,20 @@ describe("home", () => {
 
     const chat = press("open");
     expect(chat.label).toBe("Tán gẫu với Emma");
-    expect(chat.root.textContent).toContain("Còn 3/3 lần tán gẫu hôm nay, mỗi lần tối đa 30 phút.");
-    // the day's minutes nearly gone: the last chat is shorter
-    expect(press("open", 1, 600).root.textContent).toContain("mỗi lần tối đa 10 phút");
+    expect(chat.root.textContent).toContain(
+      "Còn 3 tiếng tán gẫu hôm nay, nói bao nhiêu lần cũng được.",
+    );
+    expect(press("open", 4500).root.textContent).toContain("Còn 1 tiếng 15 phút tán gẫu hôm nay");
+    expect(press("open", 600).root.textContent).toContain("Còn 10 phút tán gẫu hôm nay");
     expect(chat.root.querySelector("[data-testid=topic-start]")).not.toBeNull();
-    expect(on.onStart).toHaveBeenCalledTimes(2);
+    expect(on.onStart).toHaveBeenCalledTimes(3);
 
     const buy = press("open", 0);
-    expect(buy.label).toBe("Tán gẫu thêm 1 lần · 15 credit");
-    // it says why, and it is a small button: the day's free chats are used
-    expect(buy.root.textContent).toContain("đã tán gẫu đủ 3 lần miễn phí");
+    expect(buy.label).toBe("Tán gẫu thêm 30 phút · 15 credit");
+    // it says why, and it is a small button: the day's free hours are used
+    expect(buy.root.textContent).toContain("đã tán gẫu hết 3 tiếng miễn phí");
     expect(buy.root.querySelector("[data-testid=start-lesson]")?.className).toBe("ghost");
-    expect(press("open", 2, 30).label).toBe("Tán gẫu thêm 1 lần · 15 credit"); // minutes used up
+    expect(press("open", 30).label).toBe("Tán gẫu thêm 30 phút · 15 credit"); // < 1 minute left
     expect(on.onBuyFreeTalk).toHaveBeenCalledTimes(2);
   });
 

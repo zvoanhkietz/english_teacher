@@ -163,13 +163,11 @@ function setup(opts: SetupOptions = {}) {
     createProfile: vi.fn(async (input) => ({ ...kiet, id: "p9", name: input.name })),
     home: vi.fn(async () => home),
     buyFreeTalk: vi.fn(async () => ({
-      usedS: 1800,
-      leftS: 600,
-      allowanceS: 2400,
-      lessonMaxS: 1800,
-      chatsLeft: 1,
-      chatsAllowed: 4,
-      extraChats: 1,
+      usedS: 10800,
+      leftS: 1800,
+      allowanceS: 12600,
+      dailyS: 10800,
+      extraMin: 30,
       extraPrice: 15,
     })),
     lessons: vi.fn(async (_id, page) => ({

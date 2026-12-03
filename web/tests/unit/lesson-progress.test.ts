@@ -21,6 +21,8 @@ const c = (elapsedS: number, turns: number, rounds = 0, points = 0) => ({
 describe("lesson progress", () => {
   it("counts a lesson by time and turns, or by challenge rounds", () => {
     expect(clock(134.9)).toBe("2:14");
+    expect(clock(10800)).toBe("3:00:00"); // a chat may last the day's 3 hours
+    expect(clock(3725)).toBe("1:02:05");
     expect(qualified(c(200, 5), DEFAULT_GOAL)).toBe(true);
     expect(qualified(c(200, 4), DEFAULT_GOAL)).toBe(false);
     expect(qualified(c(40, 2, 3), DEFAULT_GOAL)).toBe(true);

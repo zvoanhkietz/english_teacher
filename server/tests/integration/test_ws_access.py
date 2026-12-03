@@ -70,7 +70,7 @@ def test_a_lesson_needs_a_course_then_the_placement_test_and_a_chat_is_timed(cli
     home = client.get(f"/api/profiles/{kiet['id']}/home", headers=auth).json()["data"]
     assert home["access"]["stage"] == "enroll"
     talk = home["access"]["freeTalk"]
-    assert (talk["chatsLeft"], talk["lessonMaxS"]) == (ft.DAILY_CHATS, ft.LESSON_MAX_MIN * 60)
+    assert (talk["leftS"], talk["extraMin"]) == (ft.DAILY_MIN * 60, ft.EXTRA_MIN)
 
     refused = start(client, tok, kiet["id"])
     assert (refused["type"], refused["code"]) == ("error", "no_course")
@@ -84,16 +84,16 @@ def test_a_lesson_needs_a_course_then_the_placement_test_and_a_chat_is_timed(cli
     bought = client.post(f"/api/profiles/{kiet['id']}/free-talk/extra", headers=auth)
     assert bought.status_code == 422  # nothing to buy before free talk opens
 
-    # placed (as the placement test would leave it): free talk opens, for 30 minutes at most
+    # placed (as the placement test would leave it): free talk opens, for the day's 3 hours
     learner = client.app.state.learner
     placed = SkillState(1.5, 1.5, 0.8, 4, date(2026, 12, 3), 1)
     client.portal.call(learner.competency.save_states, kiet["id"], {"grammar": placed})
     info = start(client, tok, kiet["id"])
-    assert info["type"] == "lesson.info" and info["timeLimitS"] == ft.LESSON_MAX_MIN * 60
+    assert info["type"] == "lesson.info" and info["timeLimitS"] == ft.DAILY_MIN * 60
 
     bought = client.post(f"/api/profiles/{kiet['id']}/free-talk/extra", headers=auth)
     assert bought.status_code == 201
-    assert bought.json()["data"]["chatsLeft"] == ft.DAILY_CHATS + ft.EXTRA_CHATS
+    assert bought.json()["data"]["allowanceS"] == (ft.DAILY_MIN + ft.EXTRA_MIN) * 60
 
 
 def test_with_the_rules_off_the_home_page_and_the_gate_say_nothing(client):

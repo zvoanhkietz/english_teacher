@@ -1,7 +1,7 @@
 /**
  * The home page's main button follows what the learner may do live (server learner/access.py,
  * approved 2026-12-03): enrol in a course first, then take the placement test, then chat freely
- * (a few chats a day, each one timed), and buy one more chat when they are used up.
+ * (3 hours a day, in as many chats as they like), and buy more time when it is used up.
  */
 import type { Access } from "../api/schemas";
 
@@ -46,19 +46,32 @@ export function startView(access: Access | null, first: boolean): StartView {
     };
   }
   const talk = access.freeTalk;
-  if (talk.chatsLeft < 1 || talk.leftS < MIN_START_S) {
+  if (talk.leftS < MIN_START_S) {
     return {
       action: "buy",
-      label: `Tán gẫu thêm ${talk.extraChats} lần · ${talk.extraPrice} credit`,
-      // why one would pay at all: the free chats of the day are used (2026-12-03)
-      subtitle: `Hôm nay bạn đã tán gẫu đủ ${talk.chatsAllowed} lần miễn phí. Nhiệm vụ bên dưới vẫn học bình thường.`,
+      label: `Tán gẫu thêm ${talk.extraMin} phút · ${talk.extraPrice} credit`,
+      // why one would pay at all: the free time of the day is used (2026-12-03)
+      subtitle: `Hôm nay bạn đã tán gẫu hết ${hoursText(talk.dailyS)} miễn phí. Nhiệm vụ bên dưới vẫn học bình thường.`,
       missionsOpen: true,
     };
   }
+  const left = hoursText(talk.leftS);
   return {
     action: "talk",
     label: "Tán gẫu với Emma",
-    subtitle: `Còn ${talk.chatsLeft}/${talk.chatsAllowed} lần tán gẫu hôm nay, mỗi lần tối đa ${minutes(Math.min(talk.lessonMaxS, talk.leftS))} phút.`,
+    subtitle:
+      talk.leftS >= talk.dailyS
+        ? `Còn ${left} tán gẫu hôm nay, nói bao nhiêu lần cũng được.`
+        : `Còn ${left} tán gẫu hôm nay.`,
     missionsOpen: true,
   };
+}
+
+/** "3 tiếng", "1 tiếng 15 phút", "10 phút". */
+export function hoursText(seconds: number): string {
+  const total = minutes(seconds);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} phút`;
+  return m === 0 ? `${h} tiếng` : `${h} tiếng ${m} phút`;
 }

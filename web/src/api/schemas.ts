@@ -185,10 +185,8 @@ export const freeTalkSchema = z.object({
   usedS: z.number(),
   leftS: z.number(),
   allowanceS: z.number(),
-  lessonMaxS: z.number(),
-  chatsLeft: z.number(),
-  chatsAllowed: z.number(),
-  extraChats: z.number(),
+  dailyS: z.number(),
+  extraMin: z.number(),
   extraPrice: z.number(),
 });
 export type FreeTalk = z.infer<typeof freeTalkSchema>;
