@@ -16,7 +16,7 @@ import { type XpBarView, xpBar, xpBarView } from "./xp";
 export const DAILY_SET_SIZE = 3;
 export const DAILY_SET_XP = 30;
 
-/** "retry": failed, with one more try left on its day. */
+/** "retry": failed, and may be tried again on its day (as often as the learner likes). */
 export type MissionState = "todo" | "active" | "done" | "failed" | "retry";
 
 export interface TodayCard {
@@ -73,7 +73,7 @@ const STATE_TEXT: Readonly<Record<MissionState, string>> = {
   active: "Đang chấm…",
   done: "Đã đạt",
   failed: "Chưa đạt",
-  retry: "Chưa đạt · còn 1 lần làm lại",
+  retry: "Chưa đạt · làm lại được",
 };
 
 function stateOf(m: Mission): MissionState {

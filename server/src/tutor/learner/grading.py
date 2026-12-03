@@ -80,6 +80,7 @@ class MissionOutcome:
     stake: int  # XP it pays when passed
     result: MissionResult
     target_skill: str = ""  # the competency it trains or examines
+    retry: bool = False  # it failed before (that failure cost its XP already)
 
     @property
     def exam(self) -> bool:
@@ -97,6 +98,7 @@ class GradeExtra:
     kind: str = ""
     stake: int = 0
     target_skill: str = ""
+    retry: bool = False  # the mission failed in an earlier lesson
 
 
 AfterGrade = Callable[[GradeOutcome], Awaitable[None]]
@@ -338,7 +340,13 @@ def _judged(
     if extra.kind in (CHECKPOINT, FINAL, BREAKTHROUGH):
         result = void_if_read(result, m.saw_text_share)
     return MissionOutcome(
-        extra.mission_type, extra.kind, extra.band, extra.stake, result, extra.target_skill
+        extra.mission_type,
+        extra.kind,
+        extra.band,
+        extra.stake,
+        result,
+        extra.target_skill,
+        extra.retry,
     )
 
 

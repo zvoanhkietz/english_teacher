@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import asdict
 
-from tutor.learner.missions import MAX_TRIES, Mission, MissionStatus
+from tutor.learner.missions import Mission, MissionStatus
 from tutor.learner.roadmap import Progress
 from tutor.store.db import Database
 
@@ -70,12 +70,12 @@ class SqliteRoadmapRepository:
     async def claim(self, mission_id: str, lesson_id: str) -> bool:
         """Make an open mission this lesson's, in one step: two lessons can never both get it,
         and a mission that is done, in use or failed for the last time is never played again.
-        Open: never played, or failed with a try left (learner/missions.py MAX_TRIES)."""
+        Open: never played, or failed (it may be tried again: learner/missions.py can_retry)."""
         sql = (
             "UPDATE missions SET status = 'active', lesson_id = ? WHERE id = ?"
-            " AND (status = 'suggested' OR (status = 'failed' AND tries > 0 AND tries < ?))"
+            " AND (status = 'suggested' OR (status = 'failed' AND tries > 0))"
         )
-        args = (lesson_id, mission_id, MAX_TRIES)
+        args = (lesson_id, mission_id)
         changed = await self._db.call(lambda c: c.execute(sql, args).rowcount)
         return bool(changed)
 

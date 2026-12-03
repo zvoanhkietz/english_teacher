@@ -9,7 +9,9 @@ import pytest
 from tutor.errors import ValidationFailed
 from tutor.fakes import FakeEvaluator
 from tutor.learner import free_talk as ft
-from tutor.learner.access import FREE_TALK_USED_UP, NEEDS_PLACEMENT, NO_COURSE
+from tutor.learner import mission_time as mt
+from tutor.learner.access import FREE_TALK_USED_UP, MISSIONS_USED_UP, NEEDS_PLACEMENT, NO_COURSE
+from tutor.learner.effort import mission_kind
 from tutor.learner.recorder import LearnerTurnStats
 from tutor.learner.service import LearnerService
 from tutor.learner.sqlite_competency import SqliteCompetencyRepository
@@ -141,3 +143,35 @@ async def test_the_home_page_says_what_the_learner_may_do(env):
     home = await service.home(kiet.id)
     assert home.access is not None and home.access.stage == "enroll"
     assert home.access.free_talk.left_s == ft.DAILY_MIN * 60
+
+
+# ---------- missions: as often as wanted, each try timed, 8 hours a day (2026-12-03) ----------
+def test_a_try_is_timed_by_the_missions_size_within_the_days_hours():
+    assert mt.try_limit_s("drill") == 10 * 60
+    assert mt.try_limit_s("standard") == 20 * 60
+    assert mt.try_limit_s("long") == 25 * 60
+    assert mt.try_limit_s("something new") == mt.DEFAULT_MAX_MIN * 60
+    fresh = mt.MissionDay(0)
+    assert fresh.can_start and fresh.lesson_limit_s("long") == 25 * 60
+    late = mt.MissionDay(mt.DAILY_MIN * 60 - 300)  # five minutes of the day left
+    assert late.lesson_limit_s("long") == 300
+    assert not mt.MissionDay(mt.DAILY_MIN * 60 - 30).can_start
+
+
+async def test_missions_stop_after_eight_hours_a_day_and_exams_never_count(env):
+    service, clock = env
+    access = service.access
+    kiet = await enrolled_and_placed(service, clock)  # the placement test: an exam, not counted
+    missions = (await service.home(kiet.id)).suggestions
+    first = missions[0]
+    kind = mission_kind(first.type, first.kind)
+    assert (await access.admit(kiet, first.id)).limit_s == mt.try_limit_s(kind)
+    assert (await access.mission_day(kiet.id)).used_s == 0
+    for m in missions[:3]:
+        await talk(service, clock, kiet.id, m.id, minutes=160)
+    used_up = await access.admit(kiet, first.id)
+    assert used_up.refusal == MISSIONS_USED_UP and "8 tiếng" in used_up.message_vi
+    # free talk is its own time
+    assert (await access.admit(kiet, None)).refusal is None
+    clock[0] += timedelta(days=1)
+    assert (await access.admit(kiet, first.id)).refusal is None

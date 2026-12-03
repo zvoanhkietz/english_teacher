@@ -149,10 +149,11 @@ describe("a lesson that cannot start", () => {
   });
 
   it("also when the learner may not start yet: no course, no placement, no chat time left", () => {
-    for (const code of ["no_course", "needs_placement", "free_talk_used_up"]) {
+    for (const code of ["no_course", "needs_placement", "free_talk_used_up", "missions_used_up"]) {
       expect(isBusy(code)).toBe(true);
     }
     expect(busyTitle("no_course")).toBe("Chưa có khoá học");
+    expect(busyTitle("missions_used_up")).toBe("Đủ giờ nhiệm vụ hôm nay");
     expect(busyText("needs_placement", null)).toContain("xếp lớp");
     expect(isBusy("toString")).toBe(false); // only our own codes
   });

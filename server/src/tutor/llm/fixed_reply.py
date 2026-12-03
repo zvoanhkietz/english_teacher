@@ -27,9 +27,10 @@ AWAY_GOODBYE = (
     '<mood name="happy"/><gesture name="wave"/>It looks like you had to go. Let us stop here'
     " for today. See you next time!"
 )
-# the free talk's time is used up (learner/free_talk.py): she ends it kindly, in fixed words
+# the lesson's time is used up (learner/free_talk.py, learner/mission_time.py): she ends it
+# kindly, in fixed words
 TIME_UP_GOODBYE = (
-    '<mood name="happy"/><gesture name="wave"/>Oh, our chat time is up for now. I really'
+    '<mood name="happy"/><gesture name="wave"/>Oh, our time is up for now. I really'
     " enjoyed talking with you. See you next time!"
 )
 MAX_NAME_CHARS = 30

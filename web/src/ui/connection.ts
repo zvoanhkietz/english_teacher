@@ -82,14 +82,16 @@ export function paintBanner(banner: HTMLElement, state: BannerState): void {
 
 /**
  * Error codes for a lesson that could not start: Emma is busy, or the learner may not yet
- * (no course, the placement test first, today's free talk used up: server learner/access.py).
+ * (no course, the placement test first, today's free talk or missions used up: server
+ * learner/access.py).
  */
 export type BusyCode =
   | "lesson_busy"
   | "server_busy"
   | "no_course"
   | "needs_placement"
-  | "free_talk_used_up";
+  | "free_talk_used_up"
+  | "missions_used_up";
 
 const BUSY_FALLBACK: Record<BusyCode, string> = {
   lesson_busy:
@@ -99,6 +101,7 @@ const BUSY_FALLBACK: Record<BusyCode, string> = {
   no_course: "Bạn cần đăng ký khoá học (dùng credit trong ví) để học trực tiếp với Emma.",
   needs_placement: "Làm bài kiểm tra xếp lớp trước để Emma biết trình độ của bạn nhé.",
   free_talk_used_up: "Hôm nay bạn đã dùng hết giờ tán gẫu. Mua thêm giờ ở Trang chủ nhé.",
+  missions_used_up: "Hôm nay bạn đã làm nhiệm vụ đủ 8 tiếng. Nghỉ ngơi một chút, mai làm tiếp nhé.",
 };
 
 const BUSY_TITLE: Record<BusyCode, string> = {
@@ -107,6 +110,7 @@ const BUSY_TITLE: Record<BusyCode, string> = {
   no_course: "Chưa có khoá học",
   needs_placement: "Cần làm bài xếp lớp",
   free_talk_used_up: "Hết giờ tán gẫu hôm nay",
+  missions_used_up: "Đủ giờ nhiệm vụ hôm nay",
 };
 
 export function isBusy(code: string): code is BusyCode {

@@ -289,7 +289,7 @@ class GameService:
                 return (XpChange("breakthrough_passed", BREAKTHROUGH_XP),), True
             return breakthrough_changes(mission.result, realm), True
         same = await self._repo.missions_passed(lesson.profile_id, start, end, mission.type)
-        changes = mission_changes(mission.result, mission.stake, same, mission.kind)
+        changes = mission_changes(mission.result, mission.stake, same, mission.kind, mission.retry)
         if mission.kind == "final" and mission.result.passed:
             changes = (XpChange("breakthrough_passed", BREAKTHROUGH_XP),)  # the goal's band
         return changes, not mission.result.abandoned

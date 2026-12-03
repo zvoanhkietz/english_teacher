@@ -59,7 +59,7 @@ describe("a failed mission, and a day with nothing left to do", () => {
     const card = vm.cards.find((c) => c.id === "m1");
     expect(card).toMatchObject({
       state: "retry",
-      stateText: "Chưa đạt · còn 1 lần làm lại",
+      stateText: "Chưa đạt · làm lại được",
       canStart: true,
       startLabel: "Làm lại",
       canSkip: false,

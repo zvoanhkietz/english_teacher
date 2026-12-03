@@ -301,7 +301,7 @@ class RoadmapService:
         if mission is None or mission.profile_id != profile.id:
             log.warning("roadmap.unknown_mission", mission=mission_id[:12])
             return None
-        # done or in use: never rewarded twice; failed with a try left: once more, on its day
+        # done or in use: never rewarded twice; failed: again, as often as wanted, on its day
         again = can_retry(mission) and mission.due_on in (None, self.today())
         if mission.status != "suggested" and not again:
             log.warning("roadmap.mission_not_open", mission=mission_id[:12], status=mission.status)
@@ -348,6 +348,7 @@ class RoadmapService:
             kind=mission_kind(mission.type, mission.kind),
             stake=mission.xp,
             target_skill=mission.target_skill,
+            retry=mission.tries > 0,  # read before this lesson's own failure is counted
         )
 
     async def after_grade(self, outcome: GradeOutcome) -> None:
@@ -377,7 +378,7 @@ class RoadmapService:
             return  # a conversation not graded yet: decide when it is
         elif judged is not None:
             status = "done" if judged.passed else "failed"
-            if not judged.passed:  # counts towards the one more try a failed mission gets
+            if not judged.passed:  # failed before: a later failure costs nothing more
                 await self._repo.add_try(mission.id)
         else:  # a mission from before missions had a band
             status = "failed" if outcome.ai and outcome.ai.mission_done is False else "done"

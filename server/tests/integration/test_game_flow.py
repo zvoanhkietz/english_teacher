@@ -303,7 +303,7 @@ async def test_a_week_rewarded_under_the_old_rules_counts_as_practice(env):
     assert [a.change.reason for a in charged] == ["weekly_missed"]
 
 
-# ---------- one more try for a failed mission (decided 2026-12-03) ----------
+# ---------- trying a failed mission again (decided 2026-12-03) ----------
 async def test_a_failed_mission_can_be_tried_once_more_and_pays_once(env):
     from tutor.learner.missions import can_retry
 
@@ -328,7 +328,9 @@ async def test_a_failed_mission_can_be_tried_once_more_and_pays_once(env):
     assert [r[0] for r in await ledger(service, kiet.id)][2:] == ["free_practice"]
 
 
-async def test_a_second_failure_closes_the_mission(env):
+async def test_a_failed_mission_can_be_tried_again_and_again_and_only_the_first_failure_costs(env):
+    # decided 2026-12-03 (changed the same evening): tries are not counted any more, only time
+    # (learner/mission_time.py); only the first failure costs XP, a pass still pays once
     from tutor.learner.missions import can_retry
 
     service, clock, grader = env
@@ -337,20 +339,16 @@ async def test_a_second_failure_closes_the_mission(env):
     assert first
     mission = await station(service, kiet)
     grader.report = {**grader.report, "mission_done": False}
-    await talk(service, clock, kiet.id, mission.id)
-    await talk(service, clock, kiet.id, mission.id)
-    closed = await service.roadmap._repo.find_mission(mission.id)
-    assert (closed.status, closed.tries) == ("failed", 2) and not can_retry(closed)
-    # each try that was not passed costs its share
-    assert [r[:2] for r in await ledger(service, kiet.id)][-2:] == [
-        ("mission_failed", -21),
-        ("mission_failed", -21),
-    ]
-    rec = service.recorder()
-    info = await rec.begin(kiet.id, mission.id)  # a third time: a plain lesson, no mission
-    assert info.mission_text is None
-    await rec.finish()
-    await settle(service)
+    for _ in range(4):
+        await talk(service, clock, kiet.id, mission.id)
+    again = await service.roadmap._repo.find_mission(mission.id)
+    assert (again.status, again.tries) == ("failed", 4) and can_retry(again)
+    failures = [r[:2] for r in await ledger(service, kiet.id) if r[0] == "mission_failed"]
+    assert failures == [("mission_failed", -21)]  # once, however often it was tried
+    grader.report = {**grader.report, "mission_done": True}
+    passed = await talk(service, clock, kiet.id, mission.id)
+    assert (await service.roadmap._repo.find_mission(mission.id)).status == "done"
+    assert (await service.lesson_detail(passed)).lesson.report["mission"]["passed"] is True
 
 
 async def test_a_mission_of_the_day_is_tried_again_on_its_day_only(env):
@@ -380,7 +378,7 @@ def test_an_exam_that_failed_gets_no_extra_try_from_this_rule():
     for change in ({"kind": "checkpoint"}, {"kind": "breakthrough"}, {"source": "exam"}):
         assert not can_retry(replace(plain, **change))
     assert not can_retry(replace(plain, tries=0))  # failed before tries were counted: closed
-    assert not can_retry(replace(plain, tries=2))
+    assert can_retry(replace(plain, tries=7))  # no limit on how often (only on time)
     assert not can_retry(replace(plain, status="suggested"))
 
 

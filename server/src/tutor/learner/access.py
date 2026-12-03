@@ -1,8 +1,9 @@
 """Who may talk with Emma live, and for how long (approved 2026-12-03).
 
 A learner first enrols in a course (paid from the wallet), then takes the placement test; only
-then do missions and free talk open. Free talk is limited per lesson and per day
-(learner/free_talk.py); more time can be bought from the wallet.
+then do missions and free talk open. Free talk is limited per day (learner/free_talk.py; more
+time can be bought from the wallet), missions per try and per day (learner/mission_time.py);
+exams never.
 """
 
 from __future__ import annotations
@@ -17,10 +18,13 @@ import structlog
 
 from tutor.errors import ValidationFailed
 from tutor.learner import free_talk as ft
+from tutor.learner import mission_time as mt
 from tutor.learner.checkpoint import PLACEMENT
 from tutor.learner.course_service import CourseService
+from tutor.learner.effort import mission_kind
 from tutor.learner.exam_service import ExamService
 from tutor.learner.game_service import day_bounds
+from tutor.learner.missions import EXAM_KINDS, Mission
 from tutor.learner.models import Profile
 from tutor.learner.repository import LessonRepository
 from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
@@ -37,6 +41,7 @@ OPEN: Final = "open"
 NO_COURSE = "no_course"
 NEEDS_PLACEMENT = "needs_placement"
 FREE_TALK_USED_UP = "free_talk_used_up"
+MISSIONS_USED_UP = "missions_used_up"
 
 REFUSALS_VI: dict[str, str] = {
     NO_COURSE: "Bạn cần đăng ký khoá học (dùng credit trong ví) để học trực tiếp với Emma.",
@@ -44,6 +49,10 @@ REFUSALS_VI: dict[str, str] = {
     FREE_TALK_USED_UP: (
         f"Hôm nay bạn đã tán gẫu hết {ft.DAILY_MIN // 60} tiếng. Mua thêm {ft.EXTRA_MIN} phút "
         f"({ft.EXTRA_PRICE} credit) ở Trang chủ, hoặc làm nhiệm vụ để học tiếp."
+    ),
+    MISSIONS_USED_UP: (
+        f"Hôm nay bạn đã làm nhiệm vụ đủ {mt.DAILY_MIN // 60} tiếng. Nghỉ ngơi một chút, "
+        "mai làm tiếp nhé."
     ),
 }
 
@@ -98,6 +107,19 @@ class AccessService:
         bought = await self._wallet.count_since(profile_id, ft.WALLET_KIND, start, end)
         return ft.FreeTalkDay(sum(chats), bought)
 
+    async def mission_day(self, profile_id: str) -> mt.MissionDay:
+        """Today's mission lessons, exams left out (they are never limited)."""
+        start, end = day_bounds(self._clock().astimezone().date())
+        lessons = await self._lessons.find_since(profile_id, start)
+        used = 0.0
+        for lesson in lessons:
+            if lesson.mission_id is None or lesson.started_at >= end:
+                continue
+            mission = await self._roadmap.find_mission(lesson.mission_id)
+            if mission is None or not _is_exam(mission):
+                used += lesson.duration_s
+        return mt.MissionDay(used)
+
     async def view(self, profile: Profile) -> AccessView:
         return AccessView(await self.stage(profile), await self.free_talk_day(profile.id))
 
@@ -110,7 +132,13 @@ class AccessService:
             placement = mission is not None and mission.kind == PLACEMENT
             if stage == PLACE and not placement:
                 return Admission(NEEDS_PLACEMENT)
-            return Admission()  # missions and exams are never limited
+            if mission is None or _is_exam(mission):
+                return Admission()  # an exam is never timed
+            missions = await self.mission_day(profile.id)
+            if not missions.can_start:
+                return Admission(MISSIONS_USED_UP)
+            kind = mission_kind(mission.type, mission.kind)
+            return Admission(limit_s=missions.lesson_limit_s(kind))
         if stage == PLACE:
             return Admission(NEEDS_PLACEMENT)
         day = await self.free_talk_day(profile.id)
@@ -128,3 +156,7 @@ class AccessService:
             await self._wallet.spend(profile.id, ft.WALLET_KIND, ft.EXTRA_PRICE, at, detail)
             log.info("free_talk.bought", profile=profile.id, minutes=ft.EXTRA_MIN)
             return await self.free_talk_day(profile.id)
+
+
+def _is_exam(mission: Mission) -> bool:
+    return mission.kind in EXAM_KINDS or mission.source == "exam"

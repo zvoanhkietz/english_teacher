@@ -90,7 +90,8 @@ def test_rules_explain_each_mission_with_the_numbers_of_the_learners_band():
 def test_xp_rules_say_what_a_mission_pays_and_costs():
     vocab = {r.text: r.delta for r in xp_rules("vocab_guess", 40)}
     assert vocab["Đạt nhiệm vụ"] == "+40" and vocab["Vượt ngưỡng đạt từ 20 điểm"] == "+50"
-    assert vocab["Không đạt"] == "−12" and vocab["Bỏ dở giữa chừng"] == "−20"
+    failed = "Không đạt (chỉ lần đầu: làm lại bao nhiêu lần cũng không mất thêm)"
+    assert vocab[failed] == "−12" and vocab["Bỏ dở giữa chừng"] == "−20"
     assert vocab["Đủ 3 nhiệm vụ trong ngày"] == "+30"
     assert vocab["Cùng một loại nhiệm vụ lần thứ 3 trong ngày"] == "còn 50%"
     assert not any("Gợi ý" in t for t in vocab)  # hints already cost points inside the game

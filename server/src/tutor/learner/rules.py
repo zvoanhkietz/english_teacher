@@ -122,7 +122,10 @@ def xp_rules(kind: str, stake: int = 0) -> tuple[XpRule, ...]:
         rules.append(XpRule("Đạt nhưng có mở khung chat", f"+{round(stake * ef.REDUCED_FACTOR)}"))
     rules += [
         XpRule(f"Đủ {ef.DAILY_SET_SIZE} nhiệm vụ trong ngày", f"+{ef.DAILY_SET_XP}"),
-        XpRule("Không đạt", f"−{round(stake * ef.FAILED_SHARE)}"),
+        XpRule(
+            "Không đạt (chỉ lần đầu: làm lại bao nhiêu lần cũng không mất thêm)",
+            f"−{round(stake * ef.FAILED_SHARE)}",
+        ),
         XpRule("Bỏ dở giữa chừng", f"−{round(stake * ef.ABANDONED_SHARE)}"),
         XpRule(
             f"Cùng một loại nhiệm vụ lần thứ {ef.REPEAT_FROM} trong ngày",

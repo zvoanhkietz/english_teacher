@@ -8,7 +8,8 @@ the learner did, never what they can do (that is learner/competency.py).
 - a mission pays the same XP at every band while its demands grow (learner/criteria.py).
 - no grinding: a day's XP counts in full up to 250, at half up to 400, then not at all. Lessons
   still count for the skills; only the bar stops.
-- XP is really lost: a failed mission costs 30% of what it would have paid, an abandoned one
+- XP is really lost: a failed mission costs 30% of what it would have paid (its first failure
+  only: trying it again to get better costs nothing more), an abandoned one
   50%, a week short of the commitment 40 for each missing day plus 100, a failed breakthrough
   30% of the bar. Losses lower the floor, never the band.
 """
@@ -234,16 +235,23 @@ def exam_changes(result: MissionResult, kind: str, stake: int) -> tuple[XpChange
 
 
 def mission_changes(
-    result: MissionResult, stake: int, same_type_today: int = 0, kind: str = ""
+    result: MissionResult,
+    stake: int,
+    same_type_today: int = 0,
+    kind: str = "",
+    retry: bool = False,
 ) -> tuple[XpChange, ...]:
     """XP for one judged mission. `stake` is what it pays when passed; `same_type_today` how
-    many missions of this type were already passed today."""
+    many missions of this type were already passed today; `retry`: it failed before, and that
+    failure was paid already."""
     if kind in ("checkpoint", "placement", "final"):
         return exam_changes(result, kind, stake)
     detail = f"{result.score}/{result.threshold}" if result.threshold else ""
     if result.abandoned:
         return (XpChange("mission_abandoned", -round(stake * ABANDONED_SHARE), detail),)
     if not result.passed:
+        if retry:
+            return ()  # practising it again: welcome, the first failure was the cost
         return (XpChange("mission_failed", -round(stake * FAILED_SHARE), detail),)
     factor = EXCELLENT_FACTOR if result.excellent else 1.0
     if result.reduced:

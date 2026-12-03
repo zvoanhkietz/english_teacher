@@ -197,7 +197,7 @@ class MissionOut(_Api):
     slot: int | None
     target_skill: str
     tries: int = 0  # how often it was played and not passed
-    can_retry: bool = False  # failed, with one more try left
+    can_retry: bool = False  # failed: may be tried again on its day
 
     @classmethod
     def of(cls, m: Mission) -> MissionOut:
