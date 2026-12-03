@@ -261,3 +261,32 @@ async def test_the_relay_is_offered_only_when_asked_once_and_the_direct_path_is_
     await inbox.handle('{"type": "rtc.relay"}', None)
     await inbox.handle('{"type": "rtc.relay"}', None)  # asked again: not offered twice
     assert asked == [1]
+
+
+async def test_a_relay_that_does_not_answer_is_one_short_line_other_errors_are_reported():
+    from aioice.stun import TransactionTimeout
+    from structlog.testing import capture_logs
+
+    from tutor.direct_link import quiet_relay_timeouts
+
+    loop = asyncio.get_running_loop()
+    reported = []
+    loop.set_exception_handler(lambda _loop, context: reported.append(context))
+    try:
+        quiet_relay_timeouts(loop)
+
+        async def relayed_candidate():  # named like the library's task
+            raise TransactionTimeout()
+
+        async def something_else():
+            raise RuntimeError("a real bug")
+
+        relay, other = loop.create_task(relayed_candidate()), loop.create_task(something_else())
+        await asyncio.sleep(0)
+        with capture_logs() as logs:
+            for task in (relay, other):
+                loop.call_exception_handler({"exception": task.exception(), "future": task})
+        assert [e["event"] for e in logs] == ["direct.relay_unavailable"]
+        assert [type(c["exception"]) for c in reported] == [RuntimeError]  # still reported
+    finally:
+        loop.set_exception_handler(None)

@@ -25,7 +25,7 @@ from tutor.api.speak import router as speak_router
 from tutor.api.web_files import WebFiles
 from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
-from tutor.direct_link import DirectLink, DownRoad
+from tutor.direct_link import DirectLink, DownRoad, quiet_relay_timeouts
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
@@ -209,6 +209,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        quiet_relay_timeouts(asyncio.get_running_loop())
         db = Database(None if settings.fake else settings.db_path)
         await db.migrate()
         learner = LearnerService(

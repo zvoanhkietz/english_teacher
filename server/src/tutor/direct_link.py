@@ -10,12 +10,15 @@ closes, the device goes on sending through the socket as before.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import struct
 import time
 from collections.abc import Callable
+from typing import Any
 
 import structlog
+from aioice.stun import TransactionTimeout
 from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSessionDescription
 
 from tutor.errors import ProtocolError
@@ -269,3 +272,28 @@ class DownRoad:
                 ms_avg=round(self._ms_total / done, 2),
                 ms_max=round(self._ms_max, 2),
             )
+
+
+def quiet_relay_timeouts(loop: asyncio.AbstractEventLoop) -> None:
+    """One short line for a TURN relay that did not answer, instead of a traceback.
+
+    While gathering addresses, the WebRTC library asks the relay for one in a task of its own
+    and never collects that task's error when the relay does not answer in time (UDP to
+    Cloudflare is lossy at times on the home line): Python then prints "Task exception was
+    never retrieved" with a whole traceback. Nothing is wrong: the offer goes out without the
+    relay's address. Every other unhandled error is reported as before."""
+    previous = loop.get_exception_handler()
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        error = context.get("exception")
+        task = context.get("future")
+        coro = getattr(task, "get_coro", lambda: None)()
+        if isinstance(error, TransactionTimeout) and "relayed_candidate" in repr(coro):
+            log.warning("direct.relay_unavailable", detail="the TURN relay did not answer in time")
+            return
+        if previous is not None:
+            previous(loop, context)
+        else:
+            loop.default_exception_handler(context)
+
+    loop.set_exception_handler(handle)

@@ -48,6 +48,9 @@ Hôm qua (`de1e110`) chỉ làm **chiều lên**; chiều xuống (tiếng Emma)
 
 Để sau (cần nghe thử hoặc làm thử trước): Task 3 (Opus), Task 7 (cắt vế đầu ngắn hơn), Task 8–9 (stream âm thanh học viên).
 
+### TODO — theo dõi Smart Turn (sau commit `3e3ed74`, 2026-12-03)
+- [ ] Sau vài ngày học với quy tắc mới, chạy `python3 scripts/latency_report.py` và xem dòng cuối "mỗi 100 câu trả lời": **số lần chen ngang trên 100 câu trả lời có giữ quanh mốc cũ không (8,6 lần huỷ vì học viên nói tiếp, 6,3 lần học viên nói chen)**. Nếu tăng rõ thì nới lại hai thông số Smart Turn (`TUTOR_NORMAL_TURN_THRESHOLD` 0,30 → về 0,65; `TUTOR_LOW_SCORE_WAIT_S` 0,6 → về 1,2), rồi đo lại. Chỉ so các buổi sau lần `make start` có `3e3ed74`.
+
 ### Kết quả đợt 1 (2026-12-03, chưa commit lúc ghi)
 - **Đã làm**: Task 0, 1, 2, 4, 5 (phần đo), 6. Server 768 test, web 553 test, E2E 6/6.
 - **Khác plan ở Task 4**: không gửi tiếng Emma *chỉ* qua kênh trực tiếp, mà **gửi song song** (kênh + socket); máy học viên phát bản tới trước, mỗi đoạn một lần, theo số `order` của đoạn trong lượt (`web/src/ws/audio-order.ts`). Lý do: hàng phát (`SpeechQueue`) giả định đoạn tới đúng thứ tự; chỉ dùng kênh thì kênh đóng giữa lượt sẽ mất đoạn và kẹt lượt. Đoạn thiếu quá 1,5 s thì phát tiếp. Chốt tải: chỉ gửi bản thứ hai khi ≤ `TUTOR_DIRECT_DOWN_MAX_LESSONS` (1) buổi đang học.
