@@ -454,9 +454,8 @@
   box-shadow: var(--shadow);
 }
 
-.admin-grid.tab-learners,
-.admin-grid.tab-notes,
-.admin-grid.tab-costs {
+/* one card per row: the tables need the whole width */
+.admin-grid[role="tabpanel"] {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -477,13 +476,13 @@
   font-size: 13px;
 }
 
-.learner-table {
+.admin-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 14px;
 }
 
-.learner-table th {
+.admin-table th {
   padding: 6px 10px 8px 0;
   text-align: left;
   font-size: 12px;
@@ -493,39 +492,70 @@
   white-space: nowrap;
 }
 
-.learner-table td {
+.admin-table td {
   padding: 10px 10px 10px 0;
   vertical-align: top;
   border-bottom: 1px solid var(--line);
 }
 
-.learner-table tr:last-child td {
+.admin-table tr:last-child td {
   border-bottom: 0;
 }
 
-.learner-table .learner-who {
+.admin-table .learner-who {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 160px;
 }
 
-.learner-table .learner-who .muted {
+.admin-table .learner-who .muted {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.learner-table .num {
+.admin-table .num {
+  text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.learner-table .learner-open {
+.admin-table tbody tr:hover {
+  background: var(--panel-2);
+}
+
+.admin-table .nowrap {
+  white-space: nowrap;
+}
+
+.admin-table .strong {
+  font-weight: 700;
+}
+
+.admin-table .item-quote {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.admin-table select {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.admin-table .learner-open {
   padding-right: 0;
   text-align: right;
 }
 
-.learner-table .learner-issues {
+.admin-table .learner-issues {
   margin: 4px 0 0;
   padding-left: 16px;
   color: var(--muted);
@@ -544,34 +574,36 @@
     line-height: 1.2;
   }
 
-  .learner-table thead {
+  .admin-table thead {
     display: none;
   }
 
-  .learner-table,
-  .learner-table tbody,
-  .learner-table tr,
-  .learner-table td {
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
     display: block;
   }
 
-  .learner-table tr {
+  .admin-table tr {
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
 
-  .learner-table td {
+  .admin-table td,
+  .admin-table .num {
     padding: 2px 0;
     border: 0;
+    text-align: left;
   }
 
-  .learner-table td[data-label]::before {
+  .admin-table td[data-label]::before {
     content: attr(data-label) ": ";
     color: var(--muted);
     font-size: 13px;
   }
 
-  .learner-table .learner-open {
+  .admin-table .learner-open {
     padding-top: 8px;
     text-align: left;
   }

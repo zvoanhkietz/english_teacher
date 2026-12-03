@@ -85,6 +85,29 @@ function empty(text: string): HTMLElement {
   return el("p", { class: "muted admin-empty", text });
 }
 
+/** A table every section uses: one header row, and on a phone each row becomes a card whose
+ * cells are labelled lines (styles/admin.css .admin-table). */
+function table(testid: string, headers: readonly string[], rows: readonly HTMLElement[]) {
+  return el("div", { class: "admin-table-wrap" }, [
+    el("table", { class: "admin-table", "data-testid": testid }, [
+      el("thead", {}, [
+        el(
+          "tr",
+          {},
+          headers.map((h) => el("th", { scope: "col", text: h })),
+        ),
+      ]),
+      el("tbody", {}, [...rows]),
+    ]),
+  ]);
+}
+
+function cell(label: string, content: string | Node | readonly Node[], cls = ""): HTMLElement {
+  const children =
+    typeof content === "string" ? [content] : Array.isArray(content) ? content : [content as Node];
+  return el("td", { "data-label": label, ...(cls ? { class: cls } : {}) }, children);
+}
+
 // ---------- sections ----------
 function header(vm: AdminView, on: AdminHandlers): HTMLElement {
   const periods = el("div", { class: "chip-row", role: "group", "aria-label": "Khoảng thời gian" });
@@ -136,9 +159,9 @@ function satisfaction(vm: AdminView): HTMLElement {
     el("span", { class: "muted", text: ` / 5 · ${vm.ratingCount} đánh giá` }),
   ]);
   const low = vm.low.length
-    ? el(
-        "ul",
-        { class: "low-list" },
+    ? table(
+        "low-table",
+        ["Lúc", "Học viên", "Sao", "Nhận xét", "Lý do (AI suy luận)"],
         vm.low.map((r) => lowItem(r)),
       )
     : empty("Không có đánh giá thấp (≤ 2 sao).");
@@ -152,16 +175,12 @@ function satisfaction(vm: AdminView): HTMLElement {
 
 /** A low rating: the admin reads the summary, never the learner's own lesson. */
 function lowItem(r: LowRatingRow): HTMLElement {
-  return el("li", { class: "low-item" }, [
-    el("div", { class: "low-head" }, [
-      el("strong", { text: `${r.who} · ${"★".repeat(r.stars)}` }),
-      el("span", { class: "muted", text: r.when }),
-    ]),
-    r.comment ? el("p", { class: "low-comment", text: `“${r.comment}”` }) : el("span"),
-    el("p", { class: `low-reason${r.analysing ? " muted" : ""}` }, [
-      el("strong", { text: "Lý do (AI suy luận): " }),
-      r.reason,
-    ]),
+  return el("tr", {}, [
+    cell("Lúc", r.when, "nowrap muted"),
+    cell("Học viên", r.who, "strong"),
+    cell("Sao", "★".repeat(r.stars), "nowrap"),
+    cell("Nhận xét", r.comment ? `“${r.comment}”` : "—", "low-comment"),
+    cell("Lý do (AI suy luận)", r.reason, r.analysing ? "muted" : ""),
   ]);
 }
 
@@ -171,16 +190,22 @@ function groupsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
     ...KINDS.map((k) => chip(KIND_LOOK[k].label, vm.filters.kind === k, () => on.onKind(k))),
   ]);
   const rows = vm.groups.map((g) =>
-    el("li", { class: "group-row" }, [
-      el("div", { class: "group-head" }, [kindBadge(g.kind), el("strong", { text: g.area })]),
-      el("p", { text: g.latestVi }),
-      el("p", {
-        class: "muted",
-        text: `${g.count} lần · ${g.learners} học viên · ${g.open} chưa xử lý`,
-      }),
+    el("tr", {}, [
+      cell("Loại", kindBadge(g.kind), "nowrap"),
+      cell("Khu vực", g.area, "strong"),
+      cell("Gần nhất", g.latestVi),
+      cell("Số lần", String(g.count), "num"),
+      cell("Học viên", String(g.learners), "num"),
+      cell("Chưa xử lý", String(g.open), "num"),
     ]),
   );
-  const list = rows.length ? el("ul", { class: "group-list" }, rows) : empty("Chưa có vấn đề nào.");
+  const list = rows.length
+    ? table(
+        "group-table",
+        ["Loại", "Khu vực", "Gần nhất", "Số lần", "Học viên", "Chưa xử lý"],
+        rows,
+      )
+    : empty("Chưa có vấn đề nào.");
   return section("Vấn đề nổi bật", "flag", [filters, list], "admin-groups");
 }
 
@@ -201,21 +226,28 @@ function itemsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
     chip("Tất cả", !vm.filters.openOnly, () => on.onOpenOnly(false)),
   ]);
   const rows = vm.items.map((i) =>
-    el("li", { class: "item-row", "data-testid": "admin-item" }, [
-      el("div", { class: "group-head" }, [
-        kindBadge(i.kind),
-        el("span", { class: "muted", text: `${i.profileName || "Học viên"} · ${i.when}` }),
+    el("tr", { "data-testid": "admin-item" }, [
+      cell("Lúc", i.when, "nowrap muted"),
+      cell("Học viên", i.profileName || "Học viên", "strong"),
+      cell("Loại", kindBadge(i.kind), "nowrap"),
+      cell("Nội dung", [
+        el("span", { text: i.textVi }),
+        ...(i.quote ? [el("span", { class: "item-quote", lang: "en", text: `“${i.quote}”` })] : []),
       ]),
-      el("p", { text: i.textVi }),
-      i.quote ? el("p", { class: "item-quote", lang: "en", text: `“${i.quote}”` }) : el("span"),
-      el("div", { class: "item-foot" }, [
-        el("span", { class: "muted", text: `${i.area || "khác"} · ${i.sourceLabel}` }),
-        statusSelect(i, on),
-      ]),
+      cell("Khu vực · nguồn", `${i.area || "khác"} · ${i.sourceLabel}`, "muted"),
+      cell("Trạng thái", statusSelect(i, on)),
     ]),
   );
   const body: Node[] = [filter];
-  body.push(rows.length ? el("ul", { class: "item-list" }, rows) : empty("Không có ghi chú nào."));
+  body.push(
+    rows.length
+      ? table(
+          "item-table",
+          ["Lúc", "Học viên", "Loại", "Nội dung", "Khu vực · nguồn", "Trạng thái"],
+          rows,
+        )
+      : empty("Không có ghi chú nào."),
+  );
   if (vm.moreItems) body.push(loadMoreButton(on.onMore));
   return section("Ghi chú chi tiết", "book", body, "admin-items");
 }
@@ -269,7 +301,7 @@ function learnersSection(vm: AdminView, on: AdminHandlers): HTMLElement {
   search.addEventListener("input", () => on.onQuery(search.value));
   const shown = findLearners(vm.learners, vm.filters.query);
   const body = shown.length
-    ? el("table", { class: "learner-table", "data-testid": "learner-table" }, [
+    ? el("table", { class: "admin-table learner-table", "data-testid": "learner-table" }, [
         el("thead", {}, [
           el(
             "tr",
@@ -325,17 +357,20 @@ function digestSection(
     body.push(
       el("p", { class: "muted", text: d.createdAt ? `Tạo ${dateText(d.createdAt, now)}` : "" }),
       el("p", { text: d.summary_vi }),
-      el(
-        "ol",
-        { class: "action-list" },
-        d.actions.map((a) =>
-          el("li", { class: "action-row" }, [
-            el("div", { class: "group-head" }, [
+      table(
+        "action-table",
+        ["#", "Ưu tiên", "Loại", "Việc cần làm", "Vì sao"],
+        d.actions.map((a, n) =>
+          el("tr", {}, [
+            cell("#", String(n + 1), "num muted"),
+            cell(
+              "Ưu tiên",
               el("span", { class: `prio prio-${a.priority}`, text: PRIORITY_LABEL[a.priority] }),
-              kindBadge(a.kind),
-            ]),
-            el("strong", { text: a.title_vi }),
-            el("p", { class: "muted", text: a.why_vi }),
+              "nowrap",
+            ),
+            cell("Loại", kindBadge(a.kind), "nowrap"),
+            cell("Việc cần làm", a.title_vi, "strong"),
+            cell("Vì sao", a.why_vi, "muted"),
           ]),
         ),
       ),
@@ -378,7 +413,7 @@ export function renderAdmin(
   }
   if (vm.state === "ready") {
     const panes: Readonly<Record<AdminTab, readonly HTMLElement[]>> = {
-      overview: [satisfaction(vm), digestSection(vm, digest, on, now), groupsSection(vm, on)],
+      overview: [digestSection(vm, digest, on, now), groupsSection(vm, on), satisfaction(vm)],
       learners: [learnersSection(vm, on)],
       notes: [itemsSection(vm, on)],
       costs: costs ? [costSection(costs)] : [empty("Máy chủ chưa đếm chi phí AI.")],
