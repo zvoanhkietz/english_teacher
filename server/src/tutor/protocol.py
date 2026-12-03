@@ -220,6 +220,8 @@ class LessonInfo(_Msg):
     mission_type: str | None = None
     turns: int = 0  # learner turns the mission asks for (0: it does not count turns)
     rounds: int = 0
+    # a free talk ends by itself after this long (0: no limit; learner/free_talk.py)
+    time_limit_s: int = 0
 
 
 class LessonWait(_Msg):

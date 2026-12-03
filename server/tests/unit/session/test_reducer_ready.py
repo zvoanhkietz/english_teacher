@@ -10,6 +10,7 @@ from tutor.llm.fixed_reply import (
     NOT_READY_GOODBYE,
     READY_NUDGE,
     STILL_THERE,
+    TIME_UP_GOODBYE,
     ready_question,
 )
 from tutor.protocol import LessonWait, StateMsg
@@ -223,3 +224,20 @@ def test_stop_before_anyone_spoke_gets_a_fixed_goodbye():
 def test_stop_after_talking_gets_claudes_goodbye():
     state, effects = run(in_lesson(), ev.LessonEndRequested(now=60.0))
     assert of(effects, fx.RunTeacherTurn)[0].fixed is None
+
+
+# ---------- a free talk whose time is up ----------
+def test_when_the_chat_time_is_up_she_waits_for_a_quiet_moment_then_says_goodbye():
+    state = in_lesson()
+    talking, _ = run(state, ev.UtteranceReceived("u9", 1.0, 1.0))
+    talking, waited = run(talking, ev.TimeUp(now=900.0))
+    assert waited == [] and not talking.ending  # the learner is speaking: not now
+
+    state, effects = run(state, ev.TimeUp(now=901.0))
+    bye = of(effects, fx.RunTeacherTurn)[0]
+    assert (bye.fixed, bye.event, bye.why) == (TIME_UP_GOODBYE, "lesson_end", "time up")
+    assert state.ending and shown(effects) == ["bye"]
+    state, again = run(state, ev.TimeUp(now=902.0))
+    assert again == []  # once
+    state, closed = played(state)
+    assert not state.lesson_active

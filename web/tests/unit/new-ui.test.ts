@@ -182,6 +182,7 @@ const home: Home = {
   ledgerMore: false,
   dayXp: 0,
   dayXpCap: 400,
+  access: null,
   roadmap: { level: "B1", mastered: 2, total: 8 },
   goal: {
     target: "B2",

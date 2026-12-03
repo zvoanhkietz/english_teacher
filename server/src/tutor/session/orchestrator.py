@@ -103,6 +103,8 @@ JPEG_MAGIC = b"\xff\xd8\xff"
 CUE_SEGMENT = 9999  # a listening cue's audio: not one of her turn's segments
 CUE_ECHO_S = 4.0  # the microphone may still hear a cue this long after it began
 MAX_FRAME_BYTES = 2 * 1024 * 1024
+# a free talk past its time waits this long for a quiet moment, then ends anyway
+TIME_UP_GRACE_S = 60.0
 MAX_LATENCY_S = 60.0  # a longer gap is the learner being away, not their reaction time
 MAX_PRACTICE_CHARS = 160  # a practice sentence, not a paragraph
 LEFT_BECAUSE = ("not ready", "away")  # why she closed a lesson nobody was answering in
@@ -231,6 +233,9 @@ class Orchestrator:
         self._held: tuple[int, HeldOutput] | None = None  # the current reply's output gate
         self._playback = Playback()  # how far the device is with playing her words
         self._cue_audio: dict[tuple[str, str], tuple[TtsChunk, ...]] = {}  # synthesized once
+        # how long the next lesson may last (a free talk: learner/free_talk.py), set by the gate
+        self._next_limit: float | None = None
+        self._lesson_no = 0  # counts lessons: a time limit belongs to the one it was set for
 
     # ---------- inbound ----------
     def dispatch(self, event: ev.Event) -> None:
@@ -317,7 +322,13 @@ class Orchestrator:
             return
         self._begin_lesson(time.monotonic(), avatar, info)
 
+    def limit_next_lesson(self, seconds: float | None) -> None:
+        """The lesson about to start ends after `seconds` (None: no limit)."""
+        self._next_limit = seconds
+
     def _begin_lesson(self, now: float, avatar: str | None, info: LessonStartInfo) -> None:
+        limit, self._next_limit = self._next_limit, None
+        self._lesson_no += 1
         self._journal.start_lesson()
         self._journal.write(
             "lesson.start",
@@ -342,8 +353,12 @@ class Orchestrator:
                     mission_type=info.mission_type,
                     turns=info.goal_turns,
                     rounds=info.goal_rounds,
+                    time_limit_s=round(limit) if limit else 0,
                 )
             )
+        if limit is not None:
+            self._journal.write("lesson.limit", seconds=round(limit))
+            self._spawn(self._end_when_time_is_up(limit, self._lesson_no), "time-limit")
         self._practice = self._drill = ""
         self._practice_audio.clear()
         self._idle_at = None
@@ -359,6 +374,20 @@ class Orchestrator:
                 name=info.name,
             )
         )
+
+    async def _end_when_time_is_up(self, seconds: float, lesson_no: int) -> None:
+        """The free talk's time is up: she says goodbye at the next quiet moment, and after a
+        grace period the lesson ends whatever is going on."""
+        await asyncio.sleep(seconds)
+        deadline = time.monotonic() + TIME_UP_GRACE_S
+        if self._lesson_no == lesson_no and self.state.lesson_active:
+            self._journal.write("lesson.time_up")
+        while self._lesson_no == lesson_no and self.state.lesson_active and not self.state.ending:
+            if time.monotonic() >= deadline:
+                self.dispatch(ev.LessonEndRequested(now=time.monotonic()))
+                return
+            self.dispatch(ev.TimeUp(now=time.monotonic()))
+            await asyncio.sleep(1.0)
 
     async def _warm_models(self) -> None:
         """Models unused for hours answer slowly the first time: wake them while Emma greets."""

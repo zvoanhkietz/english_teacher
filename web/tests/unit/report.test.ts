@@ -311,6 +311,7 @@ describe("trend chart", () => {
       ledgerMore: false,
       dayXp: 0,
       dayXpCap: 400,
+      access: null,
       roadmap: null,
       goal: null,
     };

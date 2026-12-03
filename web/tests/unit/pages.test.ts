@@ -207,6 +207,7 @@ describe("home", () => {
     ledgerMore: false,
     dayXp: 0,
     dayXpCap: 400,
+    access: null,
     roadmap: null,
     goal: null,
   };
@@ -241,6 +242,7 @@ describe("home", () => {
         ledgerMore: false,
         dayXp: 0,
         dayXpCap: 400,
+        access: null,
         roadmap: null,
         goal: null,
       },
@@ -274,6 +276,48 @@ describe("home", () => {
     ]);
     expect(vm.effort?.bar.title).toBe("Fledgling · Lv 2/10");
     expect(vm.startLabel).toBe("Nói tự do");
+  });
+
+  it("the main button follows what the learner may do live: enrol, place, chat, buy", () => {
+    const talk = { usedS: 0, leftS: 1800, allowanceS: 1800, lessonMaxS: 900 };
+    const freeTalk = { ...talk, extraMin: 10, extraPrice: 5 };
+    const on = {
+      onStart: vi.fn(),
+      onStartTopic: vi.fn(),
+      onSkipTopic: vi.fn(),
+      onOpenLesson: vi.fn(),
+      onSeeAll: vi.fn(),
+      onRetry: vi.fn(),
+      onEnroll: vi.fn(),
+      onPlacement: vi.fn(),
+      onBuyFreeTalk: vi.fn(),
+    };
+    const press = (stage: "enroll" | "placement" | "open", leftS = 1800) => {
+      const root = document.createElement("div");
+      const access = { stage, freeTalk: { ...freeTalk, leftS } };
+      renderHome(root, homeView({ ...home, access }, NOW, null), on);
+      const start = root.querySelector('[data-testid="start-lesson"]') as HTMLButtonElement;
+      start.click();
+      return { root, label: start.textContent };
+    };
+
+    const enrol = press("enroll");
+    expect(enrol.label).toBe("Đăng ký khoá học");
+    expect(on.onEnroll).toHaveBeenCalledOnce();
+    // nothing can start before a course: no missions offered
+    expect(enrol.root.querySelector("[data-testid=topic-start]")).toBeNull();
+
+    expect(press("placement").label).toBe("Làm bài xếp lớp");
+    expect(on.onPlacement).toHaveBeenCalledOnce();
+
+    const chat = press("open");
+    expect(chat.label).toBe("Tán gẫu với Emma");
+    expect(chat.root.textContent).toContain("Còn 30 phút tán gẫu hôm nay");
+    expect(chat.root.querySelector("[data-testid=topic-start]")).not.toBeNull();
+    expect(on.onStart).toHaveBeenCalledOnce();
+
+    expect(press("open", 30).label).toBe("Mua thêm 10 phút · 5 credit");
+    expect(on.onBuyFreeTalk).toHaveBeenCalledOnce();
   });
 
   it("starts a lesson, opens a past one, and reports trouble", () => {

@@ -26,6 +26,8 @@ const serverJson = z.discriminatedUnion("type", [
     missionType: z.string().nullable().default(null),
     turns: z.number().default(0),
     rounds: z.number().default(0),
+    /** A free talk ends by itself after this long (0: no limit). */
+    timeLimitS: z.number().default(0),
   }),
   z.object({ type: z.literal("state"), state: phase }),
   // what Emma is waiting for: an answer to "are you ready?", a sign that they are still there,

@@ -27,9 +27,11 @@ from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
 from tutor.direct_link import DirectLink, DownRoad, quiet_relay_timeouts
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
+from tutor.learner.access import NO_COURSE, AccessService, Admission
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
 from tutor.learner.grading import MIN_CHALLENGE_ROUNDS as CHALLENGE_MIN_ROUNDS
+from tutor.learner.models import Profile
 from tutor.learner.service import LearnerService
 from tutor.learner.sqlite_ai_usage import SqliteAiUsageRepository
 from tutor.learner.sqlite_competency import SqliteCompetencyRepository
@@ -225,6 +227,8 @@ def create_app(
             analyst=analyst_factory(settings),
             usage_repo=SqliteAiUsageRepository(db),
         )
+        if not settings.live_needs_course:
+            learner.access = None  # no course rules: the home page offers lessons as before
         await learner.startup()
         # a real database only: a throwaway one (tests, the fake app) has no notes worth it
         if learner.feedback is not None and not settings.fake and settings.db_path is not None:
@@ -393,17 +397,36 @@ class LessonGate:
         self._account = account
 
     async def refusal(self, orch: Orchestrator, start: LessonStart) -> ErrorMsg | None:
+        """Why this lesson may not start (None: it may). A free talk that may start gets its
+        time limit set on the orchestrator."""
         settings: Settings = self._app.state.settings
+        profile = None
         if start.profile_id is not None:
             profile = await self._app.state.learner.profiles.find_by_id(start.profile_id)
             if profile is None or not owns(self._account, profile, settings.owner_email):
                 return ErrorMsg(code="forbidden", message_vi=Forbidden.message_vi, recoverable=True)
+        admission = await self._admission(profile, start)
+        if admission.refusal is not None:
+            log.info("ws.lesson_refused", reason=admission.refusal)
+            return ErrorMsg(
+                code=admission.refusal, message_vi=admission.message_vi, recoverable=True
+            )
         why = self._app.state.live.refusal(self._account.key, orch)
         if why is None:
+            orch.limit_next_lesson(admission.limit_s)
             return None
         text = LESSON_BUSY_VI if why == "lesson_busy" else SERVER_BUSY_VI
         log.info("ws.lesson_refused", reason=why)
         return ErrorMsg(code=why, message_vi=text, recoverable=True)
+
+    async def _admission(self, profile: Profile | None, start: LessonStart) -> Admission:
+        """A course, then the placement test, then free talk within its limit."""
+        access: AccessService | None = self._app.state.learner.access
+        if access is None:  # off (settings.live_needs_course): every lesson may start
+            return Admission()
+        if profile is None:
+            return Admission(NO_COURSE)  # only a learner's own lesson can be paid for
+        return await access.admit(profile, start.mission_id)
 
 
 # connection states in which the direct path will not carry anything any more

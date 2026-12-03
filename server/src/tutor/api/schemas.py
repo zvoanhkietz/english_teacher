@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic.alias_generators import to_camel
 
-from tutor.api.course_schemas import CourseOut
+from tutor.api.course_schemas import AccessOut, CourseOut
 from tutor.errors import TutorError
 from tutor.learner.badges import badge as find_badge
 from tutor.learner.badges import catalog
@@ -545,6 +545,7 @@ class HomeOut(_Api):
     ledger_more: bool = False
     day_xp: int = 0  # mission and practice XP won today
     day_xp_cap: int = DAILY_HALF_XP  # from here on today's missions pay nothing more
+    access: AccessOut | None = None  # what the learner may do live (learner/access.py)
 
     @classmethod
     def of(cls, h: HomeView) -> HomeOut:
@@ -553,6 +554,7 @@ class HomeOut(_Api):
             ledger=tuple(LedgerOut.of(r) for r in h.ledger),
             ledger_more=h.ledger_more,
             day_xp=h.day_xp,
+            access=AccessOut.of(h.access) if h.access else None,
             quest=QuestOut.of(h.quest, h.profile.commit_days) if h.quest else None,
             exams=ExamsOut.of(h.exams) if h.exams else None,
             course=CourseOut.running(h.course) if h.course else None,

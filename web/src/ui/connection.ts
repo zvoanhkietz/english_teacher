@@ -80,18 +80,37 @@ export function paintBanner(banner: HTMLElement, state: BannerState): void {
   );
 }
 
-/** Error codes for a lesson that could not start because Emma is busy. */
-export type BusyCode = "lesson_busy" | "server_busy";
+/**
+ * Error codes for a lesson that could not start: Emma is busy, or the learner may not yet
+ * (no course, the placement test first, today's free talk used up: server learner/access.py).
+ */
+export type BusyCode =
+  | "lesson_busy"
+  | "server_busy"
+  | "no_course"
+  | "needs_placement"
+  | "free_talk_used_up";
 
 const BUSY_FALLBACK: Record<BusyCode, string> = {
   lesson_busy:
     "Tài khoản này đang học với Emma ở một thiết bị khác. Kết thúc buổi học ở đó rồi thử lại. " +
     "Các trang khác vẫn dùng bình thường.",
   server_busy: "Emma đang bận dạy học viên khác. Thử lại sau ít phút.",
+  no_course: "Bạn cần đăng ký khoá học (dùng credit trong ví) để học trực tiếp với Emma.",
+  needs_placement: "Làm bài kiểm tra xếp lớp trước để Emma biết trình độ của bạn nhé.",
+  free_talk_used_up: "Hôm nay bạn đã dùng hết giờ tán gẫu. Mua thêm giờ ở Trang chủ nhé.",
+};
+
+const BUSY_TITLE: Record<BusyCode, string> = {
+  lesson_busy: "Đang học ở thiết bị khác",
+  server_busy: "Emma đang bận",
+  no_course: "Chưa có khoá học",
+  needs_placement: "Cần làm bài xếp lớp",
+  free_talk_used_up: "Hết giờ tán gẫu hôm nay",
 };
 
 export function isBusy(code: string): code is BusyCode {
-  return code === "lesson_busy" || code === "server_busy";
+  return Object.hasOwn(BUSY_FALLBACK, code);
 }
 
 /** What to tell the learner: the server's words, or ours when it sent none. */
@@ -101,7 +120,7 @@ export function busyText(code: BusyCode, messageVi: string | null | undefined): 
 }
 
 export function busyTitle(code: BusyCode): string {
-  return code === "lesson_busy" ? "Đang học ở thiết bị khác" : "Emma đang bận";
+  return BUSY_TITLE[code];
 }
 
 export interface NoticeAction {

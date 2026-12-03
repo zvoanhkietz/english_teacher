@@ -180,6 +180,27 @@ export const breakthroughSchema = z.object({
 export type Breakthrough = z.infer<typeof breakthroughSchema>;
 
 /** Exams the learner can take: the placement test, and the breakthrough (none at the top). */
+/** Free talk today, in seconds (server learner/free_talk.py). */
+export const freeTalkSchema = z.object({
+  usedS: z.number(),
+  leftS: z.number(),
+  allowanceS: z.number(),
+  lessonMaxS: z.number(),
+  extraMin: z.number(),
+  extraPrice: z.number(),
+});
+export type FreeTalk = z.infer<typeof freeTalkSchema>;
+
+/**
+ * What the learner may do live (server learner/access.py): "enroll" (no course yet),
+ * "placement" (the placement test first) or "open" (missions and free talk).
+ */
+export const accessSchema = z.object({
+  stage: z.enum(["enroll", "placement", "open"]),
+  freeTalk: freeTalkSchema,
+});
+export type Access = z.infer<typeof accessSchema>;
+
 export const examsSchema = z.object({
   placement: z.boolean().default(false),
   breakthrough: breakthroughSchema.nullable().default(null),
@@ -239,6 +260,8 @@ export const homeSchema = z.object({
   /** Mission and practice XP won today, and from where on the day pays nothing more. */
   dayXp: z.number().default(0),
   dayXpCap: z.number().default(400),
+  /** What the learner may do live: enrol, take the placement test, or everything. */
+  access: accessSchema.nullable().catch(null).default(null),
   roadmap: z
     .object({ level: z.string(), mastered: z.number(), total: z.number() })
     .nullable()

@@ -10,6 +10,7 @@ from tutor.api.course_schemas import (
     CourseIn,
     CourseOut,
     ExtendIn,
+    FreeTalkOut,
     Goal,
     QuoteOut,
     WalletEventOut,
@@ -113,6 +114,13 @@ async def abandon_course(profile_id: Id, service: Service) -> dict[str, Any]:
     """Give the course up: it is settled now and nothing is refunded."""
     profile = await service.get_profile(profile_id)
     return ok(CourseOut.settled(await service.require_courses().abandon(profile)))
+
+
+@router.post("/profiles/{profile_id}/free-talk/extra", status_code=201)
+async def buy_free_talk(profile_id: Id, service: Service) -> dict[str, Any]:
+    """Buy more free talk for today from the wallet (learner/free_talk.py)."""
+    profile = await service.get_profile(profile_id)
+    return ok(FreeTalkOut.of(await service.require_access().buy_free_talk(profile)))
 
 
 @router.get("/stats/ai-cost")

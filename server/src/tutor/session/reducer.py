@@ -14,6 +14,7 @@ from tutor.llm.fixed_reply import (
     NOT_READY_GOODBYE,
     READY_NUDGE,
     STILL_THERE,
+    TIME_UP_GOODBYE,
     as_spoken,
     ready_question,
 )
@@ -777,6 +778,14 @@ def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
     return _start_teacher_turn(state, e.now, event="silence", event_seconds=seconds)
 
 
+def _time_up(state: SessionState, e: ev.TimeUp) -> Result:
+    """The free talk's time is up: she says goodbye in fixed words once nobody is talking and
+    she has finished her turn (the orchestrator asks again each second until she can)."""
+    if not _idle_for_event(state) or state.holding:
+        return state, ()
+    return _leave(state, e.now, TIME_UP_GOODBYE, "time up")
+
+
 def _camera_off(state: SessionState, _: ev.CameraOff) -> Result:
     # no photo and no face observation: the teacher must not describe a stale view
     return (
@@ -850,6 +859,7 @@ _HANDLERS: dict[type[Any], Callable[[SessionState, Any], Result]] = {
     ev.PlaybackIdle: _playback_idle,
     ev.BargeIn: _barge_in,
     ev.SilenceTimeout: _silence,
+    ev.TimeUp: _time_up,
     ev.HoldChanged: _hold,
     ev.PracticeChanged: _practice,
     ev.FrameReceived: _frame,

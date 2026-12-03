@@ -148,6 +148,15 @@ describe("a lesson that cannot start", () => {
     expect(busyTitle("lesson_busy")).toBe("Đang học ở thiết bị khác");
   });
 
+  it("also when the learner may not start yet: no course, no placement, no chat time left", () => {
+    for (const code of ["no_course", "needs_placement", "free_talk_used_up"]) {
+      expect(isBusy(code)).toBe(true);
+    }
+    expect(busyTitle("no_course")).toBe("Chưa có khoá học");
+    expect(busyText("needs_placement", null)).toContain("xếp lớp");
+    expect(isBusy("toString")).toBe(false); // only our own codes
+  });
+
   it("shows a dialog that closes, with an optional main action", () => {
     const root = el("div");
     document.body.append(root);

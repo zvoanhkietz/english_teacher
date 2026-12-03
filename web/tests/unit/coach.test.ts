@@ -104,6 +104,7 @@ const home: Home = {
   ledgerMore: false,
   dayXp: 0,
   dayXpCap: 400,
+  access: null,
   roadmap: null,
   goal: null,
 };
@@ -161,6 +162,14 @@ function setup(opts: SetupOptions = {}) {
     listProfiles: vi.fn(async () => [kiet]),
     createProfile: vi.fn(async (input) => ({ ...kiet, id: "p9", name: input.name })),
     home: vi.fn(async () => home),
+    buyFreeTalk: vi.fn(async () => ({
+      usedS: 1800,
+      leftS: 600,
+      allowanceS: 2400,
+      lessonMaxS: 900,
+      extraMin: 10,
+      extraPrice: 5,
+    })),
     lessons: vi.fn(async (_id, page) => ({
       items: [lesson],
       meta: { total: 45, page, limit: 20 },

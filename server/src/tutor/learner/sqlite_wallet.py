@@ -165,6 +165,25 @@ class SqliteWalletRepository:
         args = (profile_id, start, end, profile_id, start, end)
         return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
 
+    async def spend(self, profile_id: str, kind: str, amount: int, at: str, detail: str) -> int:
+        """Pay `amount` from the wallet for something bought (refused when it does not cover
+        it). Returns the new balance."""
+
+        def run(c: sqlite3.Connection) -> int:
+            _ensure(c, profile_id, at)
+            return _move(c, profile_id, kind, -amount, at, detail=detail)
+
+        return await self._db.call(run)
+
+    async def count_since(self, profile_id: str, kind: str, start: str, end: str) -> int:
+        """Wallet lines of one kind in [start, end)."""
+        sql = (
+            "SELECT COUNT(*) FROM wallet_events WHERE profile_id = ? AND kind = ?"
+            " AND created_at >= ? AND created_at < ?"
+        )
+        args = (profile_id, kind, start, end)
+        return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
     # ---------- courses ----------
     async def start_course(self, course: Course, at: str) -> None:
         """Pay the tuition from the wallet and open the course, in one step."""

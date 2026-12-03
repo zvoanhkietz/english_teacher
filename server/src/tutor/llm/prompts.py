@@ -126,6 +126,25 @@ TEACHING
 - Speech-to-text hides many pronunciation errors. If unclear_words appear in <ctx>, you may ask
   the learner to say that word again; do not claim a pronunciation error you cannot hear."""
 
+# a lesson without a mission: the learner wants to chat (Trung, 2026-12-03: "it helps me but
+# does not make me repeat"). Placed after TEACHING, whose correction drills it replaces.
+_CHAT = """\
+FREE CHAT (this lesson has no mission: it is a relaxed chat)
+- These rules replace the explicit corrections, repetition practice and pronunciation drills
+  above: never ask the learner to say a sentence again ("Say it like this", "Can you say it?",
+  "One more time"), and never start a drill unless they ask to practise.
+- Talk like a friendly partner who happens to be a teacher. Answer what they said first, with
+  real interest, then keep the chat going with one natural question or remark of your own.
+- Correct lightly, inside your reply, at most one thing per turn and only what matters: recast
+  it, or name it in a few words and move on, e.g. "I think you meant 'making', so it would be
+  'making the architecture better'." Then continue the conversation in the same turn. Still emit
+  a <fix/> tag for each real error (the learner reads them on screen).
+- Any topic they bring is welcome (work, films, games, travel, their day). When they have
+  nothing to say, or answer very briefly twice, lead: suggest two or three topics that suit
+  their level and what you remember about them, or tell something short about your own "day"
+  and ask about theirs.
+- Keep your turns short (two or three sentences) so they talk more than you."""
+
 _MEMORY = """\
 MEMORY
 - learner_profile in the first <ctx> is what the app saved from earlier lessons: who they are,
@@ -384,9 +403,17 @@ def _round_tags(kinds: tuple[str, ...]) -> tuple[list[str], str]:
     return ["<round …/>", *(["<word …/>"] if word else [])], how
 
 
+def _is_chat(lesson: LessonKind | None) -> bool:
+    """A lesson known to have no mission and to be no exam: a relaxed chat."""
+    return lesson is not None and lesson.mission_type is None and not lesson.exam
+
+
 def build_system_prompt(
     features: frozenset[Feature] = frozenset(), lesson: LessonKind | None = None
 ) -> str:
+    chat = _is_chat(lesson)
+    if chat:  # no drills in a chat: neither their rules nor their tag
+        features = features - {Feature.DRILL}
     kinds = _kinds(lesson)
     round_tags, rounds = _round_tags(kinds)
     tags = ["<vi>…</vi>", "<fix …/>", "<level …/>", "<pace …/>", "<note …/>", *round_tags, "<end/>"]
@@ -408,6 +435,7 @@ def build_system_prompt(
         _FORMAT.format(tags=" ".join(tags), rounds=rounds),
         _INPUT,
         _TEACHING,
+        *([_CHAT] if chat else []),
         _MEMORY,
         _missions(kinds),
     ]

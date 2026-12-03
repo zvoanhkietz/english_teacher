@@ -39,6 +39,7 @@ import { type ProgressView, progressBody, progressView } from "../ui/progress-ch
 import { type XpBarView, xpBarView } from "../ui/xp";
 import { type XpHistoryView, xpHistoryBody, xpHistoryView } from "../ui/xp-history";
 import { type LessonRow, lessonRow } from "./format";
+import { type StartAction, startView } from "./home-access";
 import { LEVELS, type LevelInfo, levelInfo } from "./levels";
 import { errorBox } from "./profiles";
 import { allBars, meter, type ScoreBar } from "./report";
@@ -105,6 +106,8 @@ export interface HomeViewModel {
   readonly greeting: string;
   readonly subtitle: string;
   readonly startLabel: string;
+  /** What the main button does: chat, enrol, the placement test, or buy more chat time. */
+  readonly startAction: StartAction;
   readonly first: boolean;
   readonly stats: readonly StatTile[];
   readonly station: Station | null;
@@ -213,6 +216,7 @@ function emptyView(error: string | null): HomeViewModel {
     greeting: "",
     subtitle: "",
     startLabel: "Bắt đầu nói",
+    startAction: "talk",
     first: false,
     stats: [],
     station: null,
@@ -241,13 +245,17 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
   const first = home.totalLessons === 0;
   const graded = home.recentLessons.find((x) => x.overall !== null);
   const info = levelInfo(home.roadmap?.level);
+  const start = startView(home.access, first);
   return {
     state: "ready",
     greeting: `${greetingFor(now.getHours())}, ${home.profile.name}!`,
-    subtitle: first
-      ? "Buổi đầu chỉ là làm quen. Cứ nói tự nhiên nhé."
-      : `Bạn đã học ${home.totalLessons} buổi. Hôm nay nói chuyện tiếp nhé!`,
-    startLabel: first ? "Gặp Emma lần đầu" : "Nói tự do",
+    subtitle:
+      start.subtitle ??
+      (first
+        ? "Buổi đầu chỉ là làm quen. Cứ nói tự nhiên nhé."
+        : `Bạn đã học ${home.totalLessons} buổi. Hôm nay nói chuyện tiếp nhé!`),
+    startLabel: start.label,
+    startAction: start.action,
     first,
     stats: stats(home),
     station:
@@ -269,11 +277,12 @@ export function homeView(home: Home | null, now: Date, error: string | null): Ho
     error,
     xp: home.game ? xpBarView(home.game) : null,
     today:
-      first || home.suggestions.length === 0
+      first || home.suggestions.length === 0 || !start.missionsOpen
         ? null
         : todayView(home.suggestions, { earned: home.dayXp, cap: home.dayXpCap }),
     effort: home.game && !first ? effortView(home.game, home.quest) : null,
-    placement: placementCardView(home.exams),
+    // before a course the test cannot start; once enrolled the main button is the test itself
+    placement: home.access === null ? placementCardView(home.exams) : null,
     breakthrough: first ? null : breakthroughView(home.exams, home.game),
     course: home.balance === null ? null : courseCardView(home.course, home.balance),
     last: graded
@@ -302,6 +311,10 @@ export interface HomeHandlers {
   readonly onSetGoal?: () => void;
   /** Take the placement test. */
   readonly onPlacement?: () => void;
+  /** Enrol in a course (the main button before there is one). */
+  readonly onEnroll?: () => void;
+  /** Buy more free talk for today (the main button once today's is used up). */
+  readonly onBuyFreeTalk?: () => void;
   /** Take the breakthrough exam into the next band. */
   readonly onBreakthrough?: () => void;
   /** The course card's buttons. */
@@ -349,13 +362,26 @@ export function card(
   ]);
 }
 
+const START_ICON: Readonly<Record<StartAction, LineIcon>> = {
+  talk: "mic",
+  enroll: "flag",
+  placement: "target",
+  buy: "zap",
+};
+
 function hero(vm: HomeViewModel, on: HomeHandlers): HTMLElement {
   const start = el(
     "button",
     { class: "primary big", type: "button", "data-testid": "start-lesson" },
-    [lineIcon("mic", 22), el("span", { text: vm.startLabel })],
+    [lineIcon(START_ICON[vm.startAction], 22), el("span", { text: vm.startLabel })],
   );
-  start.addEventListener("click", on.onStart);
+  start.dataset.action = vm.startAction;
+  start.addEventListener("click", () => {
+    if (vm.startAction === "enroll") on.onEnroll?.();
+    else if (vm.startAction === "placement") on.onPlacement?.();
+    else if (vm.startAction === "buy") on.onBuyFreeTalk?.();
+    else on.onStart();
+  });
   const portrait = el("img", { class: "hero-emma", src: "/emma.jpg", alt: "", loading: "lazy" });
   portrait.addEventListener("error", () => portrait.remove());
   return el("section", { class: "hero" }, [

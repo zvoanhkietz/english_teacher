@@ -118,6 +118,13 @@ class SilenceTimeout:
 
 
 @dataclass(frozen=True, slots=True)
+class TimeUp:
+    """The free talk's time ran out: she says goodbye at the next quiet moment."""
+
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
 class HoldChanged:
     """The learner pressed "wait" (on) or released it (off)."""
 
@@ -162,6 +169,7 @@ class LookRequested:
 Event = (
     LessonStarted
     | LessonEndRequested
+    | TimeUp
     | TeacherSaidGoodbye
     | HintRequested
     | CameraOff

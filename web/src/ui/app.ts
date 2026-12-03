@@ -163,6 +163,8 @@ export class App {
   private missionShownS = 0;
   private goal: LessonGoal = DEFAULT_GOAL; // when a lesson counts (the server says)
   private ask: MissionAsk | null = null; // what this lesson's mission asks (the server says)
+  /** A free talk ends by itself after this long (server learner/free_talk.py; 0: no limit). */
+  private timeLimitS = 0;
   /** Exam conditions: the chat stays closed and no hint can be asked for. */
   private exam = false;
   private lessonStartMs = 0;
@@ -294,6 +296,7 @@ export class App {
     }
     if (msg.type === "lesson.info") {
       this.ask = { turns: msg.turns, rounds: msg.rounds };
+      this.timeLimitS = msg.timeLimitS;
       this.setExam(msg.exam);
       this.render(this.store.current);
       return;
@@ -478,6 +481,7 @@ export class App {
     this.mission = this.nextMission;
     this.nextMission = null;
     this.ask = null;
+    this.timeLimitS = 0;
     this.setExam(this.mission?.exam ?? false); // locked before the first word, not after
     try {
       await this.ensureAudio();
@@ -816,6 +820,7 @@ export class App {
     this.deps.layout.root.querySelector(".end-confirm")?.remove();
     this.store.dispatch({ type: "lesson", active: false });
     this.ask = null;
+    this.timeLimitS = 0;
     this.aheadId = null;
     this.waitFrom = null;
     this.sentAt = null;
@@ -993,7 +998,10 @@ export class App {
     renderTurn(layout, s);
     renderHeadCue(layout, s);
     renderMissionCard(layout, missionCardView(this.mission, s.lessonActive, this.missionDismissed));
-    renderProgress(layout, progressView(this.counts(), this.lessonGoal(), s.lessonActive));
+    renderProgress(
+      layout,
+      progressView(this.counts(), this.lessonGoal(), s.lessonActive, this.timeLimitS),
+    );
     const canHint = turnInfo(s).canHint && !this.exam;
     layout.hintFab.hidden = !canHint;
     layout.hintFab.disabled = !canHint;

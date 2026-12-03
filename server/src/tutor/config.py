@@ -115,6 +115,9 @@ class Settings(BaseSettings):
     ready_check: bool = True
     ready_wait_s: float = 15.0
     leave_after_s: float | None = 30.0  # None: a silent lesson stays open
+    # a live lesson needs a course, then the placement test; free talk is limited per lesson
+    # and per day (learner/access.py). Off for the fake-engine browser tests.
+    live_needs_course: bool = True
     min_utterance_s: float = 0.3
     no_speech_drop: float = 0.6
     compression_ratio_drop: float = 2.4

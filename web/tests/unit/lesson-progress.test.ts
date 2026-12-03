@@ -41,6 +41,9 @@ describe("lesson progress", () => {
       done: true,
     });
     expect(progressView(c(60, 2, 2, 18), DEFAULT_GOAL, true).detail).toBe("Vòng 2 · 18 điểm");
+    // a free talk shows how long it may last, and never more than that
+    expect(progressView(c(192, 2), DEFAULT_GOAL, true, 900).time).toBe("3:12 / 15:00");
+    expect(progressView(c(950, 9), DEFAULT_GOAL, true, 900).time).toBe("15:00 / 15:00");
     expect(missingText(c(100, 3), DEFAULT_GOAL)).toBe("còn 1:20 và 2 lượt nói");
     expect(missingText(c(300, 9), DEFAULT_GOAL)).toBe("");
   });

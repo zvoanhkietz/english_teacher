@@ -360,6 +360,7 @@ describe("an exam before, during and after", () => {
       missionType: "shadowing",
       turns: 0,
       rounds: 8,
+      timeLimitS: 0, // an exam is never timed like a free talk
     });
     expect(parseServerJson('{"type":"lesson.info"}')).toMatchObject({ exam: false, rounds: 0 });
   });

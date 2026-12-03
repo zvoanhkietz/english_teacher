@@ -56,7 +56,16 @@ function talkShare(c: LessonCounts, goal: LessonGoal): number {
   return parts.length > 0 ? parts.reduce((a, b) => a + b, 0) / parts.length : 1;
 }
 
-export function progressView(c: LessonCounts, goal: LessonGoal, active: boolean): ProgressView {
+/**
+ * `limitS` (> 0): a free talk that ends by itself then; the time shows how long it may last
+ * ("3:12 / 15:00").
+ */
+export function progressView(
+  c: LessonCounts,
+  goal: LessonGoal,
+  active: boolean,
+  limitS = 0,
+): ProgressView {
   if (!active) return { hidden: true, time: "", detail: "", percent: 0, done: false };
   const done = qualified(c, goal);
   const detail =
@@ -69,7 +78,8 @@ export function progressView(c: LessonCounts, goal: LessonGoal, active: boolean)
           : `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt nói`;
   return {
     hidden: false,
-    time: clock(c.elapsedS),
+    time:
+      limitS > 0 ? `${clock(Math.min(c.elapsedS, limitS))} / ${clock(limitS)}` : clock(c.elapsedS),
     detail,
     percent: done
       ? 100

@@ -8,7 +8,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
+from tutor.learner import free_talk as ft
 from tutor.learner import tuition as tu
+from tutor.learner.access import AccessView
 from tutor.learner.course_service import CourseView, Quote
 from tutor.learner.sqlite_wallet import SettledCourse, WalletEvent
 
@@ -173,3 +175,37 @@ class WalletOut(_Api):
     credit_vnd: int = tu.CREDIT_VND
     events: tuple[WalletEventOut, ...]
     more: bool  # older events exist
+
+
+class FreeTalkOut(_Api):
+    """Free talk today (learner/free_talk.py), in whole seconds."""
+
+    used_s: int
+    left_s: int
+    allowance_s: int
+    lesson_max_s: int
+    extra_min: int
+    extra_price: int
+
+    @classmethod
+    def of(cls, day: ft.FreeTalkDay) -> FreeTalkOut:
+        return cls(
+            used_s=round(day.used_s),
+            left_s=int(day.left_s),
+            allowance_s=int(day.allowance_s),
+            lesson_max_s=ft.LESSON_MAX_MIN * 60,
+            extra_min=ft.EXTRA_MIN,
+            extra_price=ft.EXTRA_PRICE,
+        )
+
+
+class AccessOut(_Api):
+    """What the learner may do live: "enroll" (no course yet), "placement" (the placement test
+    first) or "open" (missions and free talk)."""
+
+    stage: Literal["enroll", "placement", "open"]
+    free_talk: FreeTalkOut
+
+    @classmethod
+    def of(cls, view: AccessView) -> AccessOut:
+        return cls(stage=view.stage, free_talk=FreeTalkOut.of(view.free_talk))

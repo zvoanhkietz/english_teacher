@@ -59,6 +59,14 @@ def test_a_free_conversation_carries_no_game_rules_and_no_exam():
     assert "- Without a mission line, just have a good conversation." in prompt
 
 
+def test_a_free_conversation_is_a_relaxed_chat_without_drills():
+    chat = build_system_prompt(ALL, LessonKind())
+    assert "FREE CHAT" in chat and "never ask the learner to say a sentence again" in chat
+    assert "PRONUNCIATION\n" not in chat and "<drill" not in chat
+    mission = build_system_prompt(ALL, LessonKind("role_play"))
+    assert "FREE CHAT" not in mission and "PRONUNCIATION\n" in mission  # missions still drill
+
+
 def test_an_exam_and_an_unknown_lesson_carry_everything():
     for lesson in (LessonKind("free_talk", exam=True), None):
         prompt = build_system_prompt(ALL, lesson)
@@ -77,8 +85,10 @@ def test_the_teaching_rules_are_in_every_lesson():
         prompt = build_system_prompt(ALL, lesson)
         for section in ("SPEAKING STYLE", "OUTPUT FORMAT", "TEACHING", "MEMORY", "VIETNAMESE"):
             assert section + "\n" in prompt
-        for part in ("LEVEL ADAPTATION", "PRONUNCIATION", "YOUR FACE AND BODY", "CAMERA"):
+        for part in ("LEVEL ADAPTATION", "YOUR FACE AND BODY", "CAMERA"):
             assert part + "\n" in prompt
+        # a free chat has no drills (see the test above); every mission and exam has them
+        assert ("PRONUNCIATION\n" in prompt) == (lesson != LessonKind())
         assert len(prompt) <= len(everything)
 
 

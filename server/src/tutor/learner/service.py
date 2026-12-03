@@ -16,6 +16,7 @@ import structlog
 
 from tutor.errors import EvaluationError, NotFoundError, TutorError, ValidationFailed
 from tutor.learner import challenges as ch
+from tutor.learner.access import AccessService, AccessView
 from tutor.learner.checkpoint import PLACEMENT, PLACEMENT_TURNS
 from tutor.learner.competency_service import (
     CompetencyService,
@@ -136,6 +137,9 @@ class HomeView:
     ledger: tuple[LedgerRow, ...] = ()  # the newest lines of the XP book
     ledger_more: bool = False  # older lines are waiting
     day_xp: int = 0  # mission and practice XP won today (counted against the day's cap)
+    # what the learner may do live: enrol, take the placement test, or everything (and how
+    # much free talk is left today)
+    access: AccessView | None = None
 
 
 class LearnerService:
@@ -209,6 +213,18 @@ class LearnerService:
             self.grader.after.append(self.courses.after_grade)  # after the XP: needs the judge
             if self.roadmap is not None:
                 self.roadmap.final_open = self.courses.may_take
+        # who may talk with Emma live: a course first, then the placement test (learner/access.py)
+        self.access: AccessService | None = None
+        if self.courses is not None and self.exams is not None and wallet_repo is not None:
+            assert roadmap_repo is not None  # the exams need it
+            self.access = AccessService(
+                self.courses,
+                self.exams,
+                roadmap_repo,
+                lessons,
+                wallet_repo,
+                lambda: self.clock(),
+            )
         self.feedback: FeedbackService | None = None
         if feedback_repo is not None:
             self.feedback = FeedbackService(
@@ -414,6 +430,7 @@ class LearnerService:
             ledger,
             more,
             await self.game.day_xp(profile_id) if self.game else 0,
+            await self.access.view(profile) if self.access else None,
         )
 
     async def _progress(
@@ -534,6 +551,11 @@ class LearnerService:
         if self.courses is None:
             raise NotFoundError("courses")
         return self.courses
+
+    def require_access(self) -> AccessService:
+        if self.access is None:
+            raise NotFoundError("access")
+        return self.access
 
     def require_exams(self) -> ExamService:
         if self.exams is None:

@@ -7,6 +7,7 @@ import type { WalletEvent } from "./api/course-schemas";
 import type {
   Checkin,
   ExamKind,
+  FreeTalk,
   Game,
   GameSummary,
   Home,
@@ -53,6 +54,7 @@ export interface CoachApi extends CourseApi {
   listProfiles(): Promise<Profile[]>;
   createProfile(input: ProfileInput): Promise<Profile>;
   home(profileId: string): Promise<Home>;
+  buyFreeTalk(profileId: string): Promise<FreeTalk>;
   lessons(
     profileId: string,
     page: number,
@@ -114,6 +116,9 @@ interface SupportView {
   readonly ownId: string | null;
   readonly name: string;
 }
+
+const NOT_ENOUGH_CREDIT =
+  "Ví không đủ credit để mua thêm giờ tán gẫu. Bạn vẫn học nhiệm vụ được bình thường.";
 
 function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.messageVi : LOAD_FAILED;
@@ -484,6 +489,8 @@ export class Coach {
           onRoadmap: () => this.go({ name: "roadmap" }),
           onSetGoal: () => this.go({ name: "settings" }),
           onPlacement: () => void this.startExam(profileId, "placement"),
+          onEnroll: () => courseActions(profileId, null, this.flow(profileId)).onRegister(),
+          onBuyFreeTalk: () => void this.buyFreeTalk(profileId),
           onBreakthrough: () => void this.startExam(profileId, "breakthrough"),
         });
         if (home && home.course === null && home.balance !== null) {
@@ -497,6 +504,20 @@ export class Coach {
       },
       moreXp !== null,
     );
+  }
+
+  /** More free talk for today from the wallet, then the home page again (its button chats). */
+  private async buyFreeTalk(profileId: string): Promise<void> {
+    if (this.readOnly()) return;
+    try {
+      await this.deps.api.buyFreeTalk(profileId);
+    } catch (error) {
+      // refused by the server: the wallet does not cover it
+      const short = error instanceof ApiError && error.status === 422;
+      this.toast(short ? NOT_ENOUGH_CREDIT : messageOf(error));
+      return;
+    }
+    await this.showHome(profileId);
   }
 
   /** "Xem thêm" under the home page's XP history: the next older lines, then draw again. */

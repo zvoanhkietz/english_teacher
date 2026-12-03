@@ -33,6 +33,8 @@ import {
   type ExamKind,
   type Exams,
   examsSchema,
+  type FreeTalk,
+  freeTalkSchema,
   type Game,
   gameSchema,
   type Home,
@@ -308,6 +310,12 @@ export class ApiClient {
   async abandonCourse(profileId: string): Promise<Course> {
     const reply = await this.request("POST", `/api/profiles/${profileId}/course/abandon`);
     return courseSchema.parse(reply.data);
+  }
+
+  /** More free talk for today, paid from the wallet; returns today's free talk after it. */
+  async buyFreeTalk(profileId: string): Promise<FreeTalk> {
+    const reply = await this.request("POST", `/api/profiles/${profileId}/free-talk/extra`);
+    return freeTalkSchema.parse(reply.data);
   }
 
   /** The game with `limit` ledger lines after the `offset` newest ones. */

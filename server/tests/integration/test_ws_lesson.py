@@ -28,6 +28,7 @@ def fakes():
 def client(fakes):
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,
+        live_needs_course=False,  # these lessons test teaching; learner/access.py has its own
         silence_nudge_s=30,
         journal_dir=None,
         debug_audio_dir=None,
@@ -277,6 +278,7 @@ def test_a_lesson_for_a_profile_shows_up_in_its_history(client, fakes):
 def test_an_app_that_can_is_offered_the_direct_path(fakes):
     settings = Settings(  # type: ignore[call-arg]
         _env_file=None,
+        live_needs_course=False,  # these lessons test teaching; learner/access.py has its own
         journal_dir=None,
         debug_audio_dir=None,
         db_path=None,

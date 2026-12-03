@@ -26,5 +26,6 @@ if __name__ == "__main__":
         leave_after_s=None,
         eval_min_seconds=0,
         stun_servers=(),  # the direct path uses this Mac's own addresses: tests stay offline
+        live_needs_course=False,  # the browser tests start lessons without paying for a course
     )
     uvicorn.run(create_app(settings), host="127.0.0.1", port=port)
