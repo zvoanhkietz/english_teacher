@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -25,8 +25,11 @@ from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
 from tutor.llm.avatar_looks import avatar_look
 from tutor.llm.base import LlmSession, UserTurn
+from tutor.llm.fixed_reply import EMPTY_LESSON_GOODBYE, FixedReply
 from tutor.llm.message_builder import event_turn, learner_turn
+from tutor.llm.prompts import LessonKind
 from tutor.llm.tutor_script import Control
+from tutor.llm.usage import Usage
 from tutor.llm.vision_policy import VisionBudget
 from tutor.protocol import (
     BargeIn,
@@ -109,9 +112,25 @@ class Engines:
     tts: TtsRouter
     llm_factory: Callable[[], LlmSession]
     pron: PronScorer | None = None  # None: pronunciation is not measured
+    # a teacher fitted to the lesson (her prompt holds that lesson's rules only); None: the
+    # same teacher for every lesson, from `llm_factory`
+    llm_for: Callable[[LessonKind], LlmSession] | None = None
 
 
 Outgoing = tuple[str, Any]  # ("json", dict) | ("bytes", bytes)
+
+
+def turn_tokens(usage: Usage) -> dict[str, int | float] | None:
+    """What one reply used, for the lesson journal (None: Claude was never asked)."""
+    if usage.empty:
+        return None
+    return {
+        "in": usage.input_tokens,
+        "out": usage.output_tokens,
+        "cache_read": usage.cache_read_tokens,
+        "cache_write": usage.cache_write_tokens,
+        "usd": round(usage.cost_usd, 5),
+    }
 
 
 def weak_sounds(result: PronResult) -> tuple[str, ...]:
@@ -181,6 +200,7 @@ class Orchestrator:
         self._expected: tuple[str, ...] = ()  # the word(s) being guessed right now
         self._shadowing = False  # a lesson where every "Say: …" sentence is practice
         self._exam = False  # exam conditions: hint requests are ignored
+        self._lesson_kind = LessonKind()  # what the lesson does: picks the teacher's prompt
         self._practice = ""  # the sentence the learner is asked to say now
         self._drill = ""  # a <drill/> in the turn being spoken: the practice once she is done
         self._practice_audio: dict[str, Audio] = {}  # recordings kept while practice is on
@@ -290,13 +310,20 @@ class Orchestrator:
 
     def _begin_lesson(self, now: float, avatar: str | None, info: LessonStartInfo) -> None:
         self._journal.start_lesson()
-        self._journal.write("lesson.start", avatar=avatar, lesson=info.lesson_id)
+        self._journal.write(
+            "lesson.start",
+            avatar=avatar,
+            lesson=info.lesson_id,
+            mission=info.mission_type,
+            exam=info.exam,
+        )
         self._keep_audio = info.keep_audio
         self._level, self._slow = info.cefr, False
         self._short_answers = info.mission_type in SHORT_ANSWER_GAMES
         self._expected = ()
         self._shadowing = info.mission_type == "shadowing"
         self._exam = info.exam
+        self._lesson_kind = LessonKind(info.mission_type, info.exam)
         if info.exam:  # the screen keeps the chat closed; opening it is reported and counted
             self._chat_open = self._saw_text = False
         if info.lesson_id is not None:
@@ -537,7 +564,8 @@ class Orchestrator:
         return task
 
     async def _start_llm(self, fut: asyncio.Future[LlmSession]) -> None:
-        session = self._engines.llm_factory()
+        fitted = self._engines.llm_for
+        session = fitted(self._lesson_kind) if fitted else self._engines.llm_factory()
         try:
             await session.start()
             fut.set_result(session)
@@ -687,10 +715,22 @@ class Orchestrator:
             on_control=self._on_control,
             pace=lambda: self._pace,
         )
-        turn = TeacherTurn(turn_id, self._llm, self._engines.tts, io)
+        turn = TeacherTurn(turn_id, self._teacher_for(effect, self._llm), self._engines.tts, io)
         jpeg = self._frame if effect.attach_image else None
         run = self._run_teacher(effect, turn, jpeg, self._practice, held)
         self._teacher = (turn_id, self._spawn(run, f"teacher-{turn_id}"))
+
+    def _teacher_for(
+        self, effect: fx.RunTeacherTurn, claude: Awaitable[LlmSession]
+    ) -> Awaitable[LlmSession]:
+        """Who answers this turn: Claude, except for the goodbye of a lesson in which the
+        learner never spoke (nothing to recap: fixed words, Claude is not asked)."""
+        if effect.event != "lesson_end" or self.state.learner_turns > 0:
+            return claude
+        self._journal.write("teacher.fixed", turn=effect.turn_id, why="nobody spoke")
+        fixed: asyncio.Future[LlmSession] = asyncio.get_running_loop().create_future()
+        fixed.set_result(FixedReply(EMPTY_LESSON_GOODBYE))
+        return fixed
 
     async def _heard_later(self, turn_id: int) -> None:
         """An "idle" was taken as early. If the device never says more, the turn counts as
@@ -794,6 +834,7 @@ class Orchestrator:
             raw="".join(outcome.raw),
             controls=outcome.controls,
             interrupted=outcome.interrupted,
+            tokens=turn_tokens(outcome.usage),
             **timing,
         )
 

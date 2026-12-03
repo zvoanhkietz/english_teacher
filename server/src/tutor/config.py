@@ -54,8 +54,9 @@ class Settings(BaseSettings):
     # grading after each lesson: one extra Claude call (None = the teacher's model)
     eval_model: str | None = None
     eval_timeout_s: float = 90.0
-    # shorter lessons are kept but not graded
-    eval_min_turns: int = 3
+    # shorter lessons are kept but not graded: under about five learner sentences the grader
+    # has to leave the speaking skills out anyway, and a grading costs as much as such a lesson
+    eval_min_turns: int = 5
     eval_min_seconds: float = 90.0
 
     # speech
@@ -94,8 +95,8 @@ class Settings(BaseSettings):
 
     # camera: photos go to Claude only when vision_policy allows (see llm/vision_policy.py)
     camera_mode: Literal["off", "eco", "rich"] = "eco"
-    max_frames_per_session: int = 15
-    frame_min_gap_turns: int = 3
+    max_frames_per_session: int = 8
+    frame_min_gap_turns: int = 5
     face_away_s: float = 5.0
     avatar: bool = True
 

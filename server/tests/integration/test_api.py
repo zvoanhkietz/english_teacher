@@ -1,6 +1,6 @@
 """REST API: who may call it, what it validates and what it returns."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from tutor.config import Settings
 from tutor.fakes import FAKE_RATE, FakeEvaluator, FakeLlm, FakeStt, FakeTts, FakeTurnDetector
 from tutor.learner.models import Lesson, LessonEnd, Mistake, Turn
+from tutor.learner.tuition import add_month
 from tutor.main import create_app
 from tutor.session.orchestrator import Engines
 from tutor.tts.router import TtsRouter
@@ -154,16 +155,16 @@ def test_a_failed_lesson_can_be_graded_again_and_shows_in_the_trend(client, auth
     async def seed():
         started = "2026-12-01T10:00:00+00:00"
         await lessons.create(Lesson(id="g1", profile_id=kiet["id"], started_at=started))
-        for i in range(1, 5):
+        for i in range(1, 6):
             await lessons.append_turn(Turn("g1", 2 * i, "teacher", "And then?"))
             await lessons.append_turn(Turn("g1", 2 * i + 1, "learner", "I went home.", seconds=2))
-        await lessons.finish(LessonEnd("g1", started, 300.0, "failed", 4, 8.0))
+        await lessons.finish(LessonEnd("g1", started, 300.0, "failed", 5, 10.0))
 
     client.portal.call(seed)
     graded = client.post("/api/lessons/g1/evaluate", headers=auth).json()["data"]
     assert graded["lesson"]["status"] == "evaluated" and graded["lesson"]["overall"] > 0
     assert graded["lesson"]["focusVi"] == ["Thì quá khứ: went, saw"]
-    assert graded["report"]["ai"]["cefr"] == "A2" and graded["metrics"]["learner_turns"] == 4
+    assert graded["report"]["ai"]["cefr"] == "A2" and graded["metrics"]["learner_turns"] == 5
     again = client.post("/api/lessons/g1/evaluate", headers=auth)
     assert again.status_code == 422
     trend = client.get(f"/api/profiles/{kiet['id']}/trend", headers=auth).json()["data"]
@@ -183,7 +184,7 @@ def test_roadmap_topics_and_missions(client, auth):
         (2, "standard", 70),
     ]
     assert ideas[0]["type"] == "shadowing" and ideas[0]["targetSkill"] == "pronunciation"
-    today = datetime.now(UTC).date().isoformat()  # the app's own day (not a fixed date)
+    today = datetime.now().astimezone().date().isoformat()  # the app's own day: local
     assert {i["dueOn"] for i in ideas} == {today} and ideas[0]["band"] is None
     road = client.get(f"/api/profiles/{pid}/roadmap", headers=auth).json()["data"]
     assert road["current"] == "A1" and [lv["state"] for lv in road["levels"]] == [
@@ -357,12 +358,15 @@ def test_wallet_course_quote_start_extend_and_abandon(client, auth):
     )
     course_url = f"/api/profiles/{pid}/course"
     before = client.get(course_url, headers=auth).json()["data"]["current"]
-    assert before["extendFee"] == 600 and before["extendUntilMax"] == "2027-04-30"  # a month on
-    both = client.post(
-        f"{course_url}/extend", json={"days": 3, "until": "2027-04-01"}, headers=auth
-    )
+    # the dates follow from the day the test runs (they were fixed ones until that day passed)
+    ends = date.fromisoformat(before["endsOn"])
+    latest = add_month(ends)
+    assert before["extendFee"] == 600 and before["extendUntilMax"] == latest.isoformat()
+    soon = (ends + timedelta(days=2)).isoformat()
+    both = client.post(f"{course_url}/extend", json={"days": 3, "until": soon}, headers=auth)
     assert both.status_code == 422  # one or the other
-    too_far = client.post(f"{course_url}/extend", json={"until": "2027-05-01"}, headers=auth)
+    past = (latest + timedelta(days=1)).isoformat()
+    too_far = client.post(f"{course_url}/extend", json={"until": past}, headers=auth)
     assert too_far.status_code == 422  # more than a month past the end
     longer = client.post(f"{course_url}/extend", json={"days": 10}, headers=auth).json()["data"]
     ten_on = (date.fromisoformat(before["endsOn"]) + timedelta(days=10)).isoformat()

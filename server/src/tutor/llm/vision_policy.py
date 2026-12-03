@@ -13,10 +13,15 @@ from typing import Literal
 CameraMode = Literal["off", "eco", "rich"]
 RICH_EVERY_N_TURNS = 4
 
+# Words that ask her to look. Until 2026-12-03 "this", "that", "here", "see", "how many" and
+# "colour" alone did too: a quarter of all learner turns carried a photo nobody had asked her to
+# look at ("I think that is good"), and each photo is read again on every later turn.
 _LOOK_WORDS = re.compile(
-    r"\b(look|see|this|that|these|those|here|show|showing|wearing|holding|camera"
-    r"|hand|hands|finger|fingers|raise|raising|wave|waving|point|pointing|colou?r|how many)\b"
-    r"|nhìn|xem|cái này|cái kia|đây là|giơ|ngón|mấy|màu",
+    r"\b(?:look|camera|wearing|holding|hand|hands|finger|fingers|raising|waving|pointing"
+    r"|raise my|wave my|show(?:ing)? (?:you|me|this|that|it|my)"
+    r"|(?:can|do|did) you see|see (?:this|that|it|my|me)"
+    r"|what(?:'s| is| are) (?:this|that|these|those|it)|what colou?r is|how many fingers)\b"
+    r"|nhìn|xem này|xem nè|cái này|cái kia|đây là|giơ|ngón|màu gì",
     re.IGNORECASE,
 )
 
@@ -24,8 +29,8 @@ _LOOK_WORDS = re.compile(
 @dataclass(frozen=True, slots=True)
 class VisionBudget:
     mode: CameraMode = "eco"
-    max_frames: int = 15
-    min_gap_turns: int = 3
+    max_frames: int = 8
+    min_gap_turns: int = 5
 
 
 @dataclass(frozen=True, slots=True)

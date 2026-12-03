@@ -111,7 +111,7 @@ def build_real_engines(settings: Settings) -> Engines:
     from tutor.audio.stt import MlxWhisperStt
     from tutor.audio.turn_detector import SmartTurnDetector
     from tutor.llm.claude_session import ClaudeConfig, ClaudeLlmSession
-    from tutor.llm.prompts import build_system_prompt
+    from tutor.llm.prompts import LessonKind, build_system_prompt
     from tutor.tts.kokoro_engine import KokoroEngine
     from tutor.tts.router import TtsRouter
     from tutor.tts.vieneu_engine import VieneuEngine
@@ -125,16 +125,22 @@ def build_real_engines(settings: Settings) -> Engines:
         if engine is not None:
             engine.wait_loaded()
     token = settings.claude_oauth_token.get_secret_value() if settings.claude_oauth_token else None
-    cfg = ClaudeConfig(
-        build_system_prompt(prompt_features(settings)),
-        settings.model,
-        settings.effort,
-        settings.claude_cwd,
-        token,
-        disable_thinking=settings.disable_thinking,
-    )
+    features = prompt_features(settings)
+
+    def teacher(lesson: LessonKind | None = None) -> ClaudeLlmSession:
+        """A teacher whose prompt holds the rules of this lesson's kind of mission only."""
+        cfg = ClaudeConfig(
+            build_system_prompt(features, lesson),
+            settings.model,
+            settings.effort,
+            settings.claude_cwd,
+            token,
+            disable_thinking=settings.disable_thinking,
+        )
+        return ClaudeLlmSession(cfg)
+
     tts = TtsRouter(en, vi, settings.tts_sample_rate)
-    return Engines(stt, turn, tts, lambda: ClaudeLlmSession(cfg), pron)
+    return Engines(stt, turn, tts, teacher, pron, llm_for=teacher)
 
 
 def _pron_scorer(settings: Settings) -> Wav2VecPronScorer | None:

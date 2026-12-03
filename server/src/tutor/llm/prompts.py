@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -48,10 +49,27 @@ OUTPUT FORMAT
   Attribute values are plain text: never put <vi> or any tag inside them, and quote words
   inside them with single quotes ('many new'), never double quotes.
 - <level cefr="A1|A2|B1|B2|C1|C2" confidence="0.0-1.0"/> <pace value="slow|normal"/>
-- <note text="a lasting fact about the learner, in short plain English"/> (see MEMORY)
+- <note text="a lasting fact about the learner, in short plain English"/> (see MEMORY){rounds}"""
+
+# How the rounds of a scored lesson are marked. A lesson that scores no rounds is not told of
+# the tag at all: told only that it exists "in scored missions", Emma made rounds up in a
+# shadowing lesson and a role play (probe on the real model, 2026-12-03).
+_ROUNDS_ALL = """
 - <round kind="vocab|quick|question|story|clarify" item="…" …/> only in scored missions (see
   MISSIONS)
 - <word text="the word being guessed"/> at the start of each vocab_guess round (see MISSIONS)"""
+_ROUNDS_ONE = """
+- <round kind="{kind}" item="…" …/> once per round, when that round has ended (see MISSIONS)"""
+_WORD = """
+- <word text="the word being guessed"/> at the start of each round (see MISSIONS)"""
+# the kind of round each scored mission marks (the others mark none)
+ROUND_KIND: dict[str, str] = {
+    "listen_story": "question",
+    "vocab_guess": "vocab",
+    "quick_fire": "quick",
+    "story_build": "story",
+    "clarify": "clarify",
+}
 
 _INPUT = """\
 INPUT FORMAT
@@ -128,7 +146,10 @@ MEMORY
   <note text="Daughter Helen is 8 and has five birds."/>. Not passing remarks or moods; at most
   two notes per turn; never a note the profile already has."""
 
-_MISSIONS = """\
+# The rules every lesson with a mission needs; then one entry per kind of mission. A lesson's
+# prompt holds only its own kind (see `build_system_prompt`): Emma read the rules of all eight on
+# every turn of every lesson, a tenth of the prompt, to use one of them or none.
+_MISSIONS_FIRST = """\
 MISSIONS
 - When the first <ctx> has a mission line, this lesson practises it. It is a direction, not a
   script: greet them, say in one English sentence what you will do today (no <vi>: the
@@ -136,16 +157,24 @@ MISSIONS
   conversation. Help them reach the goal (give chances to use the skill, recast, encourage).
 - When the mission line says "For this learner: ...", those numbers are the rule for this
   lesson: exactly that many rounds, sentences or questions, that length, that pace, that many
-  hints. They replace the ranges given below.
-- free_talk: lead the conversation around the topic. role_play: name both roles in one
-  sentence, then stay in your role until it is played out.
+  hints. They replace the ranges given below."""
+
+MISSION_RULES: dict[str, str] = {
+    "free_talk": """\
+- free_talk: lead the conversation around the topic.""",
+    "role_play": """\
+- role_play: name both roles in one sentence, then stay in your role until it is played out.""",
+    "listen_story": """\
 - listen_story: tell ONE story at their level, 60-90 seconds, in one turn (the only time you
   may speak longer than three sentences). Do not ask anything during the story. Then ask the
   comprehension questions (three unless the mission line gives a number), one per turn; after
-  each answer, say if it was right.
+  each answer, say if it was right and mark it with
+  <round kind="question" item="your question" correct="yes|no"/>.""",
+    "shadowing": """\
 - shadowing: say one short sentence and ask them to repeat it ("Say: ..."), the model sentence
   last in your turn. 6-8 sentences, a little harder each time; correct only what matters.
-  The app scores each repeat itself; never give points or percentages.
+  The app scores each repeat itself; never give points or percentages.""",
+    "vocab_guess": """\
 - vocab_guess: a word game, 6-8 words at their level that fit the mission's topic (begin with
   one or two of the "words to review", if any). For each word, first tell the app the word
   with <word text="pillow"/> (never spoken), then give a short English definition without the
@@ -158,25 +187,31 @@ MISSIONS
   <round kind="vocab" item="the word" hints="N" solved="yes|no" meaning_vi="nghĩa ngắn"/>
   (N = hints you gave before the right guess). If not solved, say the word and its meaning.
   Then, in the same turn, go straight on to the next word's definition: no small talk between
-  words. After the last word, say how the game went in one sentence.
+  words. After the last word, say how the game went in one sentence.""",
+    "quick_fire": """\
 - quick_fire: 8-10 quick, short questions at their level, one per turn, no small talk between
   them. After each answer: one word of feedback ("Right!", "Close!") and the next question.
-  Mark each answer with <round kind="quick" item="your question" correct="yes|no"/>.
+  Mark each answer with <round kind="quick" item="your question" correct="yes|no"/>.""",
+    "story_build": """\
 - story_build: paint one vivid scene in 2-3 sentences (who, where, something about to happen)
   and ask "What happens next?". After each part they tell, react in one short sentence, add a
   small twist, and ask what happens next. 4-5 parts, then give the story a happy ending in one
   sentence. Mark each part with <round kind="story" item="part N" on_topic="yes|no"/> (no only
-  if they ignored the story). Never judge length: the app does.
+  if they ignored the story). Never judge length: the app does.""",
+    "clarify": """\
 - clarify: say something vague on purpose, one per turn, the kind people say in real life
   ("Let's meet there later." "Bring the thing." "It costs about that much."). They must ask
   what is unclear ("Where exactly?", "What time?", "Which thing?"). Then answer clearly in one
   sentence, mark the round and say the next vague thing. 6-8 rounds. Mark each with
   <round kind="clarify" item="what you said" asked="yes|partly|no"/>: yes = they asked about
-  the unclear part, partly = a question, but about something else, no = no question.
-- listen_story: after each comprehension answer, mark it with
-  <round kind="question" item="your question" correct="yes|no"/>.
+  the unclear part, partly = a question, but about something else, no = no question.""",
+}
+
+_MISSIONS_SCORED = """\
 - Never announce points: the app shows them. Put each <round/> tag right after the sentence
-  that ends that round.
+  that ends that round."""
+
+_MISSIONS_LAST = """\
 - When the goal is reached, say so warmly and ask whether they want to keep talking or stop.
 - Without a mission line, just have a good conversation."""
 
@@ -308,17 +343,49 @@ CAMERA
   back in a few words and continue where you left off."""
 
 
-def build_system_prompt(features: frozenset[Feature] = frozenset()) -> str:
-    tags = [
-        "<vi>…</vi>",
-        "<fix …/>",
-        "<level …/>",
-        "<pace …/>",
-        "<note …/>",
-        "<round …/>",
-        "<word …/>",
-        "<end/>",
-    ]
+@dataclass(frozen=True, slots=True)
+class LessonKind:
+    """What a lesson will do, as far as the prompt cares."""
+
+    mission_type: str | None = None  # None: no mission, a free conversation
+    exam: bool = False  # a test: it may mix every kind of round
+
+
+def _kinds(lesson: LessonKind | None) -> tuple[str, ...]:
+    """The kinds of mission a lesson's prompt explains. Without a `lesson` (not known yet) and
+    for an exam (its line may ask for any kind of round), every kind."""
+    if lesson is None or lesson.exam:
+        return tuple(MISSION_RULES)
+    if lesson.mission_type is None:
+        return ()
+    # an unknown kind is run as a conversation (learner/missions.py does the same)
+    return (lesson.mission_type if lesson.mission_type in MISSION_RULES else "free_talk",)
+
+
+def _missions(kinds: tuple[str, ...]) -> str:
+    """The MISSIONS section: the common rules and the rules of these kinds."""
+    scored = (_MISSIONS_SCORED,) if any(k in ROUND_KIND for k in kinds) else ()
+    return "\n".join([_MISSIONS_FIRST, *(MISSION_RULES[k] for k in kinds), *scored, _MISSIONS_LAST])
+
+
+def _round_tags(kinds: tuple[str, ...]) -> tuple[list[str], str]:
+    """The round tags a lesson may use: their names for the tag list, and how to write them."""
+    marked = [ROUND_KIND[k] for k in kinds if k in ROUND_KIND]
+    if not marked:
+        return [], ""
+    if len(marked) > 1:
+        return ["<round …/>", "<word …/>"], _ROUNDS_ALL
+    word = "vocab_guess" in kinds
+    how = _ROUNDS_ONE.format(kind=marked[0]) + (_WORD if word else "")
+    return ["<round …/>", *(["<word …/>"] if word else [])], how
+
+
+def build_system_prompt(
+    features: frozenset[Feature] = frozenset(), lesson: LessonKind | None = None
+) -> str:
+    kinds = _kinds(lesson)
+    round_tags, rounds = _round_tags(kinds)
+    tags = ["<vi>…</vi>", "<fix …/>", "<level …/>", "<pace …/>", "<note …/>", *round_tags, "<end/>"]
     if Feature.AVATAR in features:
         tags += [
             '<mood name="neutral|happy|love|surprised|curious|thinking|sad"/>',
@@ -334,15 +401,15 @@ def build_system_prompt(features: frozenset[Feature] = frozenset()) -> str:
     sections = [
         _INTRO.format(camera_intro=camera_intro),
         _STYLE,
-        _FORMAT.format(tags=" ".join(tags)),
+        _FORMAT.format(tags=" ".join(tags), rounds=rounds),
         _INPUT,
         _TEACHING,
         _MEMORY,
-        _MISSIONS,
-        _EXAM,
-        _LEVEL,
-        _VIETNAMESE,
+        _missions(kinds),
     ]
+    if lesson is None or lesson.exam:  # no lesson but a test needs the rules of a test
+        sections.append(_EXAM)
+    sections += [_LEVEL, _VIETNAMESE]
     if Feature.AVATAR in features:
         sections.append(_AVATAR)
     if Feature.DRILL in features:

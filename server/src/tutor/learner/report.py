@@ -161,6 +161,10 @@ def _usable_checks(value: Any) -> Any:
     return list(kept.values())
 
 
+MAX_TOPICS = 3
+MAX_APP_NOTES = 2
+
+
 class AiReport(_Report):
     """What Claude says about one lesson: an absolute estimate per skill, and words for the
     learner. (Pronunciation is never estimated here: Claude cannot hear it.)"""
@@ -190,10 +194,12 @@ class AiReport(_Report):
         default_factory=list
     )
     skill_ratings: Annotated[list[SkillRating], _first(8)] = Field(default_factory=list)
-    next_topics: Annotated[list[TopicIdea], _first(5)] = Field(default_factory=list)
-    app_feedback: Annotated[list[AppFeedback], BeforeValidator(_usable_notes), _first(5)] = Field(
-        default_factory=list
-    )
+    # one idea per source (roadmap, review, interest): more were asked for until 2026-12-03 and
+    # were a fifth of what a grading wrote, most of them never used
+    next_topics: Annotated[list[TopicIdea], _first(MAX_TOPICS)] = Field(default_factory=list)
+    app_feedback: Annotated[
+        list[AppFeedback], BeforeValidator(_usable_notes), _first(MAX_APP_NOTES)
+    ] = Field(default_factory=list)
     cost_usd: float = 0.0  # what this grading cost (set by the app, never asked of Claude)
     # its tokens: input, output, cache read, cache write (set by the app, like the cost)
     tokens: tuple[int, int, int, int] = (0, 0, 0, 0)

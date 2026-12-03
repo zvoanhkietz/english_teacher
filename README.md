@@ -170,9 +170,18 @@ Thêm nhân vật Live2D khác (mua hoặc thuê vẽ, file `.model3.json` + th�
 `ten: { label: "Tên", url: "/live2d/Ten/Ten.model3.json", framing: { fill: 1.9, top: 0.03, gestures: {} } }`.
 `fill` > 1 là phóng to để cắt ngang eo (khung gọi video); `gestures` gán tên cử chỉ tay (`wave`, `thumbup`, `index`, `open`, `shrug`…) vào số thứ tự động tác trong nhóm `TapBody`. Nhân vật cần tham số chuẩn `ParamAngleX/Y/Z`, `ParamBodyAngleX/Y/Z`, `ParamMouthOpenY`, `ParamMouthForm`.
 
-## Camera tiết kiệm token
+## Tiết kiệm token
 
-Emma luôn biết bạn có ngồi trước máy và có nhìn màn hình không (MediaPipe tính ngay trên máy, khoảng 20 token/lượt). Ảnh thật (448×336, ~190 token) chỉ gửi khi: chào đầu buổi, bạn nói "look at this"/"nhìn này", Emma tự xin nhìn, hoặc cảnh đổi rõ; tối đa 15 ảnh/buổi. Chỉnh bằng `TUTOR_CAMERA_MODE=off|eco|rich` và `TUTOR_MAX_FRAMES_PER_SESSION`.
+Camera: Emma luôn biết bạn có ngồi trước máy và có nhìn màn hình không (MediaPipe tính ngay trên máy, khoảng 20 token/lượt). Ảnh thật (448×336, ~290 token và nằm lại trong lịch sử của buổi) chỉ gửi khi: chào đầu buổi, bạn nhờ nhìn ("look at this", "what is this?", "nhìn này"), Emma tự xin nhìn, hoặc cảnh đổi rõ (cách ảnh trước ít nhất 5 lượt); tối đa 8 ảnh/buổi. Các từ thường ngày như "this", "that", "here" không gửi ảnh. Chỉnh bằng `TUTOR_CAMERA_MODE=off|eco|rich`, `TUTOR_MAX_FRAMES_PER_SESSION`, `TUTOR_FRAME_MIN_GAP_TURNS`.
+
+Những gì app làm để mỗi buổi tốn ít token hơn mà không đổi cách dạy (đo ngày 2026-12-03, `server/src/tutor/llm/sdk_env.py`):
+
+- Buổi học ghi cache ở mức 5 phút thay vì 1 giờ, và bỏ dòng đếm token Claude Code tự chèn vào mỗi lượt.
+- Chấm điểm và các phân tích của trang quản trị là một lần hỏi, không ghi cache.
+- Prompt của Emma chỉ mang luật của loại nhiệm vụ đang học; bài thi mang đủ mọi loại.
+- Buổi mà học viên chưa nói câu nào: lời tạm biệt là câu có sẵn, không hỏi Claude. Buổi dưới 5 lượt nói không được Claude chấm (`TUTOR_EVAL_MIN_TURNS`).
+
+Xem token từng buổi (lượt, ảnh, đọc/ghi cache, tiền theo giá API): `python scripts/token_report.py`.
 
 ## Tạp âm
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from tutor.errors import EvaluationError
+from tutor.llm.sdk_env import one_question_env
 from tutor.llm.usage import Usage, usage_from
 
 
@@ -31,9 +32,6 @@ class ClaudeJson:
     def _options(self, system: str, schema: dict[str, Any]) -> Any:
         from claude_agent_sdk import ClaudeAgentOptions
 
-        env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
-        if self.oauth_token:
-            env["CLAUDE_CODE_OAUTH_TOKEN"] = self.oauth_token
         return ClaudeAgentOptions(
             system_prompt=system,
             model=self.model,
@@ -44,7 +42,7 @@ class ClaudeJson:
             skills=[],
             permission_mode="dontAsk",
             cwd=str(self.cwd),
-            env=env,
+            env=one_question_env(self.oauth_token),
             output_format={"type": "json_schema", "schema": schema},
         )
 

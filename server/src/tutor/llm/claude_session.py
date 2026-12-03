@@ -21,6 +21,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage,
 
 from tutor.errors import LlmAuthError, LlmError, TutorError
 from tutor.llm.base import LlmDelta, LlmDone, LlmEvent, UserTurn
+from tutor.llm.sdk_env import lesson_env
 from tutor.llm.usage import usage_from
 
 log = structlog.get_logger(__name__)
@@ -46,9 +47,6 @@ class ClaudeConfig:
 
 
 def build_options(cfg: ClaudeConfig) -> ClaudeAgentOptions:
-    env = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
-    if cfg.oauth_token:
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = cfg.oauth_token
     return ClaudeAgentOptions(
         system_prompt=cfg.system_prompt,
         model=cfg.model,
@@ -62,7 +60,7 @@ def build_options(cfg: ClaudeConfig) -> ClaudeAgentOptions:
         include_partial_messages=True,
         cwd=str(cfg.cwd),
         max_buffer_size=8 * 1024 * 1024,
-        env=env,
+        env=lesson_env(cfg.oauth_token),
     )
 
 

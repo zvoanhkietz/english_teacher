@@ -138,3 +138,37 @@ def test_grader_options_are_isolated_and_ask_for_json(tmp_path):
     assert opts.tools == [] and opts.setting_sources == [] and opts.thinking == {"type": "disabled"}
     assert opts.output_format["type"] == "json_schema"
     assert opts.env["CLAUDE_CODE_OAUTH_TOKEN"] == "tok"
+    # the report is asked for as one object, never as fourteen separate values
+    asked = opts.output_format["schema"]
+    assert list(asked["properties"]) == ["report"] and asked["required"] == ["report"]
+    assert "estimates" in asked["properties"]["report"]["properties"]
+    assert opts.max_turns == 3  # the answer and one second try, never five
+
+
+def test_the_report_is_read_out_of_its_wrapper():
+    import json
+
+    plain = parse_report(FAKE_REPORT, None)
+    assert parse_report({"report": FAKE_REPORT}, None) == plain
+    assert parse_report({"output": {"report": FAKE_REPORT}}, None) == plain
+    assert parse_report({"report": json.dumps(FAKE_REPORT)}, None) == plain  # sent as a text
+    assert parse_report(None, json.dumps({"report": FAKE_REPORT})) == plain
+    with pytest.raises(EvaluationError):
+        parse_report({"report": "{not json"}, None)
+
+
+def test_a_report_keeps_three_topic_ideas_and_two_notes_for_the_builders():
+    idea = {"title_en": "Talk about food", "title_vi": "Nói về đồ ăn"}
+    note = {"kind": "issue", "text_vi": "Học viên không hiểu câu hỏi."}
+    report = AiReport.model_validate(
+        {**FAKE_REPORT, "next_topics": [idea] * 5, "app_feedback": [note] * 5}
+    )
+    assert len(report.next_topics) == 3 and len(report.app_feedback) == 2
+
+
+def test_the_grader_is_asked_for_three_topics_and_two_notes():
+    from tutor.learner.evaluator import EVAL_SYSTEM
+
+    assert "next_topics: exactly 3 ideas" in EVAL_SYSTEM
+    assert "app_feedback: up to 2 notes" in EVAL_SYSTEM
+    assert '"report" object' in EVAL_SYSTEM

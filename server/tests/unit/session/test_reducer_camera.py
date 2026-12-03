@@ -74,11 +74,11 @@ def test_scene_change_attaches_only_after_min_gap_then_flag_clears():
     state, _ = run(SessionState(), ev.FrameReceived(False), ev.LessonStarted(now=0.0))
     state, _ = run(state, ev.FrameReceived(scene_changed=True))
     attached = []
-    for i in range(3):  # turns 2, 3, 4
+    for i in range(5):  # turns 2..6
         state = listening(state)
         state, effects = learner_says(state, "ok sounds good", f"a{i}")
         attached.append(turns(effects)[0].attach_image)
-    assert attached == [False, False, True]  # 3-turn gap reached at turn 4
+    assert attached == [False, False, False, False, True]  # 5-turn gap reached at turn 6
     assert not state.frame_scene_changed
 
 
