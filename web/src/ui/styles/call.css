@@ -173,20 +173,6 @@
   background: #5fd6a6;
 }
 
-.tools select {
-  font: inherit;
-  font-size: 13px;
-  color: #fff;
-  background: transparent;
-  border: 0;
-  padding: 2px 4px;
-  cursor: pointer;
-}
-
-.tools select option {
-  color: #1d232b;
-}
-
 .toast {
   position: absolute;
   top: 64px;

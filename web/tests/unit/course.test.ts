@@ -505,7 +505,7 @@ describe("settings during a course", () => {
     const root = document.createElement("div");
     const onSave = vi.fn();
     const on = { onSave, onExport: vi.fn(), onDelete: vi.fn(), onRetry: vi.fn(), onLook: vi.fn() };
-    renderSettings(root, settingsView(profile, null, "", null, true), on);
+    renderSettings(root, settingsView(profile, null, "", true), on);
     expect(root.querySelector("[data-testid=course-lock]")).not.toBeNull();
     expect((root.querySelector("[data-testid=commit-days]") as HTMLSelectElement).disabled).toBe(
       true,

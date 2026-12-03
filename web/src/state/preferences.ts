@@ -34,9 +34,11 @@ export function parsePreferences(raw: string | null, query = ""): Preferences {
   } catch {
     stored = {};
   }
+  // Emma's character and room are no longer chosen: an old stored choice is ignored, and only
+  // a developer's URL (?avatar=haru&bg=cafe) can still show another one
   const params = new URLSearchParams(query);
-  const avatar = params.get("avatar") ?? stored.avatar;
-  const background = params.get("bg") ?? stored.background;
+  const avatar = params.get("avatar");
+  const background = params.get("bg");
   return {
     avatar: isAvatar(avatar) ? avatar : DEFAULT_AVATAR,
     background: isBackground(background) ? background : DEFAULT_BACKGROUND,

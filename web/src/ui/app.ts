@@ -81,13 +81,6 @@ export interface AppDeps {
   readonly createPeer?: (stun: readonly string[]) => RTCPeerConnection;
 }
 
-export interface LookChoices {
-  readonly avatar: string;
-  readonly background: string;
-  readonly avatars: readonly { readonly id: string; readonly label: string }[];
-  readonly backgrounds: readonly { readonly id: string; readonly label: string }[];
-}
-
 const RELEASE_AFTER_MS = 30_000; // leaving the call screen briefly keeps the connection
 const REPORT_WAIT_MS = 180_000; // a lesson's grade usually comes well within this
 const CONNECT_FOR_LESSON_MS = 15_000;
@@ -408,26 +401,6 @@ export class App {
     this.nextMission = mission;
     this.missionDismissed = false;
     await this.toggleLesson();
-  }
-
-  /** The character and room in use, and the choices (for the settings page). */
-  looks(): LookChoices {
-    const options = (all: Readonly<Record<string, { readonly label: string }>>) =>
-      Object.entries(all).map(([id, o]) => ({ id, label: o.label }));
-    return {
-      avatar: this.prefs.avatar,
-      background: this.prefs.background,
-      avatars: options(AVATARS),
-      backgrounds: options(BACKGROUNDS),
-    };
-  }
-
-  /** Change the character (reloads the page) or the room, like the selects on the call. */
-  setLook(kind: "avatar" | "background", id: string): void {
-    const select =
-      kind === "avatar" ? this.deps.layout.avatarSelect : this.deps.layout.backgroundSelect;
-    select.value = id;
-    select.dispatchEvent(new Event("change"));
   }
 
   /** Other pages are open: no rendering, and the call's keyboard shortcuts are off. */
@@ -804,20 +777,6 @@ export class App {
     layout.denoiseToggle.addEventListener("change", () => {
       this.updatePrefs({ ...this.prefs, denoise: layout.denoiseToggle.checked });
       void this.rebuildMic();
-    });
-    layout.avatarSelect.value = this.prefs.avatar;
-    layout.backgroundSelect.value = this.prefs.background;
-    layout.avatarSelect.addEventListener("change", () => {
-      const avatar = layout.avatarSelect.value;
-      if (!(avatar in AVATARS) || avatar === this.prefs.avatar) return;
-      this.updatePrefs({ ...this.prefs, avatar: avatar as Preferences["avatar"] });
-      if (!this.store.current.lessonActive) this.deps.reload?.();
-    });
-    layout.backgroundSelect.addEventListener("change", () => {
-      const background = layout.backgroundSelect.value;
-      if (!(background in BACKGROUNDS)) return;
-      this.updatePrefs({ ...this.prefs, background: background as Preferences["background"] });
-      this.applyBackground();
     });
     layout.correctionsTab.addEventListener("click", () => this.showTab("corrections"));
     layout.transcriptTab.addEventListener("click", () => this.showTab("transcript"));

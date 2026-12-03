@@ -35,7 +35,6 @@ import { renderRoadmap, roadmapView, scrollToHere } from "./pages/roadmap";
 import { exportFileName, renderSettings, settingsView } from "./pages/settings";
 import { renderWallet, walletView } from "./pages/wallet";
 import { parseRoute, type Route, routeHref } from "./router";
-import type { LookChoices } from "./ui/app";
 import { challengeSheetView, openChallengeSheet } from "./ui/challenge-sheet";
 import { decliningMessage, EXAM_NOT_OPEN, isExamKind } from "./ui/exams";
 import type { LessonMission } from "./ui/mission-card";
@@ -104,11 +103,6 @@ export interface CoachDeps {
   /** The admin page (drawn by pages/admin.ts) and the lesson rating (ui/rating.ts). */
   readonly admin?: () => void;
   readonly rating?: { open(lessonId: string): void; stars(lessonId: string): number | undefined };
-  /** Emma's character and room (kept in this browser). */
-  readonly looks?: {
-    get(): LookChoices;
-    set(kind: "avatar" | "background", id: string): void;
-  };
 }
 
 /** Said when an admin, looking at a learner's profile, presses something that would change it. */
@@ -574,10 +568,8 @@ export class Coach {
     let locked = false;
     const paint = (profile: Profile | null, error: string | null, note = "") => {
       current = profile ?? current;
-      const looks = this.deps.looks?.get() ?? null;
-      const vm = settingsView(current, error, note, looks, locked);
+      const vm = settingsView(current, error, note, locked);
       renderSettings(this.deps.shell.page, vm, {
-        onLook: (kind, id) => this.deps.looks?.set(kind, id),
         onSave: (input) => void this.saveProfile(profileId, input, (e) => paint(current, e)),
         onExport: () => void this.exportProfile(current, (e) => paint(current, e)),
         onDelete: () => void this.deleteProfile(profileId, (e) => paint(current, e)),

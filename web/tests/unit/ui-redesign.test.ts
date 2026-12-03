@@ -27,15 +27,17 @@ describe("preferences", () => {
       denoise: false,
       chat: true,
     });
+    // an old stored character or room is ignored: everyone gets Mao in the lounge
     expect(parsePreferences(stored)).toEqual({
-      avatar: "haru",
-      background: "cafe",
+      avatar: "mao",
+      background: "lounge",
       denoise: false,
       chat: true,
     });
-    expect(parsePreferences(stored, "?avatar=mao&bg=lounge")).toMatchObject({
-      avatar: "mao",
-      background: "lounge",
+    expect(DEFAULT_BACKGROUND).toBe("lounge");
+    expect(parsePreferences(stored, "?avatar=haru&bg=cafe")).toMatchObject({
+      avatar: "haru", // a developer's URL still can
+      background: "cafe",
     });
   });
 
@@ -70,8 +72,8 @@ describe("preferences", () => {
       chat: true,
     });
     expect(loadPreferences(storage, "")).toEqual({
-      avatar: "haru",
-      background: "cafe",
+      avatar: "mao",
+      background: "lounge",
       denoise: false,
       chat: true,
     });
@@ -150,23 +152,11 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("redesigned controls", () => {
-  it("applies the chosen room and reflects preferences in the controls", () => {
+  it("shows the room it was given, and offers no character or room to choose on the call", () => {
     const { layout } = setup();
     expect(layout.backdrop.style.getPropertyValue("--bg-image")).toContain("/backgrounds/cafe.jpg");
-    expect(layout.avatarSelect.value).toBe("haru");
-    expect(layout.backgroundSelect.value).toBe("cafe");
+    expect(layout.root.querySelector("#avatar-select, #bg-select, .tools")).toBeNull();
     expect(layout.denoiseToggle.checked).toBe(true);
-  });
-
-  it("switching room is immediate; switching avatar saves and reloads", () => {
-    const { layout, saved, reload } = setup();
-    layout.backgroundSelect.value = "lounge";
-    layout.backgroundSelect.dispatchEvent(new Event("change"));
-    expect(layout.backdrop.style.getPropertyValue("--bg-image")).toContain("lounge");
-    layout.avatarSelect.value = "hiyori";
-    layout.avatarSelect.dispatchEvent(new Event("change"));
-    expect(saved.at(-1)).toMatchObject({ avatar: "hiyori", background: "lounge" });
-    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("the conversation is the default tab; corrections show a count", () => {

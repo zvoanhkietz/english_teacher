@@ -129,4 +129,5 @@ export const BACKGROUNDS = {
 export type BackgroundId = keyof typeof BACKGROUNDS;
 
 export const DEFAULT_AVATAR: AvatarId = "mao";
-export const DEFAULT_BACKGROUND: BackgroundId = "classroom";
+// Every learner gets Mao in the lounge: the choice was taken off the call and the settings
+export const DEFAULT_BACKGROUND: BackgroundId = "lounge";

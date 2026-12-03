@@ -2,7 +2,6 @@
  * Video-call layout: on the left a call tile with the teacher from the chest up, the learner's
  * self-view and the call controls; on the right the conversation as a chat, plus corrections.
  */
-import { AVATARS, BACKGROUNDS } from "../config";
 import { el } from "./dom";
 import type { HeadCueElements } from "./head-cue";
 import { lineIcon } from "./icons";
@@ -32,8 +31,6 @@ export interface Layout
   readonly cameraVideo: HTMLVideoElement;
   readonly cameraToggle: HTMLInputElement;
   readonly denoiseToggle: HTMLInputElement;
-  readonly avatarSelect: HTMLSelectElement;
-  readonly backgroundSelect: HTMLSelectElement;
   readonly captions: HTMLElement;
   readonly corrections: HTMLElement;
   readonly correctionsTab: HTMLButtonElement;
@@ -63,18 +60,6 @@ export function icon(name: IconName): SVGSVGElement {
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
   return svg;
-}
-
-function select(
-  id: string,
-  options: Readonly<Record<string, { readonly label: string }>>,
-  title: string,
-): HTMLSelectElement {
-  const s = el("select", { id, title, "aria-label": title });
-  for (const [value, o] of Object.entries(options)) {
-    s.append(el("option", { value, text: o.label }));
-  }
-  return s;
 }
 
 function toggle(id: string, iconName: IconName, label: string, checked: boolean) {
@@ -109,8 +94,6 @@ export function buildLayout(): Layout {
   const camera = toggle("camera-toggle", "camera", "Camera", false);
   const denoiseChip = toggle("denoise-toggle", "wave", "Lọc ồn", true);
   const headphones = toggle("headphones", "headphones", "Tai nghe", false);
-  const avatarSelect = select("avatar-select", AVATARS, "Chọn nhân vật");
-  const backgroundSelect = select("bg-select", BACKGROUNDS, "Chọn phòng");
 
   const startButton = el("button", { class: "mic", "data-testid": "start", type: "button" });
   const chatToggle = el("button", {
@@ -190,13 +173,7 @@ export function buildLayout(): Layout {
     el("div", { class: "orb-wrap" }, [orb]),
     headCue,
     mission.missionCard,
-    el("header", { class: "call-top" }, [
-      exitButton,
-      statusPill,
-      examBadge,
-      progress.progress,
-      el("div", { class: "pill tools" }, [avatarSelect, backgroundSelect]),
-    ]),
+    el("header", { class: "call-top" }, [exitButton, statusPill, examBadge, progress.progress]),
     error,
     cameraVideo,
     el("footer", { class: "controls" }, [
@@ -258,8 +235,6 @@ export function buildLayout(): Layout {
     cameraVideo,
     cameraToggle: camera.input,
     denoiseToggle: denoiseChip.input,
-    avatarSelect,
-    backgroundSelect,
     captions,
     corrections,
     correctionsTab,

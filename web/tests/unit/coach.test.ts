@@ -9,7 +9,7 @@ import type {
   ProfileInput,
   Roadmap,
 } from "../../src/api/schemas";
-import { Coach, type CoachApi, type CoachDeps, READ_ONLY_NOTE } from "../../src/coach";
+import { Coach, type CoachApi, READ_ONLY_NOTE } from "../../src/coach";
 import { el } from "../../src/ui/dom";
 import { buildShell } from "../../src/ui/shell";
 
@@ -150,7 +150,6 @@ interface SetupOptions {
   api?: Partial<CoachApi>;
   later?: (run: () => void, ms: number) => void;
   saveFile?: (name: string, text: string) => void;
-  looks?: CoachDeps["looks"];
 }
 
 function setup(opts: SetupOptions = {}) {
@@ -226,7 +225,6 @@ function setup(opts: SetupOptions = {}) {
     now: () => new Date(2026, 11, 2, 20, 0),
     later: opts.later ?? (() => undefined),
     saveFile: opts.saveFile ?? (() => undefined),
-    ...(opts.looks ? { looks: opts.looks } : {}),
   });
   const page = shell.page;
   return {
@@ -750,30 +748,14 @@ describe("Coach", () => {
     expect(t.api.restoreMission).toHaveBeenCalledWith("p1", "m1");
   });
 
-  it("settings can change Emma's character and room", async () => {
-    const set = vi.fn();
-    const looks = {
-      get: () => ({
-        avatar: "mao",
-        background: "classroom",
-        avatars: [
-          { id: "mao", label: "Mao" },
-          { id: "haru", label: "Haru" },
-        ],
-        backgrounds: [
-          { id: "classroom", label: "Lớp học" },
-          { id: "cafe", label: "Quán cà phê" },
-        ],
-      }),
-      set,
-    };
-    const t = setup({ saved: "p1", hash: "#/settings", looks });
+  it("settings no longer offer a character or a room", async () => {
+    const t = setup({ saved: "p1", hash: "#/settings" });
     t.coach.start();
     await flush();
-    const room = t.page.querySelector("[data-testid=look-background]") as HTMLSelectElement;
-    room.value = "cafe";
-    room.dispatchEvent(new Event("change"));
-    expect(set).toHaveBeenCalledWith("background", "cafe");
+    expect(
+      t.page.querySelector("[data-testid=look-avatar], [data-testid=look-background]"),
+    ).toBeNull();
+    expect(t.page.textContent).not.toContain("Emma và căn phòng");
   });
 
   it("opens the placement test: its own rules first, then a lesson under exam conditions", async () => {

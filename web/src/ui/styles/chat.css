@@ -299,13 +299,6 @@
   }
 }
 
-/* the navigation rail and the open chat leave less room for the call's labels */
-@media (max-width: 1100px) {
-  .tools {
-    display: none;
-  }
-}
-
 @media (max-width: 1500px) {
   .app[data-chat="open"] .chip span {
     display: none;

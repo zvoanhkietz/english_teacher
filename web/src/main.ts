@@ -178,7 +178,6 @@ const coach = new Coach({
   now: () => new Date(),
   wide: () => window.matchMedia("(min-width: 900px)").matches,
   store: storage(),
-  looks: { get: () => app.looks(), set: (kind, id) => app.setLook(kind, id) },
   admin: () => void adminPage.load(),
   rating: {
     open: (id) => void rating.open(id),

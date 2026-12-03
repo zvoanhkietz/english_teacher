@@ -5,15 +5,7 @@ import { commitField, errorBox, field, goalFields, readProfileForm } from "./pro
 
 const GOALS = [5, 10, 15, 20, 30] as const;
 
-export interface Looks {
-  readonly avatar: string;
-  readonly background: string;
-  readonly avatars: readonly { readonly id: string; readonly label: string }[];
-  readonly backgrounds: readonly { readonly id: string; readonly label: string }[];
-}
-
 export interface SettingsViewModel {
-  readonly looks: Looks | null;
   readonly state: "loading" | "error" | "ready";
   readonly profile: Profile | null;
   readonly notice: string;
@@ -29,12 +21,10 @@ export function settingsView(
   profile: Profile | null,
   error: string | null,
   notice = "",
-  looks: Looks | null = null,
   courseLocked = false,
 ): SettingsViewModel {
   return {
     courseLocked,
-    looks,
     state: profile ? "ready" : error ? "error" : "loading",
     profile,
     notice,
@@ -60,30 +50,6 @@ export interface SettingsHandlers {
   readonly onExport: () => void;
   readonly onDelete: () => void;
   readonly onRetry: () => void;
-  readonly onLook?: (kind: "avatar" | "background", id: string) => void;
-}
-
-function lookSection(looks: Looks, on: SettingsHandlers): HTMLElement {
-  const pick = (
-    kind: "avatar" | "background",
-    choices: Looks["avatars"],
-    current: string,
-    label: string,
-  ) => {
-    const select = el(
-      "select",
-      { "data-testid": `look-${kind}` },
-      choices.map((c) => el("option", { value: c.id, text: c.label })),
-    );
-    select.value = current;
-    select.addEventListener("change", () => on.onLook?.(kind, select.value));
-    return field(label, select);
-  };
-  return el("section", { class: "sheet profile-form" }, [
-    el("h2", { class: "section-title", text: "Emma và căn phòng" }),
-    pick("avatar", looks.avatars, looks.avatar, "Nhân vật (đổi sẽ tải lại trang)"),
-    pick("background", looks.backgrounds, looks.background, "Phòng học"),
-  ]);
 }
 
 /** The goal selects are kept but cannot be changed while a course runs. */
@@ -216,8 +182,8 @@ export function renderSettings(
   if (vm.error) children.push(errorBox(vm.error, vm.profile ? null : on.onRetry));
   if (vm.notice) children.push(el("p", { class: "notice", role: "status", text: vm.notice }));
   if (vm.profile) {
-    // the long profile form, and beside it (on a wide screen) the look and the data
-    const side = [...(vm.looks ? [lookSection(vm.looks, on)] : []), dataSection(vm.profile, on)];
+    // the long profile form, and beside it (on a wide screen) the data
+    const side = [dataSection(vm.profile, on)];
     children.push(
       editForm(vm.profile, on, vm.courseLocked),
       el("div", { class: "settings-side" }, side),
