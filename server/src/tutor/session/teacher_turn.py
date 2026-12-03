@@ -24,11 +24,15 @@ from tutor.protocol import (
     SpeechAudioHeader,
     SpeechSegment,
 )
-from tutor.tts.base import TtsChunk
+from tutor.tts.base import TtsChunk, WordTiming, slower
 from tutor.tts.phrase_cache import Synth
 from tutor.tts.sentence_chunker import Segment, SentenceChunker
 
 log = structlog.get_logger(__name__)
+
+# a beat of silence before the turn's main request, so the ear knows the question is coming
+# (learners with weak listening lost it among her other sentences, 2026-12-04)
+ASK_PAUSE_MS = 600
 
 
 @dataclass
@@ -190,6 +194,7 @@ class TeacherTurn:
                     text=segment.text.strip(),
                     gesture=gesture,
                     mood=mood,
+                    ask=segment.ask,
                 )
             )
             await self._speak_segment(segment, seg_id)
@@ -199,19 +204,24 @@ class TeacherTurn:
 
     async def _speak_segment(self, segment: Segment, seg_id: int) -> None:
         seq = 0
-        pending: TtsChunk | None = None
+        pause_ms = ASK_PAUSE_MS if segment.ask and seg_id > 0 else 0
+        pending: TtsChunk | None = self._silence(pause_ms) if pause_ms else None
+        pace = slower(self._io.pace()) if segment.ask else self._io.pace()
         t0 = time.monotonic()
         try:
-            async for chunk in self._tts.synthesize(segment, self._io.pace()):
+            async for chunk in self._tts.synthesize(segment, pace):
                 if self.outcome.first_tts_ms is None:
                     self.outcome.first_tts_ms = round((time.monotonic() - t0) * 1000)
                 if pending is not None:
                     self._send_chunk(pending, segment, seg_id, seq, last=False)
                     seq += 1
-                pending = chunk
+                pending = _later(chunk, pause_ms)
         except TutorError as exc:
             self._report(exc)
         self._send_chunk(pending or TtsChunk(b""), segment, seg_id, seq, last=True)
+
+    def _silence(self, ms: int) -> TtsChunk:
+        return TtsChunk(bytes(2 * self._tts.sample_rate * ms // 1000))
 
     def _send_chunk(
         self, chunk: TtsChunk, segment: Segment, seg_id: int, seq: int, last: bool
@@ -238,3 +248,11 @@ class TeacherTurn:
             self.outcome.first_audio_at = time.monotonic()
             self.outcome.first_audio_ms = self._since_start()
             self._io.on_first_audio()
+
+
+def _later(chunk: TtsChunk, ms: int) -> TtsChunk:
+    """The chunk with its word timings moved `ms` later (they count from the segment's start)."""
+    if not ms or not chunk.words:
+        return chunk
+    words = tuple(WordTiming(w.word, w.start_ms + ms, w.duration_ms) for w in chunk.words)
+    return TtsChunk(chunk.pcm16, words)

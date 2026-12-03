@@ -31,6 +31,24 @@ describe("store reducer", () => {
     expect(s.captions).toHaveLength(3);
   });
 
+  it("remembers the turn's main request so the bubble can highlight it", () => {
+    let s = initialState;
+    s = server(s, { type: "speech.segment", turnId: 4, segmentId: 0, lang: "en", text: "Oh no." });
+    expect(s.captions[0]?.ask).toBeUndefined();
+    s = server(s, {
+      type: "speech.segment",
+      turnId: 4,
+      segmentId: 1,
+      lang: "en",
+      text: "Where did he go?",
+      ask: true,
+    });
+    expect(s.captions[0]).toMatchObject({
+      text: "Oh no. Where did he go?",
+      ask: "Where did he go?",
+    });
+  });
+
   it("adds learner captions and clears pending", () => {
     let s = server(initialState, { type: "turn.pending" });
     expect(s.pending).toBe(true);

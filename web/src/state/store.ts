@@ -12,6 +12,8 @@ export interface Caption {
   readonly lang: string;
   readonly text: string;
   readonly score?: RoundScore;
+  /** Emma's main request in this turn (the end of `text`), highlighted so it is not lost. */
+  readonly ask?: string;
 }
 
 /** A round's result as the chat shows it. */
@@ -97,7 +99,12 @@ function appendCaption(captions: readonly Caption[], caption: Caption): readonly
     const index = captions.findIndex((c, i) => i >= from && c.id === caption.id);
     if (index !== -1) {
       const target = captions[index] as Caption;
-      const merged = { ...target, text: `${target.text} ${caption.text}`.trim() };
+      const ask = caption.ask ?? target.ask;
+      const merged = {
+        ...target,
+        text: `${target.text} ${caption.text}`.trim(),
+        ...(ask ? { ask } : {}),
+      };
       return captions.map((c, i) => (i === index ? merged : c));
     }
   }
@@ -137,6 +144,7 @@ function onServer(state: UiState, msg: ServerJson): UiState {
           who: "teacher",
           lang: msg.lang,
           text: msg.text,
+          ...(msg.ask ? { ask: msg.text } : {}),
         }),
       };
     case "correction": {

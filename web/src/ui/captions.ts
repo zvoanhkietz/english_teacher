@@ -50,6 +50,15 @@ function scoreLine(c: Caption, score: NonNullable<Caption["score"]>): HTMLElemen
   );
 }
 
+/** The bubble's words, with her main request (at the end) in bold so the ear has a target. */
+function captionText(c: Caption): (string | HTMLElement)[] {
+  const at = c.ask ? c.text.lastIndexOf(c.ask) : -1;
+  if (!c.ask || at === -1) return [c.text];
+  const before = c.text.slice(0, at);
+  const ask = el("strong", { class: "ask", "data-testid": "ask", text: c.ask });
+  return before ? [before, ask, c.text.slice(at + c.ask.length)] : [ask];
+}
+
 function bubble(c: Caption): HTMLElement {
   if (c.score) {
     const line = scoreLine(c, c.score);
@@ -58,7 +67,7 @@ function bubble(c: Caption): HTMLElement {
   }
   const node = el("div", { class: `caption ${c.who} lang-${c.lang} new`, "data-key": c.id }, [
     el("span", { class: "who", text: speaker(c) }),
-    el("span", { class: "text", text: c.text }),
+    el("span", { class: "text", "data-ask": c.ask ?? "" }, captionText(c)),
   ]);
   node.addEventListener("animationend", () => node.classList.remove("new"), { once: true });
   return node;
@@ -97,8 +106,11 @@ export function renderCaptions(root: HTMLElement, captions: readonly Caption[]):
       if (previous) previous.after(node);
       else root.prepend(node);
     } else {
-      const text = node.querySelector(".text");
-      if (text && text.textContent !== c.text) text.textContent = c.text;
+      const text = node.querySelector<HTMLElement>(".text");
+      if (text && (text.textContent !== c.text || text.dataset.ask !== (c.ask ?? ""))) {
+        text.dataset.ask = c.ask ?? "";
+        text.replaceChildren(...captionText(c));
+      }
     }
     previous = node;
   }

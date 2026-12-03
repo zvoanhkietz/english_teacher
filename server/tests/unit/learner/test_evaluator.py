@@ -171,4 +171,6 @@ def test_the_grader_is_asked_for_three_topics_and_two_notes():
 
     assert "next_topics: exactly 3 ideas" in EVAL_SYSTEM
     assert "app_feedback: up to 2 notes" in EVAL_SYSTEM
+    # a placement test is hard on purpose: not a note for the admin (2026-12-04)
+    assert "placement test" in EVAL_SYSTEM and "hard on purpose" in EVAL_SYSTEM
     assert '"report" object' in EVAL_SYSTEM

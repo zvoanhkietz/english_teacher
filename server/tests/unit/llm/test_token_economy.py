@@ -127,3 +127,27 @@ def test_an_exam_is_told_of_every_kind_of_round():
     prompt = build_system_prompt(ALL, LessonKind("quick_fire", exam=True))
     assert '<round kind="vocab|quick|question|story|clarify"' in prompt
     assert "<word …/>" in prompt and "- Never announce points" in prompt
+
+
+def test_beginners_get_concrete_rules_for_her_english():
+    # A1 learners missed whole questions (admin notes 2026-12-03): "simple" was not enough
+    for lesson in (LessonKind(), LessonKind("listen_story")):
+        prompt = build_system_prompt(ALL, lesson)
+        assert "eight words at most" in prompt and "twelve words at most" in prompt
+        assert "unless they said the word first" in prompt  # no "code" for a beginner
+        assert "give two choices" in prompt
+
+
+def test_the_main_request_is_marked_in_every_turn():
+    # weak listeners lost the request among recaps and fixes (rating + notes #69, #70, #72)
+    for lesson in (LessonKind(), LessonKind("story_build"), LessonKind("free_talk")):
+        prompt = build_system_prompt(ALL, lesson)
+        assert "<ask>…</ask>, as the last" in prompt
+        assert "pauses a beat before it, says it a little" in prompt
+        assert "<ask>Can you say it for me?</ask>" in prompt
+
+
+def test_a_story_for_beginners_asks_concrete_questions():
+    # the airport story was too complex for A1-A2 (note #71, 2026-12-04)
+    prompt = build_system_prompt(ALL, LessonKind("story_build"))
+    assert "For A1-A2 learners the scene is two sentences" in prompt

@@ -1,7 +1,9 @@
 """Streaming parser for TutorScript: spoken text with inline control tags.
 
-Plain text is English speech, <vi>…</vi> is Vietnamese speech, self-closing tags such as
-<fix …/> are controls that are never spoken. Deltas may split a tag anywhere.
+Plain text is English speech, <vi>…</vi> is Vietnamese speech, <ask>…</ask> is the main
+request of the turn (said after a beat, a little slower, and highlighted on screen),
+self-closing tags such as <fix …/> are controls that are never spoken. Deltas may split a tag
+anywhere.
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ CONTROL_TAGS: dict[str, TagSpec] = {
 class Speech:
     lang: str
     text: str
+    ask: bool = False  # the turn's main request (<ask>…</ask>)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +108,7 @@ class TutorScriptParser:
     def __init__(self) -> None:
         self._buf = ""
         self._in_vi = False
+        self._in_ask = False
         self._skipping = False  # inside an over-long tag: discard until its closing '>'
 
     @property
@@ -118,6 +122,7 @@ class TutorScriptParser:
     def flush(self) -> tuple[ScriptEvent, ...]:
         events = self._drain(final=True)
         self._in_vi = False
+        self._in_ask = False
         self._skipping = False
         return events
 
@@ -164,10 +169,11 @@ class TutorScriptParser:
     def _emit_text(self, text: str, out: list[ScriptEvent]) -> None:
         if not text:
             return
-        if out and isinstance(out[-1], Speech) and out[-1].lang == self.lang:
-            out[-1] = Speech(self.lang, out[-1].text + text)
+        last = out[-1] if out else None
+        if isinstance(last, Speech) and (last.lang, last.ask) == (self.lang, self._in_ask):
+            out[-1] = Speech(self.lang, last.text + text, self._in_ask)
         else:
-            out.append(Speech(self.lang, text))
+            out.append(Speech(self.lang, text, self._in_ask))
 
     def _handle_tag(self, tag: str, out: list[ScriptEvent]) -> None:
         m = _TAG.match(tag)
@@ -178,6 +184,9 @@ class TutorScriptParser:
         name = raw_name.lower()
         if name == "vi":
             self._in_vi = not closing
+            return
+        if name == "ask":
+            self._in_ask = not closing
             return
         if closing:
             return

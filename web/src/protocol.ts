@@ -52,6 +52,8 @@ const serverJson = z.discriminatedUnion("type", [
     text: z.string(),
     gesture: z.string().nullable().optional(),
     mood: z.string().nullable().optional(),
+    /** the turn's main request: highlighted in her bubble */
+    ask: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("correction"),

@@ -12,12 +12,16 @@ def run(chunks: list[str]) -> list:
     return merge(events)
 
 
+def _same_voice(a, b) -> bool:
+    return isinstance(a, Speech) and (a.lang, a.ask) == (b.lang, b.ask)
+
+
 def merge(events: list) -> list:
     """Adjacent same-language Speech events are equivalent to one; normalise for comparison."""
     out: list = []
     for e in events:
-        if out and isinstance(e, Speech) and isinstance(out[-1], Speech) and out[-1].lang == e.lang:
-            out[-1] = Speech(e.lang, out[-1].text + e.text)
+        if isinstance(e, Speech) and out and _same_voice(out[-1], e):
+            out[-1] = Speech(e.lang, out[-1].text + e.text, e.ask)
         else:
             out.append(e)
     return out
@@ -160,3 +164,9 @@ def test_tags_inside_an_attribute_are_never_spoken(size):
     assert fix.get("why_vi") == "Câu gốc hơi rối, chỉ cần nói 'to practice speaking'."
     assert fix.get("better") == "I came here to practice speaking"
     assert any(isinstance(e, Control) and e.name == "level" for e in events)
+
+
+def test_the_main_request_is_marked():
+    events = run(["Good. <as", "k>Where did he go?</ask> "])
+    assert events[0] == Speech("en", "Good. ")
+    assert events[1] == Speech("en", "Where did he go?", ask=True)

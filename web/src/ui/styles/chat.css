@@ -99,6 +99,14 @@
   opacity: 0.65;
 }
 
+/* her main request of the turn, on its own line in bold, so a weak listener sees what to do */
+.caption .text .ask {
+  display: block;
+  margin-top: 4px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 /* Emma's Vietnamese explanation: its own bubble under the English one */
 .caption.teacher.lang-vi {
   background: var(--teacher-vi-bubble);

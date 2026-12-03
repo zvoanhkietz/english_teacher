@@ -153,7 +153,9 @@ learner struggled (did not understand Emma, stuck for words, asked to repeat, ga
 too long or too fast for the level); "improve": teaching that could be better (too many \
 corrections, unhelpful hints, a mission too easy or too hard); "enhance": something the \
 learner asked for or would clearly need that the app does not offer. Leave it empty when \
-nothing stands out.
+nothing stands out. A placement test (an EXAM mission that measures a new learner's level) is \
+hard on purpose: never note that it was too hard, too long or not understood; note only what \
+the app or Emma got wrong in it.
 
 Give the whole report as the one "report" object. Inside its texts, quote words with single \
 quotes ('got up'), never double quotes.

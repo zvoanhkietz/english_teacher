@@ -115,3 +115,11 @@ def test_a_tag_inside_a_sentence_does_not_split_it():
     assert c.cut_sentence() == ()  # an abbreviation is not the end
     c.feed(Speech("en", "Lee."))
     assert texts(list(c.flush())) == ["I think you should ask Mr. Lee."]
+
+
+def test_the_main_request_is_cut_into_its_own_segment():
+    out = chunk([Speech("en", "Oh nice, a trip "), Speech("en", "Where to?", ask=True)])
+    assert [(s.text.strip(), s.ask) for s in out] == [
+        ("Oh nice, a trip", False),
+        ("Where to?", True),
+    ]

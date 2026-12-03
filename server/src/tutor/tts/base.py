@@ -37,6 +37,13 @@ PACE = {
 }
 
 
+def slower(pace: str) -> str:
+    """One step slower than `pace`, never two: the main request of a turn is said this way."""
+    if pace == "slow" or pace.endswith("-slow"):
+        return pace
+    return f"{pace}-slow" if pace in LEVEL_SPEED else "slow"
+
+
 def speed_of(pace: str) -> float:
     return PACE.get(pace, NATURAL)
 

@@ -1,7 +1,7 @@
 """Split streamed speech into TTS-sized segments as early as is natural.
 
 - cut after . ! ? … followed by whitespace (not after abbreviations or decimals)
-- cut whenever the language changes
+- cut whenever the language changes, and around the turn's main request (<ask>)
 - the first segment of a turn may be cut early at , ; : — once it is >= 20 chars
 - segments over 180 chars are cut at the last comma/space
 - segments under 12 chars are merged with the next same-language text (unless flushing)
@@ -29,19 +29,21 @@ _FINISHED = re.compile(r"[.!?…]+[\"')\]]*\s*$")
 class Segment:
     lang: str
     text: str
+    ask: bool = False  # the turn's main request (llm/tutor_script.py)
 
 
 class SentenceChunker:
     def __init__(self) -> None:
         self._lang = "en"
+        self._ask = False
         self._buf = ""
         self._emitted_any = False
 
     def feed(self, speech: Speech) -> tuple[Segment, ...]:
         out: list[Segment] = []
-        if speech.lang != self._lang:
+        if (speech.lang, speech.ask) != (self._lang, self._ask):
             out.extend(self._take_all())
-            self._lang = speech.lang
+            self._lang, self._ask = speech.lang, speech.ask
         self._buf += speech.text
         out.extend(self._cut_ready())
         return tuple(out)
@@ -55,7 +57,7 @@ class SentenceChunker:
     def flush(self) -> tuple[Segment, ...]:
         out = self._take_all()
         self._emitted_any = False
-        self._lang = "en"
+        self._lang, self._ask = "en", False
         return out
 
     def _cut_ready(self) -> list[Segment]:
@@ -103,4 +105,4 @@ class SentenceChunker:
         if not text.strip():
             return []
         self._emitted_any = True
-        return [Segment(self._lang, text)]
+        return [Segment(self._lang, text, self._ask)]

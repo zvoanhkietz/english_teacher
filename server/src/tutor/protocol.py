@@ -273,6 +273,8 @@ class SpeechSegment(_Msg):
     gesture: str | None = None
     # the feeling her face shows from this segment on (same timing as the gesture)
     mood: str | None = None
+    # the turn's main request: highlighted on screen (said after a beat, a little slower)
+    ask: bool = False
 
 
 class SpeechAudioHeader(_Msg):

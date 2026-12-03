@@ -289,6 +289,19 @@ describe("rendering", () => {
     expect(root.textContent).toContain("<img src=x onerror=1>");
   });
 
+  it("highlights the main request in Emma's bubble, also as the bubble grows", () => {
+    const root = document.createElement("div");
+    renderCaptions(root, [{ id: "t-5-en", who: "teacher", lang: "en", text: "Oh no." }]);
+    expect(root.querySelector(".ask")).toBeNull();
+    const text = "Oh no. Where did he <go>?";
+    renderCaptions(root, [
+      { id: "t-5-en", who: "teacher", lang: "en", text, ask: "Where did he <go>?" },
+    ]);
+    expect(root.querySelector("strong.ask")?.textContent).toBe("Where did he <go>?");
+    expect(root.querySelector(".caption .text")?.textContent).toBe(text);
+    expect(root.querySelector("go")).toBeNull();
+  });
+
   it("labels Emma's Vietnamese explanation as its own bubble", () => {
     const root = document.createElement("div");
     renderCaptions(root, [

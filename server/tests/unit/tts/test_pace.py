@@ -1,6 +1,6 @@
 """How fast the teacher speaks follows the learner's level."""
 
-from tutor.tts.base import LEVEL_SPEED, pace_for, speed_of
+from tutor.tts.base import LEVEL_SPEED, pace_for, slower, speed_of
 
 
 def test_beginners_are_spoken_to_slowly_and_the_rate_rises_with_the_level():
@@ -25,3 +25,9 @@ def test_an_unknown_pace_name_is_her_natural_rate():
     assert speed_of("whatever") == 1.0
     assert speed_of("normal") == 1.0
     assert speed_of("slow") == 0.9
+
+
+def test_one_step_slower_never_slows_twice():
+    # the main request of a turn is said one step slower (session/teacher_turn.py)
+    assert slower("A1") == "A1-slow" and slower("A1-slow") == "A1-slow"
+    assert slower("normal") == "slow" and slower("slow") == "slow"
