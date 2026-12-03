@@ -2,6 +2,7 @@
 
 import { BargeInController } from "../audio/barge-in";
 import type { SpeechEndInfo } from "../audio/early-preview";
+import { headsetInUse } from "../audio/headset";
 import { type MicReport, MicWatch } from "../audio/mic-health";
 import type { MicVad } from "../audio/mic-vad";
 import { type AudioOut, SpeechQueue } from "../audio/speech-queue";
@@ -92,6 +93,10 @@ const MIC_ASLEEP = "mic_asleep";
 const CHAT_SETTLE_MS = 300;
 /** How long the mission card stays up at the start of a lesson. */
 export const MISSION_CARD_S = 8;
+/** Dead looks in a row before the learner is asked to tap (the first is often a slow start). */
+const DEAD_LOOKS_TO_TELL = 2;
+/** The server keeps this much of a journal line (ClientDiag.detail). */
+const DIAG_DETAIL_MAX = 400;
 /** Looks at a microphone that delivers pure silence before it is opened again, unfiltered. */
 const SILENT_LOOKS_TO_REOPEN = 3;
 
@@ -115,6 +120,8 @@ export class App {
   private relayAsked = false;
   /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
   private reopenedSilentMic = false;
+  /** Whether the devices' names showed a headset at the last look (null: not looked yet). */
+  private headsetFound: boolean | null = null;
   /** The noise filter is left out until the app is opened again: with it the mic was silent. */
   private withoutFilter = false;
   /** Gestures waiting for their words to play, by "turn:segment". */
@@ -130,7 +137,7 @@ export class App {
     health: () => this.mic?.health() ?? null,
     expected: () => !document.hidden && this.socket.isOpen,
     report: (what, detail) => this.diag(what, what === "mic" ? this.withLoad(detail) : detail),
-    revive: (health) => this.reviveMic(health),
+    revive: (health, looks) => this.reviveMic(health, looks),
     recovered: () => {
       if (this.store.current.error?.code === MIC_ASLEEP)
         this.store.dispatch({ type: "clearError" });
@@ -181,6 +188,8 @@ export class App {
 
   constructor(private readonly deps: AppDeps) {
     this.prefs = deps.preferences ?? defaultPreferences();
+    this.store.dispatch({ type: "headphones", value: this.prefs.headphones });
+    navigator.mediaDevices?.addEventListener?.("devicechange", () => void this.checkHeadset());
     this.applyBackground();
     this.upload = new UtteranceUpload({
       encode: deps.encodeUtterance,
@@ -600,6 +609,7 @@ export class App {
   private async ensureAudio(): Promise<void> {
     await this.ensureMic();
     await this.mic?.start();
+    void this.checkHeadset(); // names are known once the microphone is allowed
     if (!this.out) {
       const avatar = await this.avatarReady;
       if (avatar) await avatar.start(); // inside the click: audio may start
@@ -741,7 +751,8 @@ export class App {
 
   /** A line in the local lesson journal about the microphone (see ClientDiag on the server). */
   private diag(what: string, detail = ""): void {
-    if (this.store.current.lessonActive) this.socket.sendJson({ type: "diag", what, detail });
+    if (!this.store.current.lessonActive) return;
+    this.socket.sendJson({ type: "diag", what, detail: detail.slice(0, DIAG_DETAIL_MAX) });
   }
 
   /** What the learner said so far, as they pause: transcribed ahead on the server. */
@@ -835,9 +846,11 @@ export class App {
       this.render(this.store.current);
     });
     this.applyChat();
-    layout.headphones.addEventListener("change", () =>
-      this.store.dispatch({ type: "headphones", value: layout.headphones.checked }),
-    );
+    layout.headphones.addEventListener("change", () => {
+      const value = layout.headphones.checked;
+      this.store.dispatch({ type: "headphones", value });
+      this.updatePrefs({ ...this.prefs, headphones: value });
+    });
     layout.denoiseToggle.checked = this.prefs.denoise;
     layout.denoiseToggle.addEventListener("change", () => {
       this.updatePrefs({ ...this.prefs, denoise: layout.denoiseToggle.checked });
@@ -889,12 +902,13 @@ export class App {
    * The microphone delivered nothing for a while. If the phone stopped its audio, only a tap
    * can start it again: ask for one (any tap resumes it). Otherwise open the microphone anew.
    */
-  private reviveMic(health: MicReport): void {
+  private reviveMic(health: MicReport, looks: number): void {
     if (health.audio === "running" || health.audio === "none") {
       void this.rebuildMic();
       return;
     }
     this.mic?.wake();
+    if (looks < DEAD_LOOKS_TO_TELL) return; // woken quietly: it usually was only starting
     this.store.dispatch({
       type: "localError",
       code: MIC_ASLEEP,
@@ -932,6 +946,25 @@ export class App {
   /** Read through a method so TypeScript does not keep the `null` narrowing across awaits. */
   private currentMic(): MicVad | null {
     return this.mic;
+  }
+
+  /**
+   * Tick "Tai nghe" by itself when the devices' names show a headset (audio/headset.ts), and
+   * untick it when that headset goes. Only a change of what was found moves it, so the
+   * learner's own choice stands until a device comes or goes.
+   */
+  private async checkHeadset(): Promise<void> {
+    const media = navigator.mediaDevices;
+    if (!media?.enumerateDevices) return;
+    const found = await headsetInUse(this.mic?.deviceLabel() ?? "", () => media.enumerateDevices());
+    if (found === this.headsetFound) return;
+    const first = this.headsetFound === null;
+    this.headsetFound = found;
+    if (first && !found) return; // nothing found: the learner's own choice stands
+    if (this.store.current.headphones !== found) {
+      this.store.dispatch({ type: "headphones", value: found });
+      this.diag("headset", found ? "found" : "gone");
+    }
   }
 
   private updatePrefs(next: Preferences): void {

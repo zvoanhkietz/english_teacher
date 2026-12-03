@@ -229,6 +229,12 @@
     bottom: calc(18px + env(safe-area-inset-bottom));
   }
 
+  /* in the call it sits above the controls, as the lesson's cards do: at the bottom it covered
+     the camera, headphones and chat buttons (2026-12-03) */
+  .shell .call .toast {
+    bottom: var(--card-bottom);
+  }
+
   .banner {
     top: 8px;
     max-width: calc(100vw - 24px);

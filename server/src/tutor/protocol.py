@@ -9,7 +9,14 @@ import json
 import struct
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+)
 from pydantic.alias_generators import to_camel
 
 from tutor.errors import ProtocolError
@@ -17,6 +24,11 @@ from tutor.errors import ProtocolError
 MAX_HEADER_BYTES = 64 * 1024
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
 _HEADER_LEN = struct.Struct("<I")
+DIAG_DETAIL_MAX = 400
+
+
+def _cut_detail(value: object) -> object:
+    return value[:DIAG_DETAIL_MAX] if isinstance(value, str) else value
 
 
 class _Msg(BaseModel):
@@ -118,7 +130,9 @@ class ClientDiag(_Msg):
 
     type: Literal["diag"]
     what: str = Field(max_length=40)
-    detail: str = Field(default="", max_length=200)
+    # cut, not refused: a refused line came back to the learner as a red error that covered the
+    # call's buttons, every 10 s (2026-12-03, once the microphone line grew past 200)
+    detail: Annotated[str, BeforeValidator(_cut_detail)] = ""
 
 
 class UiChat(_Msg):

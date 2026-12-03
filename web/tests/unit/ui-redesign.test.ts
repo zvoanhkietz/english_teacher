@@ -20,12 +20,14 @@ describe("preferences", () => {
       background: DEFAULT_BACKGROUND,
       denoise: true,
       chat: false, // hidden by default: listen, don't read
+      headphones: false,
     });
     const stored = JSON.stringify({
       avatar: "haru",
       background: "cafe",
       denoise: false,
       chat: true,
+      headphones: true,
     });
     // an old stored character or room is ignored: everyone gets Mao in the lounge
     expect(parsePreferences(stored)).toEqual({
@@ -33,6 +35,7 @@ describe("preferences", () => {
       background: "lounge",
       denoise: false,
       chat: true,
+      headphones: true,
     });
     expect(DEFAULT_BACKGROUND).toBe("lounge");
     expect(parsePreferences(stored, "?avatar=haru&bg=cafe")).toMatchObject({
@@ -70,12 +73,14 @@ describe("preferences", () => {
       background: "cafe",
       denoise: false,
       chat: true,
+      headphones: true,
     });
     expect(loadPreferences(storage, "")).toEqual({
       avatar: "mao",
       background: "lounge",
       denoise: false,
       chat: true,
+      headphones: true,
     });
   });
 });
@@ -140,7 +145,13 @@ function setup() {
     },
     newId: () => "id",
     nowMs: () => 0,
-    preferences: { avatar: "haru", background: "cafe", denoise: true, chat: false },
+    preferences: {
+      avatar: "haru",
+      background: "cafe",
+      denoise: true,
+      chat: false,
+      headphones: false,
+    },
     savePreferences: (p) => saved.push(p),
     reload,
   });

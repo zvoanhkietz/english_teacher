@@ -14,6 +14,8 @@ export interface Preferences {
   readonly denoise: boolean;
   /** Conversation panel shown? Hidden by default so the learner listens instead of reading. */
   readonly chat: boolean;
+  /** "Tai nghe" as the learner last set it by hand (a headset found by name turns it on too). */
+  readonly headphones: boolean;
 }
 
 const KEY = "emma.preferences.v1";
@@ -44,6 +46,7 @@ export function parsePreferences(raw: string | null, query = ""): Preferences {
     background: isBackground(background) ? background : DEFAULT_BACKGROUND,
     denoise: typeof stored.denoise === "boolean" ? stored.denoise : true,
     chat: typeof stored.chat === "boolean" ? stored.chat : false,
+    headphones: typeof stored.headphones === "boolean" ? stored.headphones : false,
   };
 }
 
@@ -68,4 +71,5 @@ export const defaultPreferences = (): Preferences => ({
   background: DEFAULT_BACKGROUND,
   denoise: true,
   chat: false,
+  headphones: false,
 });

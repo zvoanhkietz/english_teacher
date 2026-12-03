@@ -64,7 +64,7 @@ export class MicVad {
     private readonly ending: EndOfSpeech,
     private readonly meter: MicMeter,
     private readonly context: () => AudioContext | null,
-    private readonly source: () => { filter: string; track: string },
+    private readonly source: () => { filter: string; track: string; label: string },
     private readonly wakeFilter: () => void,
     private readonly filter: () => DenoisedStream | null,
   ) {}
@@ -195,6 +195,7 @@ export class MicVad {
             : track.muted
               ? "muted"
               : "live",
+        label: track?.label ?? "",
       }),
       () => denoised?.wake(),
       () => denoised,
@@ -219,7 +220,8 @@ export class MicVad {
 
   /** What the microphone delivered since the last call (see mic-health.ts). */
   health(): MicReport {
-    const parts = this.source();
+    const { filter, track } = this.source();
+    const parts = { filter, track };
     const room = this.filterRest.room;
     return {
       ...this.meter.take(),
@@ -229,6 +231,11 @@ export class MicVad {
       filter: this.filterRest.isResting && parts.filter === "running" ? "resting" : parts.filter,
       ...(room === null ? {} : { room }),
     };
+  }
+
+  /** What the microphone in use is called ("Bluetooth headset", "AirPods Pro", "" unknown). */
+  deviceLabel(): string {
+    return this.source().label;
   }
 
   setThresholds(t: VadThresholds): void {

@@ -85,7 +85,19 @@ describe("MicWatch", () => {
     const { report, revive, seconds } = watch(NOTHING);
     seconds(FIRST_MIC_CHECK_S);
     expect(report).toHaveBeenCalledWith("mic.dead", "audio=suspended");
-    expect(revive).toHaveBeenCalledWith(NOTHING);
+    expect(revive).toHaveBeenCalledWith(NOTHING, 1);
+  });
+
+  it("counts dead looks in a row, so the learner is told only when it lasts", () => {
+    const { state, revive, seconds } = watch(NOTHING);
+    seconds(FIRST_MIC_CHECK_S);
+    seconds(MIC_CHECK_S);
+    expect(revive).toHaveBeenLastCalledWith(NOTHING, 2);
+    state.health = HEARD;
+    seconds(MIC_CHECK_S);
+    state.health = NOTHING;
+    seconds(MIC_CHECK_S);
+    expect(revive).toHaveBeenLastCalledWith(NOTHING, 1); // counting started again
   });
 
   it("says when it delivers again", () => {

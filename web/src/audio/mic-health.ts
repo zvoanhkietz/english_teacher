@@ -69,8 +69,13 @@ export interface MicWatchDeps {
   /** The microphone is meant to be running (page shown, connected). */
   readonly expected: () => boolean;
   readonly report: (what: string, detail: string) => void;
-  /** The microphone delivered nothing: get it going again. */
-  readonly revive: (health: MicReport) => void;
+  /**
+   * The microphone delivered nothing for `looks` looks in a row: get it going again. The first
+   * look of a lesson often finds the audio still starting while the page loads Emma (journal
+   * 2026-12-03: suspended at 3 s, running at 13 s), so only a second dead look is worth telling
+   * the learner about.
+   */
+  readonly revive: (health: MicReport, looks: number) => void;
   /** It delivers again after having delivered nothing. */
   readonly recovered: () => void;
   /**
@@ -85,7 +90,7 @@ export interface MicWatchDeps {
 export class MicWatch {
   private seconds = 0;
   private wait = FIRST_MIC_CHECK_S;
-  private dead = false;
+  private deadLooks = 0;
   private silentLooks = 0;
 
   constructor(private readonly deps: MicWatchDeps) {}
@@ -94,7 +99,7 @@ export class MicWatch {
   reset(): void {
     this.seconds = 0;
     this.wait = FIRST_MIC_CHECK_S;
-    this.dead = false;
+    this.deadLooks = 0;
     this.silentLooks = 0;
     this.deps.health();
   }
@@ -113,11 +118,11 @@ export class MicWatch {
     if (!health) return;
     this.deps.report("mic", healthText(health));
     if (health.frames === 0) {
-      this.dead = true;
+      this.deadLooks += 1;
       this.deps.report("mic.dead", `audio=${health.audio}`);
-      this.deps.revive(health);
-    } else if (this.dead) {
-      this.dead = false;
+      this.deps.revive(health, this.deadLooks);
+    } else if (this.deadLooks > 0) {
+      this.deadLooks = 0;
       this.deps.recovered();
     }
     this.silentLooks = health.frames > 0 && health.peak === 0 ? this.silentLooks + 1 : 0;

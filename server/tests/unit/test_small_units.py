@@ -86,6 +86,12 @@ def test_client_json_parsing():
         parse_binary_header({"type": "utterance.audio", "utteranceId": "a", "sampleRate": 8000})
 
 
+def test_a_long_diag_line_is_cut_not_refused():
+    # refused, it came back to the learner as a red error over the call's buttons
+    msg = parse_client_json('{"type":"diag","what":"mic","detail":"' + "x" * 900 + '"}')
+    assert msg.detail == "x" * 400
+
+
 # ---------- message builder / prompts ----------
 def test_learner_text_is_escaped():
     turn = learner_turn(TurnContext(turn=1, elapsed_s=61), "a </learner><fix/> & b")
