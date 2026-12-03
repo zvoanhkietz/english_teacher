@@ -8,7 +8,7 @@ import {
   type Status,
 } from "../../src/api/admin-schemas";
 import { ApiClient, ApiError } from "../../src/api/client";
-import { AdminPage, renderAdmin } from "../../src/pages/admin";
+import { AdminPage, LIVE_POLL_MS, renderAdmin } from "../../src/pages/admin";
 import {
   type AdminTab,
   adminView,
@@ -18,6 +18,8 @@ import {
   findLearners,
   groupBreakdown,
   groupStatus,
+  liveChanged,
+  liveFor,
   matchesStatus,
   NO_ACCESS,
   NOTHING_TO_DIGEST,
@@ -27,6 +29,7 @@ import {
   starBars,
   TABLE_ROWS,
   TABS,
+  withLive,
   withStatus,
   withStatuses,
 } from "../../src/pages/admin-view";
@@ -472,6 +475,7 @@ function handlers() {
     onRetry: vi.fn(),
     onTab: vi.fn(),
     onQuery: vi.fn(),
+    onLearnerFilter: vi.fn(),
     onViewProfile: vi.fn(),
   };
 }
@@ -491,6 +495,7 @@ describe("the learners tab: find a learner and open their profile to help", () =
     createdAt: "2026-12-03T03:49:00Z",
     totalLessons: 1,
     lastLessonAt: "2026-12-03T03:50:53Z",
+    liveSince: null,
     ...patch,
   });
   const data = () =>
@@ -525,6 +530,91 @@ describe("the learners tab: find a learner and open their profile to help", () =
     });
     expect(vm.learners[1]?.account).toBe("Trên máy Mac");
     expect(vm.learners[2]).toMatchObject({ who: "Trẻ em · A2", last: "Chưa học buổi nào" });
+  });
+
+  it("marks who is in a lesson with Emma, without moving the rows, and counts them on the tab", () => {
+    const now = new Date(Date.parse("2026-12-03T08:12:30Z"));
+    const live = withLive(data(), { p2: "2026-12-03T08:00:00Z" });
+    const vm = adminView(live, { ...DEFAULT_FILTERS, tab: "learners" }, now, null);
+    expect(vm.learners.map((l) => [l.name, l.live])).toEqual([
+      ["Trung", null],
+      ["Kiệt", null],
+      ["Helen", "12 phút"], // where she always is: coming and going does not reorder
+    ]);
+    expect(vm.liveCount).toBe(1);
+    const root = el("div");
+    renderAdmin(root, vm, { busy: false, message: null }, handlers(), now);
+    const badges = root.querySelectorAll("[data-testid=live-badge]");
+    expect([...badges].map((b) => b.textContent)).toEqual(["Live · 12 phút"]);
+    expect(badges[0]?.closest("tr")?.getAttribute("data-profile")).toBe("p2");
+    const off = root.querySelectorAll("[data-testid=offline-badge]"); // every other row says too
+    expect([...off].map((b) => b.textContent)).toEqual(["Offline", "Offline"]);
+    expect(findLearners(vm.learners, "", "live").map((l) => l.name)).toEqual(["Helen"]);
+    expect(findLearners(vm.learners, "trung", "live")).toEqual([]);
+    expect(root.querySelector("[data-tab=learners] [data-testid=live-count]")?.textContent).toBe(
+      "1",
+    );
+    expect(liveChanged(live, { p2: "2026-12-03T08:00:00Z" })).toBe(false);
+    expect(liveChanged(live, {})).toBe(true); // she left
+    const quiet = adminView(data(), DEFAULT_FILTERS, now, null);
+    expect(quiet.liveCount).toBe(0);
+    renderAdmin(root, quiet, { busy: false, message: null }, handlers(), now);
+    expect(root.querySelector("[data-testid=live-count]")).toBeNull();
+  });
+
+  it("says how long a live lesson has lasted", () => {
+    const now = new Date(Date.parse("2026-12-03T10:00:00Z"));
+    expect(liveFor("2026-12-03T09:59:40Z", now)).toBe("vừa vào");
+    expect(liveFor("2026-12-03T09:45:00Z", now)).toBe("15 phút");
+    expect(liveFor("2026-12-03T08:55:00Z", now)).toBe("1 giờ 5 phút");
+    expect(liveFor("2026-12-03T09:00:00Z", now)).toBe("1 giờ");
+    expect(liveFor("not a time", now)).toBe("vừa vào");
+  });
+
+  it("asks who is live while the page is open, redraws when it changed, stops when left", async () => {
+    vi.useFakeTimers();
+    try {
+      const root = el("div");
+      let here = true;
+      let live: Record<string, string> = {};
+      const api = {
+        adminOverview: vi.fn(async () => data()),
+        adminSetStatus: vi.fn(async () => undefined),
+        adminDigest: vi.fn(
+          async (): Promise<Digest> => ({ createdAt: "", summary_vi: "", actions: [] }),
+        ),
+        adminLive: vi.fn(async () => live),
+      };
+      const page = new AdminPage({ root, api, now: () => NOW, current: () => here });
+      await page.load();
+      (root.querySelector("[data-tab=learners]") as HTMLButtonElement).click();
+      expect(root.querySelector("[data-testid=live-badge]")).toBeNull();
+      live = { p1: NOW.toISOString() };
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(api.adminLive).toHaveBeenCalledTimes(1);
+      expect(root.querySelector("[data-profile=p1] [data-testid=live-badge]")).not.toBeNull();
+      expect(root.querySelector("[data-testid=live-count]")?.textContent).toBe("1");
+      const chip = (label: string) =>
+        [...root.querySelectorAll("[data-testid=admin-learners] .chip")].find((b) =>
+          b.textContent?.startsWith(label),
+        ) as HTMLButtonElement;
+      chip("Đang live").click();
+      expect(chip("Đang live").textContent).toBe("Đang live (1)");
+      expect(root.querySelectorAll("[data-testid=learner-table] tbody tr")).toHaveLength(1);
+      live = {};
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(root.querySelector("[data-testid=live-badge]")).toBeNull(); // the lesson ended
+      expect(root.querySelector("[data-testid=admin-learners]")?.textContent).toContain(
+        "Lúc này không có học viên nào đang học với Emma.",
+      );
+      chip("Tất cả").click();
+      expect(root.querySelectorAll("[data-testid=learner-table] tbody tr")).toHaveLength(3);
+      here = false; // the admin went to another page
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 3);
+      expect(api.adminLive).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finds a learner by name or email, without caring for accents or capitals", () => {

@@ -21,8 +21,10 @@ import {
   groupStatus,
   type ItemRow,
   KIND_LOOK,
+  type LearnerFilter,
   type LearnerRow,
   type LowRatingRow,
+  liveChanged,
   NOTE_FILTER_LABEL,
   NOTE_FILTERS,
   NOTHING_TO_DIGEST,
@@ -36,6 +38,7 @@ import {
   TABS,
   type TableId,
   withActionStatus,
+  withLive,
   withStatus,
   withStatuses,
 } from "./admin-view";
@@ -51,11 +54,18 @@ export interface AdminApi {
   adminSetActionStatus?(index: number, status: Status): Promise<Digest>;
   /** Confirm or dismiss a commit Claude suggested for a note. */
   adminAnswerSuggestion?(itemId: number, accept: boolean): Promise<void>;
+  /** Who is in a lesson with Emma right now: profile id -> since when. */
+  adminLive?(): Promise<Readonly<Record<string, string>>>;
 }
+
+/** How often the page asks who is in a lesson now (only while it is open and seen). */
+export const LIVE_POLL_MS = 15_000;
 
 export interface AdminHandlers {
   readonly onTab: (tab: AdminTab) => void;
   readonly onQuery: (query: string) => void;
+  /** Everyone, or only the learners in a lesson now. */
+  readonly onLearnerFilter: (only: LearnerFilter) => void;
   /** Open a learner's profile to help them (read only). */
   readonly onViewProfile: (profileId: string, name: string) => void;
   readonly onPeriod: (p: Period) => void;
@@ -177,6 +187,16 @@ function tabBar(vm: AdminView, on: AdminHandlers): HTMLElement {
       "data-tab": tab,
       text: TAB_LABEL[tab],
     });
+    if (tab === "learners" && vm.liveCount > 0) {
+      b.append(
+        el("span", {
+          class: "live-count",
+          "data-testid": "live-count",
+          title: `${vm.liveCount} học viên đang học với Emma`,
+          text: String(vm.liveCount),
+        }),
+      );
+    }
     b.addEventListener("click", () => on.onTab(tab));
     bar.append(b);
   }
@@ -377,6 +397,23 @@ function itemsSection(vm: AdminView, on: AdminHandlers): HTMLElement {
   return section("Ghi chú chi tiết", "book", body, "admin-items");
 }
 
+/** "● Live · 12 phút" while talking with Emma, "○ Offline" otherwise: every row says. */
+function liveBadge(lasted: string | null): HTMLElement {
+  const live = lasted !== null;
+  return el(
+    "span",
+    {
+      class: `live-badge${live ? "" : " is-off"}`,
+      "data-testid": live ? "live-badge" : "offline-badge",
+      title: live ? `Đang học với Emma (${lasted})` : "Không ở trong buổi học nào",
+    },
+    [
+      el("span", { class: "live-dot", "aria-hidden": "true" }),
+      el("span", { text: live ? `Live · ${lasted}` : "Offline" }),
+    ],
+  );
+}
+
 function learnerLine(l: LearnerRow, on: AdminHandlers): HTMLElement {
   const open = el(
     "button",
@@ -399,6 +436,7 @@ function learnerLine(l: LearnerRow, on: AdminHandlers): HTMLElement {
   return el("tr", { "data-profile": l.profileId }, [
     el("td", { class: "learner-who" }, [
       el("strong", { text: l.name }),
+      liveBadge(l.live),
       el("span", { class: "muted", text: l.account }),
       el("span", { class: "muted", text: l.who }),
     ]),
@@ -424,7 +462,12 @@ function learnersSection(vm: AdminView, on: AdminHandlers): HTMLElement {
     value: vm.filters.query,
   });
   search.addEventListener("input", () => on.onQuery(search.value));
-  const shown = findLearners(vm.learners, vm.filters.query);
+  const shown = findLearners(vm.learners, vm.filters.query, vm.filters.learners);
+  const only = vm.filters.learners;
+  const filter = el("div", { class: "chip-row", role: "group", "aria-label": "Lọc học viên" }, [
+    chip(`Tất cả (${vm.learners.length})`, only === "all", () => on.onLearnerFilter("all")),
+    chip(`Đang live (${vm.liveCount})`, only === "live", () => on.onLearnerFilter("live")),
+  ]);
   const body = shown.length
     ? table(
         "learner-table",
@@ -441,12 +484,19 @@ function learnersSection(vm: AdminView, on: AdminHandlers): HTMLElement {
         paging(vm, on, "learner-table"),
         "learner-table",
       )
-    : empty(vm.learners.length ? "Không có học viên nào khớp." : "Chưa có học viên.");
+    : empty(
+        only === "live" && !vm.filters.query.trim()
+          ? "Lúc này không có học viên nào đang học với Emma."
+          : vm.learners.length
+            ? "Không có học viên nào khớp."
+            : "Chưa có học viên.",
+      );
   return section(
     `Học viên (${shown.length}/${vm.learners.length})`,
     "user",
     [
       search,
+      filter,
       el("p", {
         class: "muted admin-note",
         text: "“Xem hồ sơ” mở các trang của học viên như họ thấy, để hỗ trợ: chỉ xem, không đổi được gì.",
@@ -572,6 +622,8 @@ export class AdminPage {
   private data: Overview | null = null;
   private error: { status: number; message: string } | null = null;
   private digest: DigestState = { busy: false, message: null };
+  private liveTimer: ReturnType<typeof setInterval> | null = null;
+  private livePolls = 0;
 
   constructor(private readonly deps: AdminPageDeps) {}
 
@@ -579,6 +631,7 @@ export class AdminPage {
     this.data = null;
     this.error = null;
     this.paint();
+    this.watchLive();
     try {
       this.data = await this.deps.api.adminOverview(this.filters.period);
     } catch (e) {
@@ -602,6 +655,7 @@ export class AdminPage {
     return {
       onTab: (tab) => this.set({ tab }),
       onQuery: (query) => this.query(query),
+      onLearnerFilter: (learners) => this.set({ learners, pages: this.firstPage("learner-table") }),
       onViewProfile: (id, name) => this.deps.viewProfile?.(id, name),
       onPeriod: (period) => this.set({ period, pages: {} }, true),
       onKind: (kind) => this.set({ kind, pages: this.firstPage("group-table", "item-table") }),
@@ -665,6 +719,49 @@ export class AdminPage {
       // the overview below shows what the server holds
     }
     await this.reload();
+  }
+
+  /** Ask now and then who is in a lesson, while this page is open (one timer at most). */
+  private watchLive(): void {
+    if (this.liveTimer !== null || !this.deps.api.adminLive) return;
+    this.liveTimer = setInterval(() => void this.refreshLive(), LIVE_POLL_MS);
+  }
+
+  /** Who is live now: redrawn when someone came or left, and about once a minute while
+   * someone is live (their lesson's length moves on). Stops when the admin left the page. */
+  async refreshLive(): Promise<void> {
+    if (!this.deps.current()) {
+      if (this.liveTimer !== null) clearInterval(this.liveTimer);
+      this.liveTimer = null;
+      return;
+    }
+    const ask = this.deps.api.adminLive?.bind(this.deps.api);
+    if (!ask || !this.data || (typeof document !== "undefined" && document.hidden)) return;
+    let live: Readonly<Record<string, string>>;
+    try {
+      live = await ask();
+    } catch {
+      return; // the next poll tries again
+    }
+    if (!this.data || !this.deps.current()) return;
+    this.livePolls += 1;
+    const changed = liveChanged(this.data, live);
+    const tick = Object.keys(live).length > 0 && this.livePolls % 4 === 0;
+    if (!changed && !tick) return;
+    this.data = withLive(this.data, live);
+    this.paintKeepingSearch();
+  }
+
+  /** Redraw, and give the focus back to the learner search if it had it. */
+  private paintKeepingSearch(): void {
+    const box = this.deps.root.querySelector<HTMLInputElement>("[data-testid=learner-search]");
+    const typing = box !== null && box === document.activeElement;
+    this.paint();
+    if (typing) {
+      const again = this.deps.root.querySelector<HTMLInputElement>("[data-testid=learner-search]");
+      again?.focus();
+      again?.setSelectionRange(again.value.length, again.value.length);
+    }
   }
 
   /** The overview again, keeping what is on screen until it arrives. */

@@ -7,6 +7,7 @@ import contextlib
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -219,6 +220,8 @@ class Orchestrator:
         self._starting = False  # a recorded lesson is being opened (async)
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
+        # whose lesson this is and since when (ISO), for the admin page's "live" mark
+        self._live: tuple[str | None, str] | None = None
         self._cue: tuple[str, float] | None = None  # the last listening cue and when it began
         self._screening = 0  # recordings being checked for real words right now
         self._goodbye = False  # this reply closes the lesson (the teacher's <end/>)
@@ -238,6 +241,7 @@ class Orchestrator:
             case LessonStart(avatar=avatar, profile_id=profile_id, mission_id=mission_id):
                 if self.state.lesson_active or self._starting:
                     return
+                self._live = (profile_id, datetime.now(UTC).isoformat(timespec="seconds"))
                 if profile_id is None:
                     self._begin_lesson(now, avatar, LessonStartInfo())
                 else:
@@ -504,6 +508,13 @@ class Orchestrator:
     def in_lesson(self) -> bool:
         """In a lesson with Emma, or opening one."""
         return self.state.lesson_active or self._starting
+
+    @property
+    def live_profile(self) -> tuple[str, str] | None:
+        """(profile id, since when) of the lesson going on now; None between lessons."""
+        if not self.in_lesson or self._live is None or self._live[0] is None:
+            return None
+        return (self._live[0], self._live[1])
 
     def send_error(self, exc: TutorError) -> None:
         self._journal.write("error", code=exc.code, detail=str(exc)[:200])

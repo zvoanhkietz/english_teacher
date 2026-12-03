@@ -775,3 +775,70 @@
 .admin-card {
   scroll-margin-top: 12px;
 }
+
+/* ---------- "● Live · 12 phút": in a lesson with Emma right now ---------- */
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bad);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent);
+  animation: live-pulse 1.6s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* the number of learners live, on the "Học viên" tab */
+.live-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+/* not in a lesson: the same mark, grey and still */
+.live-badge.is-off {
+  background: color-mix(in srgb, var(--muted, #888) 12%, transparent);
+  color: var(--muted, #888);
+  font-weight: 600;
+}
+
+.live-badge.is-off .live-dot {
+  background: transparent;
+  border: 1.5px solid currentColor;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}

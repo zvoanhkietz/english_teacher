@@ -137,6 +137,31 @@ def test_the_grader_notes_reach_the_admin_page_and_can_be_closed(client, token):
     assert missing.status_code == 422
 
 
+class _InLesson:
+    def __init__(self, profile_id):
+        self.in_lesson = True
+        self.live_profile = (profile_id, "2026-12-03T08:00:00+00:00")
+
+
+def test_the_admin_sees_who_is_in_a_lesson_right_now(client, token):
+    lan = as_user(token, "lan@example.com")
+    profile_id, _ = lesson_of(client, lan, "Lan")
+    admin = as_user(token, ADMIN)
+    view = client.get("/api/admin/overview", headers=admin).json()["data"]
+    assert view["learners"][0]["liveSince"] is None
+    assert client.get("/api/admin/live", headers=admin).json()["data"] == {"live": {}}
+    conn = _InLesson(profile_id)
+    client.app.state.live.join("lan@example.com", conn)
+    try:
+        view = client.get("/api/admin/overview", headers=admin).json()["data"]
+        assert view["learners"][0]["liveSince"] == "2026-12-03T08:00:00+00:00"
+        live = client.get("/api/admin/live", headers=admin).json()["data"]["live"]
+        assert live == {profile_id: "2026-12-03T08:00:00+00:00"}
+        assert client.get("/api/admin/live", headers=lan).status_code == 404  # admin only
+    finally:
+        client.app.state.live.leave(conn)
+
+
 def test_only_the_admin_account_sees_the_admin_page(client, token):
     lan = as_user(token, "lan@example.com")
     assert client.get("/api/admin/overview", headers=lan).status_code == 404

@@ -41,3 +41,24 @@ def test_one_live_lesson_per_account_and_a_few_on_the_mac():
     assert live.refusal("minh", third) == "server_busy"
     live.leave(mac)
     assert live.refusal("kiet", phone) is None
+
+
+class Learning:
+    """A connection in a lesson for one profile (what the orchestrator reports)."""
+
+    def __init__(self, profile, since, live=True):
+        self.in_lesson = live
+        self.live_profile = (profile, since) if profile else None
+
+
+def test_who_is_learning_now_for_the_admin_page():
+    live = LiveLessons(limit=3)
+    live.join("lan", Learning("p-lan", "2026-12-03T08:00:00+00:00"))
+    live.join("lan", Learning("p-lan", "2026-12-03T07:50:00+00:00", live=False))  # ended there
+    live.join("minh", Learning("p-minh", "2026-12-03T08:05:00+00:00"))
+    live.join("kiet", Learning(None, "2026-12-03T08:06:00+00:00"))  # no profile: not listed
+    live.join("old", Conn(True))  # a connection that does not say whose lesson it is
+    assert live.learning_now() == {
+        "p-lan": "2026-12-03T08:00:00+00:00",
+        "p-minh": "2026-12-03T08:05:00+00:00",
+    }

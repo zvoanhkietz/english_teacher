@@ -106,7 +106,9 @@ async def test_she_asks_if_they_are_ready_and_claude_hears_of_it_with_their_answ
 async def test_nobody_answers_and_the_lesson_closes_without_claude(tmp_path):
     llm = FakeLlm()
     orch, journal, recorder = make(tmp_path, QUICK, llm)
+    assert orch.live_profile is None
     orch.on_json(LessonStart(type="lesson.start", profile_id="p1"))
+    assert orch.live_profile is not None and orch.live_profile[0] == "p1"  # the admin's "live"
     heard = []
     for turn_id in (1, 2, 3):  # the question, "are you there?", the goodbye
         heard += await drain(orch, lambda m: m.get("type") == "turn.end")
@@ -115,6 +117,7 @@ async def test_nobody_answers_and_the_lesson_closes_without_claude(tmp_path):
 
     await asyncio.sleep(0.05)  # the session is closed right after the screen is told
     assert llm.received == [] and llm.closed == 1
+    assert orch.live_profile is None  # the lesson is over: no longer live
     assert "Are you there?" in said(heard) and "we will meet again later" in said(heard)
     assert waits(heard) == ["ready", "bye"]
     events = written(journal)

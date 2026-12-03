@@ -81,6 +81,9 @@ export const TAB_LABEL: Readonly<Record<AdminTab, string>> = {
 };
 
 export type NoteFilter = "open" | "all" | Status;
+
+/** Which learners the learners tab lists: everyone, or those in a lesson with Emma now. */
+export type LearnerFilter = "all" | "live";
 export const NOTE_FILTERS: readonly NoteFilter[] = [
   "open",
   "new",
@@ -113,6 +116,7 @@ export interface AdminFilters {
   readonly kind: Kind | null; // null: every kind
   /** Which notes are listed: still open ("Mới" and "Đang xử lý"), all, or one status. */
   readonly status: NoteFilter;
+  readonly learners: LearnerFilter;
   /** The page each table is on (1 when it is not here). */
   readonly pages: Readonly<Partial<Record<TableId, number>>>;
 }
@@ -123,6 +127,7 @@ export const DEFAULT_FILTERS: AdminFilters = {
   period: 30,
   kind: null,
   status: "open",
+  learners: "all",
   pages: {},
 };
 
@@ -179,6 +184,8 @@ export interface LearnerRow {
   readonly issues: readonly string[];
   /** What Claude cost for this learner in the period, if known ("$0.42"). */
   readonly cost: string;
+  /** In a lesson with Emma right now: for how long ("12 phút", "vừa vào"); null: not now. */
+  readonly live: string | null;
   /** Lower-case, without accents: what the search looks in. */
   readonly haystack: string;
 }
@@ -196,6 +203,8 @@ export interface AdminView {
   /** How many notes each filter chip would list. */
   readonly noteCounts: Readonly<Record<NoteFilter, number>>;
   readonly learners: readonly LearnerRow[];
+  /** How many learners are in a lesson with Emma right now. */
+  readonly liveCount: number;
   readonly digest: Digest | null;
   /** What Claude costs per learner; null from a server that does not count it. */
   readonly aiUsage: AiUsage | null;
@@ -264,14 +273,44 @@ function learnerRow(card: LearnerCard, now: Date, costs: AiUsage | null): Learne
     weakest: card.weakest ? `${skill} (${card.weakest.band})` : "Chưa đo",
     issues: card.issues.slice(0, 3),
     cost: used ? `$${used.costUsd.toFixed(2)}` : "",
+    live: card.liveSince ? liveFor(card.liveSince, now) : null,
     haystack: plain(`${card.name} ${account}`),
   };
 }
 
-/** The learners the search lets through, most recently active first. */
-export function findLearners(rows: readonly LearnerRow[], query: string): LearnerRow[] {
+/** How long a lesson going on now has lasted: "vừa vào", "12 phút", "1 giờ 5 phút". */
+export function liveFor(since: string, now: Date): string {
+  const at = Date.parse(since);
+  const minutes = Number.isNaN(at) ? 0 : Math.max(0, Math.floor((now.getTime() - at) / 60_000));
+  if (minutes < 1) return "vừa vào";
+  if (minutes < 60) return `${minutes} phút`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} giờ${rest ? ` ${rest} phút` : ""}`;
+}
+
+/** The overview with who is in a lesson now, as GET /api/admin/live last said. */
+export function withLive(data: Overview, live: Readonly<Record<string, string>>): Overview {
+  return {
+    ...data,
+    learners: data.learners.map((l) => ({ ...l, liveSince: live[l.profileId] ?? null })),
+  };
+}
+
+/** Did who is live change (someone came or left)? */
+export function liveChanged(data: Overview, live: Readonly<Record<string, string>>): boolean {
+  return data.learners.some((l) => (l.liveSince ?? null) !== (live[l.profileId] ?? null));
+}
+
+/** The learners the search (and the live filter) let through, most recently active first. */
+export function findLearners(
+  rows: readonly LearnerRow[],
+  query: string,
+  only: LearnerFilter = "all",
+): LearnerRow[] {
   const wanted = plain(query.trim());
-  return rows.filter((r) => !wanted || r.haystack.includes(wanted));
+  return rows.filter(
+    (r) => (only === "all" || r.live !== null) && (!wanted || r.haystack.includes(wanted)),
+  );
 }
 
 function lowRow(r: Overview["ratings"]["low"][number], now: Date): LowRatingRow {
@@ -295,6 +334,7 @@ const EMPTY_VIEW = {
   items: [],
   noteCounts: { open: 0, new: 0, doing: 0, done: 0, ignored: 0, all: 0 },
   learners: [],
+  liveCount: 0,
   digest: null,
   aiUsage: null,
 } as const;
@@ -329,8 +369,10 @@ export function adminView(
     items: items.map((i) => itemRow(i, now, data.commitBase)),
     noteCounts: noteCounts(data.items, filters.kind),
     learners: [...data.learners]
+      // a steady order: learners coming and going live do not move the rows (filter instead)
       .sort((a, b) => (b.lastLessonAt ?? "").localeCompare(a.lastLessonAt ?? ""))
       .map((l) => learnerRow(l, now, data.aiUsage)),
+    liveCount: data.learners.filter((l) => l.liveSince !== null).length,
     digest: data.digest,
     aiUsage: data.aiUsage,
   };

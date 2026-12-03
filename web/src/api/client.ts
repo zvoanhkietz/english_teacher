@@ -7,6 +7,7 @@ import { LOCAL_ME, type Me, meSchema, SESSION_EXPIRED } from "./account-schema";
 import {
   type Digest,
   digestSchema,
+  liveSchema,
   type Overview,
   overviewSchema,
   type Rating,
@@ -122,6 +123,11 @@ export class ApiClient {
     return overviewSchema.parse(
       (await this.request("GET", `/api/admin/overview?days=${days}`)).data,
     );
+  }
+
+  /** Who is in a lesson with Emma right now (profile id -> since when). */
+  async adminLive(): Promise<Readonly<Record<string, string>>> {
+    return liveSchema.parse((await this.request("GET", "/api/admin/live")).data).live;
   }
 
   async adminSetStatus(itemId: number, status: Status): Promise<void> {

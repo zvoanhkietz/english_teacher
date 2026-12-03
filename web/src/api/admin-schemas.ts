@@ -89,8 +89,15 @@ export const learnerCardSchema = z.object({
   /** Every lesson, not only those of the period. */
   totalLessons: count,
   lastLessonAt: z.string().nullable().catch(null).default(null),
+  /** In a lesson with Emma right now, since then (ISO); null: not now. */
+  liveSince: z.string().nullable().catch(null).default(null),
 });
 export type LearnerCard = z.infer<typeof learnerCardSchema>;
+
+/** Who is in a lesson with Emma right now: profile id -> since when (GET /api/admin/live). */
+export const liveSchema = z.object({
+  live: z.record(z.string(), z.string()).catch({}).default({}),
+});
 
 export const digestSchema = z.object({
   createdAt: text,

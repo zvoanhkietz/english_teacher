@@ -132,8 +132,11 @@ def _item(i: Any, came_back: bool = False) -> dict[str, Any]:
     }
 
 
-async def _learners(service: LearnerService, v: Overview, days: int) -> list[dict[str, Any]]:
-    """One card per learner: how much they practised, how they felt, where they struggle."""
+async def _learners(
+    service: LearnerService, v: Overview, days: int, live: dict[str, str]
+) -> list[dict[str, Any]]:
+    """One card per learner: how much they practised, how they felt, where they struggle, and
+    whether they are in a lesson with Emma right now (`liveSince`)."""
     since = (service.clock() - timedelta(days=days)).isoformat()
     out = []
     for p in await service.profiles.find_all():
@@ -161,20 +164,32 @@ async def _learners(service: LearnerService, v: Overview, days: int) -> list[dic
                 "averageStars": round(sum(stars) / len(stars), 1) if stars else None,
                 "issues": [i.text_vi for i in notes[:3]],
                 "weakest": weakest,
+                "liveSince": live.get(p.id),
             }
         )
     return sorted(out, key=lambda x: (-len(x["issues"]), -x["lessons"]))
 
 
+def _live_now(request: Request) -> dict[str, str]:
+    live = getattr(request.app.state, "live", None)
+    return live.learning_now() if live is not None else {}
+
+
 @admin.get("/overview")
-async def overview(service: Service, days: Days = 30) -> dict[str, Any]:
+async def overview(request: Request, service: Service, days: Days = 30) -> dict[str, Any]:
     view = await _feedback(service).overview(days)
     data = _overview_out(view)
-    data["learners"] = await _learners(service, view, days)
+    data["learners"] = await _learners(service, view, days, _live_now(request))
     data["digest"] = await _feedback(service).latest_digest()
     data["aiUsage"] = await ai_costs(service, days)
     data["commitBase"] = _feedback(service).commit_base
     return envelope(data)
+
+
+@admin.get("/live")
+async def live_now(request: Request) -> dict[str, Any]:
+    """Who is in a lesson with Emma right now: profile id -> since when. Cheap: polled."""
+    return envelope({"live": _live_now(request)})
 
 
 @admin.patch("/feedback/{item_id}")
