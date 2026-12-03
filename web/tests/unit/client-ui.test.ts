@@ -9,7 +9,7 @@ import {
 } from "../../src/ui/captions";
 import { buildLayout } from "../../src/ui/layout";
 import { renderStatus, statusShown, statusText } from "../../src/ui/status-bar";
-import { type SocketHandlers, TutorSocket } from "../../src/ws/client";
+import { SILENT_MS, type SocketHandlers, TutorSocket } from "../../src/ws/client";
 import type { DirectChannel } from "../../src/ws/direct-link";
 
 class FakeWs {
@@ -32,7 +32,7 @@ class FakeWs {
   }
 }
 
-function socketSetup(direct?: DirectChannel) {
+function socketSetup(direct?: DirectChannel, clock = { ms: 0 }) {
   vi.stubGlobal("WebSocket", FakeWs);
   const sockets: FakeWs[] = [];
   const scheduled: (() => void)[] = [];
@@ -52,6 +52,7 @@ function socketSetup(direct?: DirectChannel) {
     fetchToken: async () => "tok",
     schedule: (fn) => scheduled.push(fn),
     direct,
+    now: () => clock.ms,
   });
   return { socket, sockets, scheduled, handlers };
 }
@@ -202,6 +203,61 @@ describe("TutorSocket", () => {
     scheduled[0]?.(); // eight seconds later
     await started;
     expect(onClose).toHaveBeenCalledWith(1006, true);
+  });
+
+  it("answers pings, and gives up a socket that stopped bringing anything", async () => {
+    const clock = { ms: 0 };
+    const { socket, sockets, scheduled, handlers } = socketSetup(undefined, clock);
+    await socket.connect(false);
+    const ws = sockets[0] as FakeWs;
+    ws.open();
+    scheduled.length = 0; // the time limits of opening
+    ws.onmessage?.({ data: '{"type":"ping"}' });
+    expect(ws.sent.at(-1)).toBe('{"type":"pong"}');
+    expect(handlers.onJson).not.toHaveBeenCalled(); // pings stay inside the socket
+    expect(scheduled).toHaveLength(1); // pinged: from now on it is watched
+
+    // heard within the time: watched on
+    clock.ms += SILENT_MS - 1000;
+    ws.onmessage?.({ data: '{"type":"turn.pending"}' });
+    scheduled.shift()?.();
+    expect(scheduled).toHaveLength(1);
+
+    // then nothing at all, though the socket never closed
+    clock.ms += SILENT_MS + 1000;
+    scheduled.shift()?.(); // looks once more a moment later
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    scheduled.shift()?.();
+    expect(handlers.onClose).toHaveBeenLastCalledWith(1006, true);
+    scheduled.pop()?.(); // the retry
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("a page thawed late is not taken for a dead socket when its messages come after all", async () => {
+    const clock = { ms: 0 };
+    const { socket, sockets, scheduled, handlers } = socketSetup(undefined, clock);
+    await socket.connect(false);
+    const ws = sockets[0] as FakeWs;
+    ws.open();
+    scheduled.length = 0;
+    ws.onmessage?.({ data: '{"type":"ping"}' });
+    clock.ms += 60_000; // the page slept
+    scheduled.shift()?.();
+    ws.onmessage?.({ data: '{"type":"ping"}' }); // what waited arrives
+    scheduled.shift()?.();
+    expect(handlers.onClose).not.toHaveBeenCalled();
+    expect(scheduled).toHaveLength(1); // watched on
+  });
+
+  it("a server that never pings is never judged by silence", async () => {
+    const { socket, sockets, scheduled } = socketSetup();
+    await socket.connect(false);
+    sockets[0]?.open();
+    scheduled.length = 0;
+    sockets[0]?.onmessage?.({ data: '{"type":"turn.pending"}' });
+    expect(scheduled).toHaveLength(0);
   });
 
   it("wakes up at once when the page comes back, instead of waiting for the next retry", async () => {

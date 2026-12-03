@@ -541,6 +541,11 @@ class Orchestrator:
         self._frame = jpeg
         self.dispatch(ev.FrameReceived(head.scene_changed))
 
+    def note_silent(self, seconds: float) -> None:
+        """The device went silent on a connection that never closed (keep_alive.py)."""
+        if self.in_lesson:
+            self._journal.write("socket.silent", seconds=round(seconds))
+
     async def close(self) -> None:
         self._early.drop()
         if self.in_lesson:

@@ -162,6 +162,12 @@ class VisionObservation(_Msg):
     looking_at_screen: bool = False
 
 
+class Pong(_Msg):
+    """The answer to the server's ping: this device still hears the server."""
+
+    type: Literal["pong"]
+
+
 class VisionFrameHeader(_Msg):
     type: Literal["vision.frame"]
     width: int = Field(gt=0, le=1920)
@@ -183,6 +189,7 @@ ClientJson = Annotated[
     | VisionOff
     | RtcAnswer
     | RtcRelay
+    | Pong
     | PlaybackSegmentEnd
     | PlaybackIdle
     | VisionObservation,
@@ -423,6 +430,13 @@ class UtteranceArrived(_Msg):
     ok: bool = True
 
 
+class Ping(_Msg):
+    """Sent every few seconds on an open socket: a device that stops hearing these knows its
+    connection died without closing (main.py keep_alive)."""
+
+    type: Literal["ping"] = "ping"
+
+
 class ErrorMsg(_Msg):
     type: Literal["error"] = "error"
     code: str
@@ -452,6 +466,7 @@ ServerMsg = (
     | RoundResult
     | PronResultMsg
     | Metrics
+    | Ping
     | ErrorMsg
 )
 

@@ -27,6 +27,7 @@ from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
 from tutor.direct_link import DirectLink, DownRoad, quiet_relay_timeouts
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
+from tutor.keep_alive import CLOSE_SILENT, Heard, keep_alive
 from tutor.learner.access import NO_COURSE, AccessService, Admission
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
@@ -50,6 +51,8 @@ from tutor.protocol import (
     IceServerOut,
     LessonGoal,
     LessonStart,
+    Ping,
+    Pong,
     Ready,
     RtcAnswer,
     RtcOffer,
@@ -377,7 +380,18 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
             inbox.offer_relay = offer_relay
             invite()
             inbox.reinvite = invite
-        await _reader(socket, orch, gate, inbox)
+        host = asyncio.current_task()
+        if host is not None:
+            side.append(asyncio.create_task(_let_go_when_silent(socket, orch, inbox, host)))
+        try:
+            inbox.reading = True
+            await _reader(socket, orch, gate, inbox)
+            inbox.reading = False
+        except asyncio.CancelledError:
+            inbox.reading = False
+            if not inbox.let_go or host is None:
+                raise
+            host.uncancel()  # cancelled by _let_go_when_silent: an ordinary end
     finally:
         app.state.live.leave(orch)
         writer.cancel()
@@ -429,6 +443,9 @@ class LessonGate:
         return await access.admit(profile, start.mission_id)
 
 
+# a silent device's socket is closed politely, but its answer is not waited for long
+SILENT_CLOSE_WAIT_S = 2.0
+
 # connection states in which the direct path will not carry anything any more
 DIRECT_GONE = frozenset({"failed", "closed", "disconnected"})
 
@@ -454,8 +471,12 @@ class Inbox:
             maxsize=DIRECT_QUEUE_MAX
         )
         self._closing: set[asyncio.Task[None]] = set()
+        self.heard = Heard()  # by either road (keep_alive.py)
+        self.let_go = False  # set when it went silent and the connection is being dropped
+        self.reading = False  # its reader is waiting for messages (only then may it be cut)
 
     async def handle(self, text: str | None, data: bytes | None, via: str = "socket") -> None:
+        self.heard.hear()
         async with self._turn:
             try:
                 await self._handle(text, data, via)
@@ -472,6 +493,9 @@ class Inbox:
         if text is None:
             return
         msg = parse_client_json(text)
+        if isinstance(msg, Pong):
+            self.heard.hear(pong=True)
+            return
         if isinstance(msg, RtcAnswer):
             if self.link is not None:
                 await self.link.accept(msg.sdp)
@@ -530,6 +554,21 @@ class Inbox:
         while True:
             text, data = await self._direct.get()
             await self.handle(text, data, via="direct")
+
+
+async def _let_go_when_silent(
+    socket: WebSocket, orch: Orchestrator, inbox: Inbox, host: asyncio.Task[None]
+) -> None:
+    """Ping the device; once it has gone silent on a connection that never closed
+    (keep_alive.py), stop reading it, so its lesson ends and is saved like any other."""
+    seconds = await keep_alive(lambda: orch.send(Ping()), inbox.heard)
+    log.warning("ws.silent", seconds=round(seconds), in_lesson=orch.in_lesson)
+    orch.note_silent(seconds)
+    inbox.let_go = True
+    with contextlib.suppress(Exception):
+        await asyncio.wait_for(socket.close(code=CLOSE_SILENT), SILENT_CLOSE_WAIT_S)
+    if inbox.reading:
+        host.cancel()  # its reader still waits on a socket that will never answer
 
 
 async def _reader(

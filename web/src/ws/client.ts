@@ -29,15 +29,29 @@ export interface SocketDeps {
   readonly now?: () => number;
 }
 
-/** Sent on the socket itself, always: they set the connection up. */
-const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set(["hello", "rtc.answer", "rtc.relay"]);
+/** Sent on the socket itself, always: they set the connection up, or show that it still works. */
+const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set([
+  "hello",
+  "rtc.answer",
+  "rtc.relay",
+  "pong",
+]);
 
 /** Close codes the server uses for permanent refusals: never retry those. */
 const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help
 /** A phone just woken up can leave a request or a socket hanging forever: give up and retry. */
 export const TOKEN_TIMEOUT_MS = 8000;
 export const OPEN_TIMEOUT_MS = 10000;
-
+/**
+ * A lossy line can stall a socket so that nothing arrives while it never closes (2026-12-03: a
+ * lesson sat frozen for 15 minutes). The server pings every 5 s (server keep_alive.py): heard
+ * nothing for this long, the socket is given up and a new one opened. Checked only once a ping
+ * came, so an older server that never pings is not taken for a dead one.
+ */
+export const SILENT_MS = 15000;
+const SILENT_CHECK_MS = 5000;
+/** A page just thawed may run this check before the messages that waited: look once more. */
+const SILENT_CONFIRM_MS = 2000;
 function within<T>(work: Promise<T>, ms: number, schedule: SocketDeps["schedule"]): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     schedule(() => reject(new Error("timed out")), ms);
@@ -52,6 +66,9 @@ export class TutorSocket {
   private headphones = false;
   /** Bumped on every new attempt: callbacks of an older attempt do nothing. */
   private generation = 0;
+  /** When this socket last brought anything (ms, `now`), and whether it was ever pinged. */
+  private lastHeard = 0;
+  private pinged = false;
 
   private readonly audio: AudioOrder;
 
@@ -97,6 +114,8 @@ export class TutorSocket {
     ws.onopen = () => {
       if (this.ws !== ws) return;
       this.attempts = 0;
+      this.pinged = false;
+      this.lastHeard = this.now();
       this.sendJson({
         type: "hello",
         clientVersion: CLIENT_VERSION,
@@ -107,7 +126,9 @@ export class TutorSocket {
       this.handlers.onOpen();
     };
     ws.onmessage = (event: MessageEvent) => {
-      if (this.ws === ws) this.onMessage(event.data);
+      if (this.ws !== ws) return;
+      this.lastHeard = this.now();
+      this.onMessage(event.data);
     };
     ws.onclose = (event: CloseEvent) => {
       if (this.ws === ws) this.onClose(event.code);
@@ -168,10 +189,42 @@ export class TutorSocket {
     if (this.ws) this.drop(this.ws);
   }
 
+  private now(): number {
+    return (this.deps.now ?? (() => performance.now()))();
+  }
+
+  private onPing(): void {
+    this.sendJson({ type: "pong" });
+    if (this.pinged || !this.ws) return;
+    this.pinged = true; // this server pings: from now on its silence means a dead socket
+    this.watch(this.ws);
+  }
+
+  /** Every few seconds while this socket is the current one: is it still heard? */
+  private watch(ws: WebSocket): void {
+    this.deps.schedule(() => {
+      if (this.ws !== ws) return; // replaced or closed meanwhile
+      if (this.now() - this.lastHeard < SILENT_MS) {
+        this.watch(ws);
+        return;
+      }
+      this.deps.schedule(() => {
+        if (this.ws !== ws) return;
+        if (this.now() - this.lastHeard < SILENT_MS) {
+          this.watch(ws); // what waited behind a thawed page came after all
+          return;
+        }
+        this.drop(ws); // it never closed by itself: give it up and connect anew
+        this.onClose(1006);
+      }, SILENT_CONFIRM_MS);
+    }, SILENT_CHECK_MS);
+  }
+
   private onMessage(data: unknown): void {
     if (typeof data === "string") {
       const msg = parseServerJson(data);
-      if (msg) this.handlers.onJson(msg);
+      if (msg?.type === "ping") this.onPing();
+      else if (msg) this.handlers.onJson(msg);
       else this.handlers.onBadMessage();
       return;
     }

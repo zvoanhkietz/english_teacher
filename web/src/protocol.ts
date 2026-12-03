@@ -84,6 +84,8 @@ const serverJson = z.discriminatedUnion("type", [
   // a recording arrived (`ok` false: unreadable, send it again as raw samples)
   z.object({ type: z.literal("utterance.received"), utteranceId: z.string(), ok: z.boolean() }),
   z.object({ type: z.literal("turn.end"), turnId: z.number().int(), interrupted: z.boolean() }),
+  // every few seconds: the connection is alive (answered with a pong; ws/client.ts)
+  z.object({ type: z.literal("ping") }),
   z.object({ type: z.literal("lesson.saved"), lessonId: z.string() }),
   z.object({ type: z.literal("lesson.report_ready"), lessonId: z.string() }),
   z.object({
@@ -166,6 +168,8 @@ export type ClientJson =
   | { type: "rtc.answer"; sdp: string }
   /** The socket is slow and the direct path did not open: offer it again with the relay. */
   | { type: "rtc.relay" }
+  /** The answer to the server's ping (ws/client.ts). */
+  | { type: "pong" }
   | { type: "lesson.start"; avatar?: string; profileId?: string; missionId?: string }
   | { type: "lesson.end" }
   | { type: "speech.started" }
