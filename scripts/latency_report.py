@@ -48,6 +48,9 @@ ORDER = (
     "first_kb",
 )
 _PAIR = re.compile(r"(\w+)=(\S+)")
+# how often she began too early (to watch the turn-taking rules): her reply cancelled before a
+# word was heard because they went on, and the learner speaking over her
+COUNTED = ("teacher.reply", "teacher.cancel", "barge_in")
 
 Samples = dict[str, list[float]]
 
@@ -117,6 +120,8 @@ def read_lesson(path: Path, samples: Samples) -> None:
         elif kind == "teacher.reply":
             for name in SERVER_FIELDS:
                 add(samples, name, number(entry.get(name)) if entry.get(name) is not None else None)
+        if kind in COUNTED:
+            add(samples, f"#{kind}", 1.0)
 
 
 def collect(paths: list[Path]) -> Samples:
@@ -129,13 +134,21 @@ def collect(paths: list[Path]) -> Samples:
 def report(samples: Samples, lessons: int) -> str:
     out = [f"{lessons} buổi học", f"{'khâu':<16}{'n':>6}{'p50':>9}{'p90':>9}"]
     names = [n for n in ORDER if n in samples]
-    names += sorted(n for n in samples if n not in ORDER)  # by road
+    names += sorted(n for n in samples if n not in ORDER and not n.startswith("#"))  # by road
     for name in names:
         values = samples[name]
         p50, p90 = percentile(values, 0.5), percentile(values, 0.9)
         out.append(f"{name:<16}{len(values):>6}{p50:>9.0f}{p90:>9.0f}")
     if len(out) == 2:
         out.append("(chưa có số đo nào)")
+    replies = len(samples.get("#teacher.reply", []))
+    if replies:
+        cancelled = len(samples.get("#teacher.cancel", []))
+        spoken_over = len(samples.get("#barge_in", []))
+        out.append(
+            f"mỗi 100 câu trả lời: huỷ vì học viên nói tiếp {100 * cancelled / replies:.1f}, "
+            f"học viên nói chen lúc Emma nói {100 * spoken_over / replies:.1f}"
+        )
     return "\n".join(out)
 
 

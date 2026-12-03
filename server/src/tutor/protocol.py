@@ -93,6 +93,13 @@ class RtcAnswer(_Msg):
     sdp: str = Field(max_length=20_000)
 
 
+class RtcRelay(_Msg):
+    """The socket is slow and the direct path did not open: offer it again with the TURN relay
+    (only then: the relay is the one road that costs, turn.py)."""
+
+    type: Literal["rtc.relay"]
+
+
 class VisionOff(_Msg):
     """The learner turned the camera off: forget the last photo."""
 
@@ -161,6 +168,7 @@ ClientJson = Annotated[
     | UiChat
     | VisionOff
     | RtcAnswer
+    | RtcRelay
     | PlaybackSegmentEnd
     | PlaybackIdle
     | VisionObservation,

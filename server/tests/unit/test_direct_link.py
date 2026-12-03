@@ -242,3 +242,22 @@ def test_straight_over_the_internet_first_when_public_addresses_are_allowed():
     assert "127.0.0.1" not in kept and "typ prflx" not in kept
     assert candidate_kinds(kept) == "host:4 relay:1 srflx:1"
     assert private_or_relay(SDP, public=False) == private_or_relay(SDP)  # hidden: the default
+
+
+async def test_the_relay_is_offered_only_when_asked_once_and_the_direct_path_is_not_open():
+    from tutor.main import Inbox
+
+    class Link:
+        def __init__(self, state):
+            self.state = state
+
+    asked = []
+    inbox = Inbox(orch=None, gate=None)
+    inbox.offer_relay = lambda: (asked.append(1), setattr(inbox, "offer_relay", None))
+    inbox.link = Link("connected")
+    await inbox.handle('{"type": "rtc.relay"}', None)
+    assert asked == []  # the direct path works: no need to pay for the relay
+    inbox.link = Link("failed")
+    await inbox.handle('{"type": "rtc.relay"}', None)
+    await inbox.handle('{"type": "rtc.relay"}', None)  # asked again: not offered twice
+    assert asked == [1]

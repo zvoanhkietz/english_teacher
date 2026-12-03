@@ -442,6 +442,31 @@ describe("App", () => {
     expect(layout.status.textContent).not.toBe("Đường truyền chậm…");
   });
 
+  it("asks for the paid relay only when the socket is slow and the direct path did not open", async () => {
+    const createPeer = () => ({}) as RTCPeerConnection; // never opens here
+    const { ws, open, mic, layout } = setup({ createPeer });
+    await open();
+    ws().server({ type: "ready", models: {}, opus: true });
+    layout.startButton.click();
+    await flush();
+    vi.useFakeTimers();
+    const relayAsks = () =>
+      ws()
+        .json()
+        .filter((m) => m.type === "rtc.relay").length;
+    mic().onSpeechStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    vi.advanceTimersByTime(1900);
+    expect(relayAsks()).toBe(0); // not slow yet
+    vi.advanceTimersByTime(200);
+    expect(relayAsks()).toBe(1);
+    ws().server({ type: "utterance.received", utteranceId: "id-1", ok: true });
+    mic().onSpeechStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    vi.advanceTimersByTime(2100); // slow again: asked once per connection
+    expect(relayAsks()).toBe(1);
+  });
+
   it("sends finished utterances as binary frames", async () => {
     const { layout, ws, open, mic } = setup();
     await open();

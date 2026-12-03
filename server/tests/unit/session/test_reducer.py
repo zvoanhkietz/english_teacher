@@ -93,7 +93,8 @@ def test_low_score_waits_and_starts_force_timer():
     )
     assert not of(effects, fx.RunTeacherTurn)
     assert fx.SendClient(TurnPending()) in effects
-    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, 1.2) in effects
+    # a whole sentence under its threshold waits the shorter time (TurnRules.low_score_wait_s)
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.low_score_wait_s) in effects
 
 
 def test_learner_continues_then_whole_turn_committed():
@@ -529,7 +530,7 @@ def test_low_score_and_mid_sentence_waits_the_longer_time():
         ev.SttDone("u1", stt("I work at a bank.")),
         ev.TurnScored(("u1",), 0.005),
     )
-    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.force_commit_s) in effects
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.low_score_wait_s) in effects
 
 
 def timed(*times: float) -> tuple:
@@ -563,3 +564,33 @@ def test_an_event_turn_has_no_speech_to_measure():
     state, effects = run(SessionState(rules=TurnRules()), ev.LessonStarted(now=100.0))
     greeting = of(effects, fx.RunTeacherTurn)[0]
     assert greeting.learner_speech is None and greeting.utterance_ids == ()
+
+
+def test_a_whole_sentence_is_trusted_from_a_lower_score_short_and_dangling_ones_are_not():
+    # Smart Turn hardly told these learners' finished sentences from paused ones (journals
+    # 2026-12-01..03): a whole sentence counts as finished from 0.30, and waits 0.6 s below it
+    def scored(text, p):
+        return run(
+            started(),
+            ev.UtteranceReceived("u1", 2.0, 110.0),
+            ev.SttDone("u1", stt(text)),
+            ev.TurnScored(("u1",), p),
+        )
+
+    state, effects = scored("Yesterday I took care of my son.", 0.35)
+    assert of(effects, fx.RunTeacherTurn)  # answered at once (it waited 1.2 s before)
+    _, effects = scored("Yesterday I took care of my son.", 0.1)
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.low_score_wait_s) in effects
+    _, effects = scored("I like dogs", 0.35)  # three words or fewer: the old rules
+    assert not of(effects, fx.RunTeacherTurn)
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.force_commit_s) in effects
+    _, effects = scored("Yesterday I went to the", 0.35)  # dangling: the long wait
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, state.rules.unfinished_wait_s) in effects
+    old = replace(state.rules, normal_complete_threshold=0.65, low_score_wait_s=1.2)
+    _, effects = run(
+        replace(started(), rules=old),
+        ev.UtteranceReceived("u1", 2.0, 110.0),
+        ev.SttDone("u1", stt("Yesterday I took care of my son.")),
+        ev.TurnScored(("u1",), 0.35),
+    )
+    assert fx.StartTimer(fx.FORCE_COMMIT_TIMER, 1.2) in effects  # settings bring the old rules back

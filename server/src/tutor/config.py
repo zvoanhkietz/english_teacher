@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # straight over the internet first when away from home (each side then learns the other's
     # public address), the TURN relay only when that fails; false: always the relay away
     direct_public: bool = True
+    # when the TURN relay is offered: "socket_slow" (the default) only once a device's socket
+    # turned slow and the direct path had not opened (straight, then the socket, then the paid
+    # relay); "always" with every offer
+    turn_when: Literal["socket_slow", "always"] = "socket_slow"
     turn_key_id: str = ""
     turn_key_token: SecretStr | None = None
     turn_ttl_s: int = Field(default=3600, ge=300, le=86400)
@@ -99,6 +103,10 @@ class Settings(BaseSettings):
     # journals (3 lessons, 56 low-score turns): ~1 in 4 continue, mostly before the score is
     # even in (that cancels this wait); later continuations merge via cancel-and-resend
     force_commit_silence_s: float = 1.2
+    # a whole sentence (not short, not dangling): finished from this score, and this much
+    # waited after a lower one (session/state.py TurnRules); 0.65 and 1.2 give the old rules
+    normal_turn_threshold: float = Field(default=0.30, ge=0.0, le=1.0)
+    low_score_wait_s: float = Field(default=0.6, ge=0.2, le=3.0)
     silence_nudge_s: float = 10.0
     max_silence_nudges: int = 2
     # Emma opens with "Are you ready to start?" in fixed words; Claude is asked nothing until

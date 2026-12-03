@@ -119,8 +119,9 @@ def test_carrying_on_after_the_cue_is_a_normal_turn():
 
 def test_a_finished_sentence_gets_no_cue_however_unsure_smart_turn_is():
     for score in (0.5, 0.006):  # Smart Turn scores long learner sentences very low too
-        state, _ = said(started(), "u1", "I deployed them on AWS.", 110.0, score)
-        _, effects = run(state, ev.ForceEnd())
+        state, first = said(started(), "u1", "I deployed them on AWS.", 110.0, score)
+        _, then = run(state, ev.ForceEnd())  # 0.5 is already enough for a whole sentence
+        effects = (*first, *then)
         assert of(effects, fx.RunTeacherTurn) and not of(effects, fx.SpeakCue)
 
 
@@ -219,10 +220,10 @@ def test_saying_the_sentence_she_gave_gets_no_cue():
 def test_time_spent_recognising_the_words_counts_as_waiting():
     state = started()
     state, _ = run(state, ev.UtteranceReceived("u1", 2.0, 110.0))
-    state, _ = run(state, ev.SttDone("u1", stt("I work in a bank."), 110.75))
-    # unsure score 0.85 s after the recording arrived: 1.2 s in all, so 0.35 s more
-    state, effects = run(state, ev.TurnScored(("u1",), 0.05, 110.85))
-    assert force_wait(effects) == [0.35]
+    state, _ = run(state, ev.SttDone("u1", stt("I work in a bank."), 110.25))
+    # unsure score 0.3 s after the recording arrived: a whole sentence waits 0.6 s in all
+    state, effects = run(state, ev.TurnScored(("u1",), 0.05, 110.3))
+    assert force_wait(effects) == [round(RULES.low_score_wait_s - 0.3, 2)]
     # recognition slower than the whole wait: a short pause, never an instant answer
     state, _ = run(started(), ev.UtteranceReceived("u1", 2.0, 110.0))
     state, _ = run(state, ev.SttDone("u1", stt("I work in a bank."), 112.0))

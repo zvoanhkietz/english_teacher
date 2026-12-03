@@ -30,7 +30,7 @@ export interface SocketDeps {
 }
 
 /** Sent on the socket itself, always: they set the connection up. */
-const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set(["hello", "rtc.answer"]);
+const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set(["hello", "rtc.answer", "rtc.relay"]);
 
 /** Close codes the server uses for permanent refusals: never retry those. */
 const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help

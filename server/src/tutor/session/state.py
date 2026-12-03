@@ -24,6 +24,13 @@ class Utterance:
 class TurnRules:
     complete_threshold: float = 0.65
     force_commit_s: float = 1.2
+    # A whole sentence (more than short_turn_words words, not dangling): Smart Turn barely told
+    # these learners' finished sentences from paused ones (2026-12-01..03, 352 sentences: 8% went on
+    # after a score under 0.1, 5% after one over 0.8, none between 0.3 and 0.65), so it is
+    # trusted from a lower score, and a low score waits less: a learner who goes on after
+    # that is still merged (her reply is cancelled and asked again with all of it).
+    normal_complete_threshold: float = 0.30
+    low_score_wait_s: float = 0.6
     silence_nudge_s: float = 10.0
     max_silence_nudges: int = 2
     min_utterance_s: float = 0.3

@@ -162,6 +162,8 @@ export interface SpeechAudio {
 export type ClientJson =
   | { type: "hello"; clientVersion: string; token: string; headphones: boolean; direct?: boolean }
   | { type: "rtc.answer"; sdp: string }
+  /** The socket is slow and the direct path did not open: offer it again with the relay. */
+  | { type: "rtc.relay" }
   | { type: "lesson.start"; avatar?: string; profileId?: string; missionId?: string }
   | { type: "lesson.end" }
   | { type: "speech.started" }

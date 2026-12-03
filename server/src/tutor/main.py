@@ -51,6 +51,7 @@ from tutor.protocol import (
     Ready,
     RtcAnswer,
     RtcOffer,
+    RtcRelay,
     StateMsg,
     decode_binary,
     parse_client_json,
@@ -79,6 +80,8 @@ def rules_from(settings: Settings) -> TurnRules:
     return TurnRules(
         complete_threshold=settings.turn_complete_threshold,
         force_commit_s=settings.force_commit_silence_s,
+        normal_complete_threshold=settings.normal_turn_threshold,
+        low_score_wait_s=settings.low_score_wait_s,
         silence_nudge_s=settings.silence_nudge_s,
         max_silence_nudges=settings.max_silence_nudges,
         min_utterance_s=settings.min_utterance_s,
@@ -356,10 +359,17 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         inbox = Inbox(orch, gate)
         if hello.direct and settings.direct_link:
 
-            def invite() -> None:
-                side.append(asyncio.create_task(_offer_direct(app, inbox, orch, settings)))
+            def invite(relay: bool = settings.turn_when == "always") -> None:
+                side.append(asyncio.create_task(_offer_direct(app, inbox, orch, settings, relay)))
+
+            def offer_relay() -> None:
+                """Asked by a device whose socket turned slow: once per connection."""
+                inbox.offer_relay = None
+                log.info("direct.relay_asked")
+                invite(relay=True)
 
             side.append(asyncio.create_task(inbox.drain_direct()))
+            inbox.offer_relay = offer_relay
             invite()
             inbox.reinvite = invite
         await _reader(socket, orch, gate, inbox)
@@ -412,6 +422,8 @@ class Inbox:
         self.link: DirectLink | None = None  # set when the device was offered the direct path
         # offers the direct path anew (set with `link`): used when it is gone as a lesson starts
         self.reinvite: Callable[[], None] | None = None
+        # offers the direct path again with the TURN relay (once; see RtcRelay)
+        self.offer_relay: Callable[[], None] | None = None
         self._turn = asyncio.Lock()
         # bounded: unlike the socket, the direct path does not slow a sender down by itself
         self._direct: asyncio.Queue[tuple[str | None, bytes | None]] = asyncio.Queue(
@@ -440,6 +452,10 @@ class Inbox:
             if self.link is not None:
                 await self.link.accept(msg.sdp)
             return
+        if isinstance(msg, RtcRelay):
+            if self.offer_relay is not None and not self.link_open:
+                self.offer_relay()
+            return
         if (
             isinstance(msg, LessonStart)
             and self.link is not None
@@ -456,6 +472,11 @@ class Inbox:
         self._orch.on_json(msg)
 
     # ---------- the direct path: its messages are queued, then handled in order ----------
+    @property
+    def link_open(self) -> bool:
+        """The direct path (straight or relayed) carries this device's messages right now."""
+        return self.link is not None and self.link.state == "connected"
+
     def direct_text(self, text: str) -> None:
         self._put((text, None))
 
@@ -501,11 +522,14 @@ async def _reader(
         await inbox.handle(message.get("text"), message.get("bytes"))
 
 
-async def _offer_direct(app: FastAPI, inbox: Inbox, orch: Orchestrator, settings: Settings) -> None:
-    """Offer the device the direct path: on the home network, and through a TURN relay when
-    one is configured (turn.py). Gathering this Mac's addresses can take a moment."""
+async def _offer_direct(
+    app: FastAPI, inbox: Inbox, orch: Orchestrator, settings: Settings, with_relay: bool
+) -> None:
+    """Offer the device the direct path: on the home network and straight over the internet,
+    and through the TURN relay only when `with_relay` (turn.py: the relay is the road that
+    costs). Gathering this Mac's addresses can take a moment."""
     try:
-        relay: tuple[IceServer, ...] = await app.state.turn.ice_servers()
+        relay: tuple[IceServer, ...] = await app.state.turn.ice_servers() if with_relay else ()
         old = inbox.link
         fresh = DirectLink(
             inbox.direct_text,

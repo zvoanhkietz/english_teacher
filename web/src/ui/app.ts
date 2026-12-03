@@ -111,6 +111,8 @@ export class App {
   /** When the learner's last recording was sent, and her turn then: her reply's arrival. */
   private sentAt: number | null = null;
   private sentInTurn = 0;
+  /** This connection asked the server for the TURN relay already. */
+  private relayAsked = false;
   /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
   private reopenedSilentMic = false;
   /** The noise filter is left out until the app is opened again: with it the mic was silent. */
@@ -277,7 +279,10 @@ export class App {
       return;
     }
     if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
-    if (msg.type === "ready") this.upload.serverReadsCompressed(msg.opus, msg.early);
+    if (msg.type === "ready") {
+      this.upload.serverReadsCompressed(msg.opus, msg.early);
+      this.relayAsked = false; // a new connection may ask again
+    }
     if (msg.type === "lesson.info") {
       this.ask = { turns: msg.turns, rounds: msg.rounds };
       this.setExam(msg.exam);
@@ -871,6 +876,13 @@ export class App {
   /** The learner's voice takes seconds to arrive: the status line says why Emma is slow. */
   private onWeakConnection(weak: boolean): void {
     this.store.dispatch({ type: "slowLink", on: weak });
+    // straight first, then the socket; only when the socket is slow and the direct path did not
+    // open is the paid TURN relay asked for (once per connection: server turn_when)
+    if (weak && this.direct && !this.direct.open && !this.relayAsked) {
+      this.relayAsked = true;
+      this.socket.sendJson({ type: "rtc.relay" });
+      this.diag("relay.asked");
+    }
   }
 
   /**

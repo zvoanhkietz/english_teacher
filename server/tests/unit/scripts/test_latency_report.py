@@ -57,3 +57,14 @@ def test_percentiles_and_an_empty_or_missing_folder(tmp_path, capsys):
     assert lr.fields("ms=900 ahead=1") == {"ms": "900", "ahead": "1"}
     assert "chưa có số đo" in lr.report({}, 0)
     assert lr.main(["--dir", str(tmp_path / "nowhere")]) == 1
+
+
+def test_how_often_she_began_too_early_per_hundred_replies(tmp_path):
+    entries = [{"event": "teacher.reply"}] * 20 + [
+        {"event": "teacher.cancel"},
+        {"event": "barge_in"},
+    ]
+    lesson(tmp_path, "20261203-120000", entries)
+    out = lr.report(lr.collect(sorted(tmp_path.glob("lesson-*.jsonl"))), 1)
+    assert "huỷ vì học viên nói tiếp 5.0" in out and "nói chen lúc Emma nói 5.0" in out
+    assert "#teacher" not in out

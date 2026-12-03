@@ -313,6 +313,24 @@ def _is_short(state: SessionState, text: str) -> bool:
     return 0 < len(text.split()) < state.rules.short_turn_words
 
 
+def _is_whole_sentence(state: SessionState, text: str) -> bool:
+    """More than `short_turn_words` words, not dangling ("I went to the"): a whole sentence.
+    Three-word turns went on after a low score twice as often (7 in 46), so they keep the
+    old rules (journals 2026-12-01..03)."""
+    words = len(text.split())
+    return words > state.rules.short_turn_words and not ends_unfinished(text)
+
+
+def _threshold(state: SessionState, text: str) -> float:
+    """From this Smart Turn score the turn counts as finished."""
+    rules = state.rules
+    return (
+        rules.normal_complete_threshold
+        if _is_whole_sentence(state, text)
+        else rules.complete_threshold
+    )
+
+
 MIN_WAIT_S = 0.2
 
 
@@ -338,9 +356,9 @@ def _try_commit(state: SessionState, now: float = 0.0) -> Result:
     utts = state.utterances
     if not utts or any(u.stt is None for u in utts) or _still_talking(state):
         return state, ()
-    if not state.forced and (state.score is None or state.score < state.rules.complete_threshold):
-        return state, ()
     text = _turn_text(utts)
+    if not state.forced and (state.score is None or state.score < _threshold(state, text)):
+        return state, ()
     if not state.forced and ends_unfinished(text):
         return state, (_wait(state, state.rules.unfinished_wait_s, now),)
     if not state.forced and _is_short(state, text):
@@ -579,13 +597,18 @@ def _scored(state: SessionState, e: ev.TurnScored) -> Result:
         return state, ()  # learner kept talking; a newer score is coming
     state = replace(state, score=e.probability)
     committed, effects = _try_commit(state, e.now)
-    if committed.utterances and e.probability < state.rules.complete_threshold:
+    text = _turn_text(committed.utterances)
+    if committed.utterances and e.probability < _threshold(state, text):
         others = tuple(x for x in effects if not isinstance(x, fx.StartTimer))
         if _still_talking(committed):
             return committed, (*others, fx.SendClient(TurnPending()))
         # "I have experience in": mid-sentence, give them time to find the next word
-        unfinished = ends_unfinished(_turn_text(committed.utterances))
-        base = state.rules.unfinished_wait_s if unfinished else state.rules.force_commit_s
+        if ends_unfinished(text):
+            base = state.rules.unfinished_wait_s
+        elif _is_whole_sentence(state, text):
+            base = state.rules.low_score_wait_s  # see TurnRules.normal_complete_threshold
+        else:
+            base = state.rules.force_commit_s
         return committed, (*others, fx.SendClient(TurnPending()), _wait(committed, base, e.now))
     return committed, effects
 
