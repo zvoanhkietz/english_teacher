@@ -140,6 +140,12 @@ export function buildLayout(): Layout {
     text: "Tôi nói xong ␣",
   });
 
+  const statusPill = el("div", { class: "pill status-pill", "data-testid": "status-pill" }, [
+    el("span", { class: "dot" }),
+    el("span", { class: "name", text: "Emma" }),
+    status,
+    level,
+  ]);
   const mission = buildMissionCard();
   const progress = buildProgress();
   const hintFab = el("button", {
@@ -186,12 +192,7 @@ export function buildLayout(): Layout {
     mission.missionCard,
     el("header", { class: "call-top" }, [
       exitButton,
-      el("div", { class: "pill status-pill" }, [
-        el("span", { class: "dot" }),
-        el("span", { class: "name", text: "Emma" }),
-        status,
-        level,
-      ]),
+      statusPill,
       examBadge,
       progress.progress,
       el("div", { class: "pill tools" }, [avatarSelect, backgroundSelect]),
@@ -247,6 +248,7 @@ export function buildLayout(): Layout {
     root,
     backdrop,
     avatar,
+    statusPill,
     status,
     orb,
     startButton,

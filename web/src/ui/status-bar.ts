@@ -1,5 +1,6 @@
 import type { UiState } from "../state/store";
 import { el, replaceChildren } from "./dom";
+import { cueView } from "./head-cue";
 import { icon } from "./layout";
 
 const PHASE_LABEL: Readonly<Record<UiState["phase"], string>> = {
@@ -20,7 +21,19 @@ export function statusText(state: UiState): string {
   return PHASE_LABEL[state.phase];
 }
 
+/**
+ * The pill is for what the cloud beside her head does not say: that no lesson runs yet, that
+ * the connection is gone, that the line is slow. In a lesson the cloud tells what she is doing,
+ * and the same words a second time only covered her hat.
+ */
+export function statusShown(state: UiState): boolean {
+  if (cueView(state) === null) return true;
+  return state.slowLink && state.phase !== "speaking";
+}
+
 export interface StatusElements {
+  /** The whole pill ("Emma · … · level"). */
+  readonly statusPill: HTMLElement;
   readonly status: HTMLElement;
   readonly orb: HTMLElement;
   readonly startButton: HTMLButtonElement;
@@ -32,6 +45,7 @@ export interface StatusElements {
 export function renderStatus(ui: StatusElements, state: UiState): void {
   const phase = state.lessonActive ? state.phase : "idle";
   ui.status.textContent = statusText(state);
+  ui.statusPill.hidden = !statusShown(state);
   ui.status.dataset.phase = phase;
   ui.orb.dataset.phase = phase;
   ui.startButton.dataset.phase = phase;

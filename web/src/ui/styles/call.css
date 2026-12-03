@@ -134,6 +134,10 @@
   gap: 12px;
 }
 
+.status-pill[hidden] {
+  display: none;
+}
+
 .status-pill .name {
   font-weight: 700;
 }

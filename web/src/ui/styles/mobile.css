@@ -241,9 +241,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* the cloud beside her head: smaller, under the top row, against the right edge */
+  /* the cloud beside her head: smaller, against the right edge, just under the top row. That is
+     the height of her hat whether the chat is open (a short call) or closed (a tall one): at
+     118px it lay across her face on a real phone with the chat open (2026-12-03) */
   .head-cue {
-    top: 118px;
+    top: max(60px, 12%);
     left: auto;
     right: 10px;
     gap: 8px;

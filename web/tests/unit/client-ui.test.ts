@@ -8,7 +8,7 @@ import {
   renderMetrics,
 } from "../../src/ui/captions";
 import { buildLayout } from "../../src/ui/layout";
-import { renderStatus, statusText } from "../../src/ui/status-bar";
+import { renderStatus, statusShown, statusText } from "../../src/ui/status-bar";
 import { type SocketHandlers, TutorSocket } from "../../src/ws/client";
 import type { DirectChannel } from "../../src/ws/direct-link";
 
@@ -281,6 +281,33 @@ describe("rendering", () => {
     const lesson = { connection: "connected", lessonActive: true, slowLink: true } as const;
     expect(statusText(state({ ...lesson, phase: "listening" }))).toBe("Đường truyền chậm…");
     expect(statusText(state({ ...lesson, phase: "speaking" }))).toBe("Đang nói");
+  });
+
+  it("the status pill steps aside while the cloud beside her head says what she is doing", () => {
+    const layout = buildLayout();
+    const lesson = { connection: "connected", lessonActive: true } as const;
+    // no lesson yet, or no connection: the pill is the only place that says so
+    expect(statusShown(state({ connection: "connected" }))).toBe(true);
+    expect(statusShown(state({ connection: "connecting", lessonActive: true }))).toBe(true);
+    expect(statusShown(state({ connection: "disconnected" }))).toBe(true);
+    // in a lesson the cloud says it: listening, thinking, speaking, waiting
+    for (const phase of ["listening", "thinking", "speaking"] as const) {
+      expect(statusShown(state({ ...lesson, phase }))).toBe(false);
+    }
+    expect(statusShown(state({ ...lesson, holding: true }))).toBe(false);
+    expect(statusShown(state({ ...lesson, pending: true }))).toBe(false);
+    // a slow line is said nowhere else: the pill comes back for it
+    expect(statusShown(state({ ...lesson, phase: "listening", slowLink: true }))).toBe(true);
+    expect(statusShown(state({ ...lesson, phase: "speaking", slowLink: true }))).toBe(false);
+
+    renderStatus(layout, state({ ...lesson, phase: "listening" }));
+    expect(layout.statusPill.hidden).toBe(true);
+    renderStatus(layout, state({ ...lesson, phase: "listening", slowLink: true }));
+    expect(layout.statusPill.hidden).toBe(false);
+    expect(layout.statusPill.textContent).toContain("Đường truyền chậm…");
+    renderStatus(layout, state({ connection: "connected" }));
+    expect(layout.statusPill.hidden).toBe(false);
+    expect(layout.status.textContent).toBe("Chưa bắt đầu");
   });
 
   it("status bar enables controls by state", () => {
