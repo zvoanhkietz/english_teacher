@@ -16,7 +16,7 @@ import type { ServerJson, SpeechAudio } from "../protocol";
 import { defaultPreferences, type Preferences } from "../state/preferences";
 import { Store, type UiState } from "../state/store";
 import { TutorSocket } from "../ws/client";
-import { DirectLink, SOCKET_ROAD } from "../ws/direct-link";
+import { DirectLink, type Relay, SOCKET_ROAD } from "../ws/direct-link";
 import { renderCaptions, renderCorrections, renderLevel, renderMetrics } from "./captions";
 import { type BusyCode, busyText, isBusy } from "./connection";
 import { renderHeadCue } from "./head-cue";
@@ -79,7 +79,7 @@ export interface AppDeps {
   readonly encodeUtterance?: Encode;
   /** Makes a peer connection for the direct path to the teacher's computer; without it
    *  everything goes through the socket (see ws/direct-link.ts). */
-  readonly createPeer?: (stun: readonly string[]) => RTCPeerConnection;
+  readonly createPeer?: (stun: readonly string[], relays?: readonly Relay[]) => RTCPeerConnection;
 }
 
 const RELEASE_AFTER_MS = 30_000; // leaving the call screen briefly keeps the connection
@@ -108,6 +108,9 @@ export class App {
   /** When the learner stopped speaking (ms, nowMs clock): the wait until Emma's voice. */
   private waitFrom: number | null = null;
   private waitAhead = false;
+  /** When the learner's last recording was sent, and her turn then: her reply's arrival. */
+  private sentAt: number | null = null;
+  private sentInTurn = 0;
   /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
   private reopenedSilentMic = false;
   /** The noise filter is left out until the app is opened again: with it the mic was silent. */
@@ -195,6 +198,7 @@ export class App {
           createPeer,
           answer: (sdp) => this.socket.sendJson({ type: "rtc.answer", sdp }),
           changed: (road) => this.diag("link", road),
+          received: (frame) => this.socket.directFrame(frame),
         })
       : null;
     this.socket = new TutorSocket(
@@ -203,7 +207,11 @@ export class App {
         onOpen: () => this.store.dispatch({ type: "connection", value: "connected" }),
         onClose: (code, willRetry) => this.onSocketClosed(code, willRetry),
         onJson: (msg) => this.onServerJson(msg),
-        onAudio: (audio) => (audio.header.cue ? this.playCue(audio) : this.queue?.push(audio)),
+        onAudio: (audio, via) => {
+          this.noteArrival(audio, via);
+          if (audio.header.cue) this.playCue(audio);
+          else this.queue?.push(audio);
+        },
         onBadMessage: () => undefined,
       },
       {
@@ -298,7 +306,7 @@ export class App {
         void this.vision?.sendFrame();
         return;
       case "rtc.offer":
-        void this.direct?.accept(msg.sdp, msg.stun);
+        void this.direct?.accept(msg.sdp, msg.stun, msg.ice);
         return;
       case "utterance.received":
         this.upload.received(msg.utteranceId, msg.ok);
@@ -472,6 +480,7 @@ export class App {
     }
     const cameraOk = await this.startCameraIfWanted();
     this.queue?.startLesson();
+    this.socket.resetAudio(); // her turns are numbered from 1 again
     this.lessonStartMs = this.deps.nowMs();
     this.learnerTurns = 0;
     this.learnerSpoke = false;
@@ -717,10 +726,12 @@ export class App {
     const face = this.vision?.cost();
     // also the road this device's messages take: "direct host/v4" (home network) ... "socket"
     const road = (this.direct?.road ?? SOCKET_ROAD).replace(" ", ":");
+    // why the direct path did not open (which kinds of address each side had): Task 5
+    const failed = this.direct?.failure;
     const lens = this.vision?.lens(); // what the camera's zoom offered, and what was set
     const drawn = this.avatar?.controls.stats?.(); // how hard the GPU works (admin note #44)
     const seen = `${face ? ` face=${face}` : ""}${lens ? ` cam=${lens}` : ""}${drawn ? ` ${drawn}` : ""}`;
-    return `${detail} ${this.loop.take()}${seen} link=${road}`;
+    return `${detail} ${this.loop.take()}${seen} link=${road}${failed ? ` direct=${failed}` : ""}`;
   }
 
   /** A line in the local lesson journal about the microphone (see ClientDiag on the server). */
@@ -736,6 +747,16 @@ export class App {
     const id = this.deps.newId();
     this.aheadId = id;
     this.upload.pushAhead(id, audio, this.bargeIn?.lastOverlap ?? false);
+  }
+
+  /** Her reply's first audio came: from the learner's recording sent, by which road. */
+  private noteArrival(audio: SpeechAudio, via: string): void {
+    const h = audio.header;
+    if (this.sentAt === null || h.cue || h.turnId <= this.sentInTurn) return;
+    const ms = Math.max(0, Math.round(this.deps.nowMs() - this.sentAt));
+    const kb = (audio.pcm16.byteLength / 1024).toFixed(1);
+    this.diag("arrive", `ms=${ms} kb=${kb} via=${via}`);
+    this.sentAt = null;
   }
 
   /** Emma's voice started: how long the learner waited for it since they stopped speaking. */
@@ -767,6 +788,8 @@ export class App {
     // to her voice; not measured when she was still talking (they spoke over her)
     this.waitFrom = this.queue?.playing ? null : this.deps.nowMs() - (info?.quietMs ?? 0);
     this.waitAhead = earlyId !== null;
+    this.sentAt = this.deps.nowMs();
+    this.sentInTurn = this.queue?.activeTurn ?? 0;
     void this.vision?.sendFrame(); // fresh view in case the teacher needs to look
   }
 
@@ -779,6 +802,7 @@ export class App {
     this.ask = null;
     this.aheadId = null;
     this.waitFrom = null;
+    this.sentAt = null;
     this.setExam(false); // the chat is the learner's again
     this.queue?.reset();
     this.vision?.disable(); // camera off between lessons

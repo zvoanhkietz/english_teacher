@@ -6,7 +6,17 @@ import struct
 import pytest
 from aiortc import RTCPeerConnection, RTCSessionDescription
 
-from tutor.direct_link import CHANNEL, MAX_FRAME_BYTES, DirectLink, Reassembler
+from tutor.direct_link import (
+    CHANNEL,
+    MAX_BUFFERED_BYTES,
+    MAX_FRAME_BYTES,
+    PIECE_BYTES,
+    DirectLink,
+    DownRoad,
+    Reassembler,
+    candidate_kinds,
+    private_or_relay,
+)
 from tutor.errors import ProtocolError
 
 
@@ -89,3 +99,146 @@ async def test_a_malformed_answer_only_costs_the_direct_path():
             await link.accept("this is not a session description")
     finally:
         await link.close()
+
+
+# ---------- her audio down the direct path ----------
+class FakeChannel:
+    def __init__(self, state="open", buffered=0, fail=False):
+        self.readyState = state
+        self.bufferedAmount = buffered
+        self.fail = fail
+        self.sent: list[bytes] = []
+
+    def send(self, data: bytes) -> None:
+        if self.fail:
+            raise RuntimeError("closing")
+        self.sent.append(data)
+
+
+def link_with(channel: FakeChannel) -> DirectLink:
+    link = DirectLink(lambda _t: None, lambda _f: None)
+    link._channel = channel  # the channel aiortc would have opened
+    return link
+
+
+async def test_a_frame_goes_down_in_pieces_the_device_puts_back_together():
+    channel = FakeChannel()
+    link = link_with(channel)
+    frame = bytes(range(256)) * 200  # 51 200 bytes: four pieces
+    assert link.send_frame(frame) is True
+    assert link.send_frame(b"small") is True
+    pieces = Reassembler()
+    whole = [f for f in (pieces.add(p) for p in channel.sent) if f is not None]
+    assert whole == [frame, b"small"]
+    assert len(channel.sent) == 5 and all(len(p) <= PIECE_BYTES + 8 for p in channel.sent)
+    await link.close()
+
+
+async def test_nothing_goes_down_a_path_not_open_busy_or_closing():
+    for channel in (FakeChannel(state="connecting"), FakeChannel(buffered=MAX_BUFFERED_BYTES + 1)):
+        link = link_with(channel)
+        assert link.send_frame(b"x") is False and channel.sent == []
+        await link.close()
+    broken = link_with(FakeChannel(fail=True))
+    assert broken.send_frame(b"x") is False  # the socket's copy still arrives
+    await broken.close()
+    closed = link_with(FakeChannel())
+    await closed.close()
+    assert closed.send_frame(b"x") is False
+
+
+async def test_the_second_road_is_skipped_while_too_many_lessons_go_on():
+    channel = FakeChannel()
+    link = link_with(channel)
+    allowed = True
+    road = DownRoad(lambda: link, lambda: allowed)
+    road.send(b"one")
+    allowed = False  # a second lesson started: the socket alone, as before
+    road.send(b"two")
+    assert (road.sent, road.skipped) == (1, 1)
+    nowhere = DownRoad(lambda: None, lambda: True)
+    nowhere.send(b"x")  # no direct path: nothing to do, nothing counted
+    assert (nowhere.sent, nowhere.skipped) == (0, 0)
+    await link.close()
+
+
+def test_the_kinds_of_address_an_offer_holds():
+    sdp = "\r\n".join(
+        [
+            "v=0",
+            "a=candidate:1 1 udp 2130706431 192.168.1.5 50000 typ host",
+            "a=candidate:2 1 udp 2130706431 fe80::1 50001 typ host",
+            "a=candidate:3 1 udp 1694498815 113.161.1.2 50000 typ srflx raddr 192.168.1.5",
+        ]
+    )
+    assert candidate_kinds(sdp) == "host:2 srflx:1"
+    assert candidate_kinds("v=0") == "none"
+
+
+# ---------- no public address of either side reaches the other ----------
+SDP = "\r\n".join(
+    [
+        "v=0",
+        "a=candidate:1 1 udp 2130706431 192.168.1.5 50000 typ host",
+        "a=candidate:2 1 udp 2130706431 fe80::1c2b:3a 50001 typ host",
+        "a=candidate:3 1 udp 2130706431 2402:800:1234::5 50002 typ host",  # a public IPv6
+        "a=candidate:4 1 udp 1694498815 113.161.1.2 50000 typ srflx raddr 192.168.1.5 rport 1",
+        "a=candidate:5 1 udp 16777215 104.30.1.1 3478 typ relay raddr 113.161.1.2 rport 2",
+        "a=candidate:6 1 udp 2130706431 0b2d3c.local 50003 typ host",
+        "a=candidate:7 1 udp 2130706431 127.0.0.1 50004 typ host",
+        "a=candidate:8 1 udp 2130706431 10.0.0.9 50005 typ prflx",
+        "a=end-of-candidates",
+    ]
+)
+
+
+def test_only_home_network_addresses_and_relays_are_told():
+    kept = private_or_relay(SDP)
+    assert "192.168.1.5" in kept and "fe80::1c2b:3a" in kept and "0b2d3c.local" in kept
+    assert "104.30.1.1 3478 typ relay" in kept
+    for public in ("2402:800:1234::5", "113.161.1.2 50000 typ srflx", "127.0.0.1", "typ prflx"):
+        assert public not in kept
+    assert "v=0" in kept and "a=end-of-candidates" in kept  # everything else stays
+    assert candidate_kinds(kept) == "host:3 relay:1"
+
+
+async def test_the_offer_and_the_answer_are_both_filtered():
+    link = DirectLink(lambda _t: None, lambda _f: None)
+    offered = await link.offer()
+    assert all(
+        " typ relay" in line or " typ host" in line
+        for line in offered.splitlines()
+        if line.startswith("a=candidate:")
+    )
+    await link.close()
+
+
+async def test_a_device_flooding_the_direct_path_loses_it_and_is_not_offered_it_again():
+    from tutor.main import DIRECT_QUEUE_MAX, Inbox
+
+    class Link:
+        closed = False
+
+        async def close(self):
+            Link.closed = True
+
+    inbox = Inbox(orch=None, gate=None)  # only the queue is used here
+    inbox.link = Link()
+    inbox.reinvite = lambda: None
+    for _ in range(DIRECT_QUEUE_MAX):
+        inbox.direct_frame(b"x")
+    assert inbox.link is not None  # a full queue is still fine
+    inbox.direct_text("one too many")
+    await asyncio.sleep(0)
+    assert Link.closed and inbox.link is None and inbox.reinvite is None
+    assert inbox._direct.empty()  # what was waiting is dropped with it
+
+
+def test_straight_over_the_internet_first_when_public_addresses_are_allowed():
+    kept = private_or_relay(SDP, public=True)
+    # the home network, the public addresses (straight), and the relay (fallback)
+    for address in ("192.168.1.5", "2402:800:1234::5", "113.161.1.2 50000 typ srflx", "typ relay"):
+        assert address in kept
+    assert "127.0.0.1" not in kept and "typ prflx" not in kept
+    assert candidate_kinds(kept) == "host:4 relay:1 srflx:1"
+    assert private_or_relay(SDP, public=False) == private_or_relay(SDP)  # hidden: the default

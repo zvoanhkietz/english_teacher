@@ -25,7 +25,7 @@ from tutor.protocol import (
     SpeechSegment,
 )
 from tutor.tts.base import TtsChunk
-from tutor.tts.router import TtsRouter
+from tutor.tts.phrase_cache import Synth
 from tutor.tts.sentence_chunker import Segment, SentenceChunker
 
 log = structlog.get_logger(__name__)
@@ -45,6 +45,8 @@ class TurnOutcome:
     raw: list[str] = field(default_factory=list)  # the model's text with tags, for the journal
     usage: Usage = field(default_factory=Usage)  # what Claude used for this turn (tokens and cost)
     spoken_en: list[str] = field(default_factory=list)  # English speech only (STT context)
+    audio_bytes: int = 0  # all of her audio sent for this turn (the downstream's load)
+    first_chunk_bytes: int | None = None  # the first piece the learner has to receive
 
 
 @dataclass(frozen=True)
@@ -57,8 +59,9 @@ class TurnIO:
 
 
 class TeacherTurn:
-    def __init__(self, turn_id: int, llm: Awaitable[LlmSession], tts: TtsRouter, io: TurnIO):
+    def __init__(self, turn_id: int, llm: Awaitable[LlmSession], tts: Synth, io: TurnIO):
         self._turn_id = turn_id
+        self._order = 0  # every audio piece of the turn, numbered (the device plays them in order)
         self._llm = llm
         self._tts = tts
         self._io = io
@@ -223,8 +226,13 @@ class TeacherTurn:
             words=tuple(w.word for w in chunk.words),
             wtimes=tuple(w.start_ms for w in chunk.words),
             wdurations=tuple(w.duration_ms for w in chunk.words),
+            order=self._order,
         )
+        self._order += 1
         self._io.send_audio(header, chunk.pcm16)
+        self.outcome.audio_bytes += len(chunk.pcm16)
+        if chunk.pcm16 and self.outcome.first_chunk_bytes is None:
+            self.outcome.first_chunk_bytes = len(chunk.pcm16)
         if chunk.pcm16 and not self.outcome.had_audio:
             self.outcome.had_audio = True
             self.outcome.first_audio_at = time.monotonic()

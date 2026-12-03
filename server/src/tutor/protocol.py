@@ -257,6 +257,9 @@ class SpeechAudioHeader(_Msg):
     wdurations: tuple[int, ...] = ()
     # a short listening cue ("Go on.") while the learner thinks: played aside from her turns
     cue: bool = False
+    # this piece's place in her turn (0, 1, 2…): it may come by two roads (the socket and the
+    # direct path), and the device plays each once, in this order (None: a cue)
+    order: int | None = None
 
 
 class AvatarMood(_Msg):
@@ -370,6 +373,12 @@ class Metrics(_Msg):
     e2e_ms: int | None = Field(default=None, alias="e2eMs")
 
 
+class IceServerOut(_Msg):
+    urls: tuple[str, ...]
+    username: str | None = None
+    credential: str | None = None
+
+
 class RtcOffer(_Msg):
     """An invitation to send straight to this Mac instead of through the socket: the server's
     side of a peer connection, and the servers that tell a device its public address."""
@@ -377,6 +386,8 @@ class RtcOffer(_Msg):
     type: Literal["rtc.offer"] = "rtc.offer"
     sdp: str
     stun: tuple[str, ...] = ()
+    # a relay to meet on when the device is away from home (short-lived credentials: turn.py)
+    ice: tuple[IceServerOut, ...] = ()
 
 
 class UtteranceArrived(_Msg):

@@ -50,6 +50,7 @@ function audio(turnId: number, segmentId: number, last: boolean, samples = 10): 
       wtimes: [],
       cue: false,
       wdurations: [],
+      order: null,
     },
     pcm16: new Int16Array(samples),
   };

@@ -25,7 +25,7 @@ from tutor.api.speak import router as speak_router
 from tutor.api.web_files import WebFiles
 from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
-from tutor.direct_link import DirectLink
+from tutor.direct_link import DirectLink, DownRoad
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
 from tutor.learner.evaluator import Evaluator
@@ -45,6 +45,7 @@ from tutor.logging_setup import configure_logging
 from tutor.protocol import (
     ErrorMsg,
     Hello,
+    IceServerOut,
     LessonGoal,
     LessonStart,
     Ready,
@@ -60,6 +61,7 @@ from tutor.session.orchestrator import Engines, Orchestrator
 from tutor.session.screening import prune_debug_audio
 from tutor.session.state import TurnRules
 from tutor.store.db import Database
+from tutor.turn import CloudflareTurn, IceServer, NoTurn
 
 log = structlog.get_logger(__name__)
 CLOSE_FORBIDDEN = 4403
@@ -243,6 +245,12 @@ def create_app(
     app.state.settings = settings
     app.state.token = secrets.token_urlsafe(24)
     app.state.live = LiveLessons(settings.max_live_lessons)
+    turn_token = settings.turn_key_token.get_secret_value() if settings.turn_key_token else ""
+    app.state.turn = (
+        CloudflareTurn(settings.turn_key_id, turn_token, settings.turn_ttl_s)
+        if settings.turn_key_id and turn_token
+        else NoTurn()
+    )
     app.state.verifier = (
         AccessVerifier(settings.cf_team_domain, settings.cf_aud)
         if settings.cf_team_domain and settings.cf_aud
@@ -315,8 +323,15 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         debug_audio_dir=settings.debug_audio_dir,
         recorder=app.state.learner.recorder(),
     )
-    writer = asyncio.create_task(_writer(socket, orch))
     inbox: Inbox | None = None
+    down = DownRoad(
+        lambda: inbox.link if inbox is not None else None,
+        lambda: (
+            settings.direct_down
+            and app.state.live.lessons_now() <= settings.direct_down_max_lessons
+        ),
+    )
+    writer = asyncio.create_task(_writer(socket, orch, down.send))
     side: list[asyncio.Task[None]] = []
     try:
         orch.send(
@@ -342,12 +357,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         if hello.direct and settings.direct_link:
 
             def invite() -> None:
-                old = inbox.link
-                fresh = DirectLink(inbox.direct_text, inbox.direct_frame, settings.stun_servers)
-                inbox.link = fresh
-                side.append(asyncio.create_task(_invite(fresh, orch, settings.stun_servers)))
-                if old is not None:
-                    side.append(asyncio.create_task(old.close()))
+                side.append(asyncio.create_task(_offer_direct(app, inbox, orch, settings)))
 
             side.append(asyncio.create_task(inbox.drain_direct()))
             invite()
@@ -389,6 +399,10 @@ class LessonGate:
 DIRECT_GONE = frozenset({"failed", "closed", "disconnected"})
 
 
+# messages that came on the direct path and wait to be handled (one lesson's worth is far less)
+DIRECT_QUEUE_MAX = 64
+
+
 class Inbox:
     """Handles what a device sends, one message at a time, whichever road it came by."""
 
@@ -399,7 +413,11 @@ class Inbox:
         # offers the direct path anew (set with `link`): used when it is gone as a lesson starts
         self.reinvite: Callable[[], None] | None = None
         self._turn = asyncio.Lock()
-        self._direct: asyncio.Queue[tuple[str | None, bytes | None]] = asyncio.Queue()
+        # bounded: unlike the socket, the direct path does not slow a sender down by itself
+        self._direct: asyncio.Queue[tuple[str | None, bytes | None]] = asyncio.Queue(
+            maxsize=DIRECT_QUEUE_MAX
+        )
+        self._closing: set[asyncio.Task[None]] = set()
 
     async def handle(self, text: str | None, data: bytes | None, via: str = "socket") -> None:
         async with self._turn:
@@ -439,10 +457,29 @@ class Inbox:
 
     # ---------- the direct path: its messages are queued, then handled in order ----------
     def direct_text(self, text: str) -> None:
-        self._direct.put_nowait((text, None))
+        self._put((text, None))
 
     def direct_frame(self, frame: bytes) -> None:
-        self._direct.put_nowait((None, frame))
+        self._put((None, frame))
+
+    def _put(self, item: tuple[str | None, bytes | None]) -> None:
+        try:
+            self._direct.put_nowait(item)
+        except asyncio.QueueFull:
+            self._flooded()
+
+    def _flooded(self) -> None:
+        """More arrived on the direct path than this Mac takes in: close it for this connection
+        (the device goes on through the socket, which slows a sender down by itself)."""
+        log.warning("direct.flooded", waiting=self._direct.qsize())
+        link, self.link = self.link, None
+        self.reinvite = None  # not offered again to this connection
+        while not self._direct.empty():
+            self._direct.get_nowait()
+        if link is not None:
+            task = asyncio.get_running_loop().create_task(link.close())
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
 
     async def drain_direct(self) -> None:
         while True:
@@ -464,21 +501,42 @@ async def _reader(
         await inbox.handle(message.get("text"), message.get("bytes"))
 
 
-async def _invite(link: DirectLink, orch: Orchestrator, stun: tuple[str, ...]) -> None:
-    """Offer the device the direct path (gathering this Mac's addresses can take a moment)."""
+async def _offer_direct(app: FastAPI, inbox: Inbox, orch: Orchestrator, settings: Settings) -> None:
+    """Offer the device the direct path: on the home network, and through a TURN relay when
+    one is configured (turn.py). Gathering this Mac's addresses can take a moment."""
     try:
-        orch.send(RtcOffer(sdp=await link.offer(), stun=stun))
+        relay: tuple[IceServer, ...] = await app.state.turn.ice_servers()
+        old = inbox.link
+        fresh = DirectLink(
+            inbox.direct_text,
+            inbox.direct_frame,
+            settings.stun_servers,
+            relay,
+            public=settings.direct_public,
+        )
+        inbox.link = fresh
+        if old is not None:
+            await old.close()
+        sdp = await fresh.offer()
+        ice = tuple(
+            IceServerOut(urls=s.urls, username=s.username, credential=s.credential) for s in relay
+        )
+        orch.send(RtcOffer(sdp=sdp, stun=settings.stun_servers, ice=ice))
     except Exception:  # no direct path: the socket carries everything, as before
         log.exception("direct.offer_failed")
 
 
-async def _writer(socket: WebSocket, orch: Orchestrator) -> None:
+async def _writer(
+    socket: WebSocket, orch: Orchestrator, down: Callable[[bytes], None] | None = None
+) -> None:
     while True:
         kind, data = await orch.outbox.get()
         try:
             if kind == "json":
                 await socket.send_json(data)
             else:
+                if down is not None:
+                    down(data)  # her audio: the direct path's copy first, it is the faster one
                 await socket.send_bytes(data)
         except Exception:  # client went away; reader will notice and clean up
             return

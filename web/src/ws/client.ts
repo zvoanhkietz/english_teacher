@@ -7,13 +7,15 @@ import {
   type ServerJson,
   type SpeechAudio,
 } from "../protocol";
+import { AudioOrder, type Road } from "./audio-order";
 import type { DirectChannel } from "./direct-link";
 
 export interface SocketHandlers {
   onOpen: () => void;
   onClose: (code: number, willRetry: boolean) => void;
   onJson: (msg: ServerJson) => void;
-  onAudio: (audio: SpeechAudio) => void;
+  /** Her audio, each piece once and in order, whichever road brought it first. */
+  onAudio: (audio: SpeechAudio, via: Road) => void;
   onBadMessage: () => void;
 }
 
@@ -23,6 +25,8 @@ export interface SocketDeps {
   readonly schedule: (fn: () => void, ms: number) => void;
   /** A direct path for what this device sends, used whenever it is open (see direct-link.ts). */
   readonly direct?: DirectChannel | undefined;
+  /** ms clock for the audio's duplicate check (default: performance.now). */
+  readonly now?: () => number;
 }
 
 /** Sent on the socket itself, always: they set the connection up. */
@@ -49,11 +53,30 @@ export class TutorSocket {
   /** Bumped on every new attempt: callbacks of an older attempt do nothing. */
   private generation = 0;
 
+  private readonly audio: AudioOrder;
+
   constructor(
     private readonly url: string,
     private readonly handlers: SocketHandlers,
     private readonly deps: SocketDeps,
-  ) {}
+  ) {
+    this.audio = new AudioOrder(
+      (audio, via) => this.handlers.onAudio(audio, via),
+      (ms, run) => this.deps.schedule(run, ms),
+      deps.now ?? (() => performance.now()),
+    );
+  }
+
+  /** A frame of her audio that came down the direct path (see direct-link.ts). */
+  directFrame(frame: ArrayBuffer): void {
+    const audio = parseSpeechAudio(frame);
+    if (audio) this.audio.push(audio, "direct");
+  }
+
+  /** A new lesson: her turns are numbered from 1 again. */
+  resetAudio(): void {
+    this.audio.reset();
+  }
 
   async connect(headphones: boolean): Promise<void> {
     this.headphones = headphones;
@@ -154,13 +177,14 @@ export class TutorSocket {
     }
     if (data instanceof ArrayBuffer) {
       const audio = parseSpeechAudio(data);
-      if (audio) this.handlers.onAudio(audio);
+      if (audio) this.audio.push(audio, "socket");
       else this.handlers.onBadMessage();
     }
   }
 
   private onClose(code: number): void {
     this.ws = null;
+    this.audio.reset(); // a new connection: what was on its way is gone
     this.deps.direct?.close(); // it belongs to this connection
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempts, RECONNECT_DELAYS_MS.length - 1)];
     const willRetry = !this.stopped && !PERMANENT_CLOSE.has(code);

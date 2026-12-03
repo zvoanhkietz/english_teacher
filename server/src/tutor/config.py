@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     # application's AUD tag, used to check the login token Cloudflare sends with each request.
     # a direct path (WebRTC) for what the device sends, beside the socket (see direct_link.py)
     direct_link: bool = True
+    # her audio also goes down the direct path when it is open (the socket still carries a copy:
+    # the device plays whichever comes first), so it does not cross Cloudflare either
+    direct_down: bool = True
+    # ...only while at most this many lessons go on (its encryption shares the lessons' loop)
+    direct_down_max_lessons: int = Field(default=1, ge=0, le=8)
+    # a TURN relay (Cloudflare Realtime) so the direct path also works away from home (turn.py);
+    # empty: the direct path stays on the home network
+    # straight over the internet first when away from home (each side then learns the other's
+    # public address), the TURN relay only when that fails; false: always the relay away
+    direct_public: bool = True
+    turn_key_id: str = ""
+    turn_key_token: SecretStr | None = None
+    turn_ttl_s: int = Field(default=3600, ge=300, le=86400)
     # transcribe what the learner said while their device still waits to be sure they finished
     # (session/early_stt.py): Emma answers ~0.6 s sooner, the answer itself is the same
     early_stt: bool = True

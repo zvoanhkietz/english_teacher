@@ -30,6 +30,10 @@ class LiveLessons:
     def leave(self, conn: InLesson) -> None:
         self._rooms.pop(id(conn), None)
 
+    def lessons_now(self) -> int:
+        """How many lessons are going on (or opening) on this Mac right now."""
+        return sum(1 for _, conn in self._rooms.values() if conn.in_lesson)
+
     def learning_now(self) -> dict[str, str]:
         """Profile id -> since when (ISO) of every lesson going on now (the admin's "live")."""
         out: dict[str, str] = {}

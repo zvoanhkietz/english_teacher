@@ -85,6 +85,7 @@ from tutor.session.screening import is_backchannel, is_echo, is_unclear, save_wa
 from tutor.session.state import SessionState, TurnRules
 from tutor.session.teacher_turn import TeacherTurn, TurnIO, TurnOutcome
 from tutor.tts.base import TtsChunk, pace_for
+from tutor.tts.phrase_cache import CachedTts
 from tutor.tts.router import TtsRouter
 from tutor.tts.sentence_chunker import Segment
 
@@ -769,7 +770,9 @@ class Orchestrator:
             on_control=self._on_control,
             pace=lambda: self._pace,
         )
-        turn = TeacherTurn(turn_id, self._teacher_for(effect, self._llm), self._engines.tts, io)
+        # her fixed words (hello, "still there?", goodbyes) are read once and kept: phrase_cache
+        tts = self._engines.tts if effect.fixed is None else CachedTts(self._engines.tts)
+        turn = TeacherTurn(turn_id, self._teacher_for(effect, self._llm), tts, io)
         jpeg = self._frame if effect.attach_image else None
         run = self._run_teacher(effect, turn, jpeg, self._practice, held)
         self._teacher = (turn_id, self._spawn(run, f"teacher-{turn_id}"))
@@ -892,6 +895,12 @@ class Orchestrator:
             controls=outcome.controls,
             interrupted=outcome.interrupted,
             tokens=turn_tokens(outcome.usage),
+            audio_kb=round(outcome.audio_bytes / 1024, 1),
+            first_kb=(
+                round(outcome.first_chunk_bytes / 1024, 1)
+                if outcome.first_chunk_bytes is not None
+                else None
+            ),
             **timing,
         )
 

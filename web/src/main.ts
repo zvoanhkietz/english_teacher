@@ -35,6 +35,7 @@ import "./ui/styles/layout.css";
 import "./ui/styles/scenery.css";
 import "./ui/styles/mobile.css";
 import "./ui/styles/admin.css";
+import { iceServers } from "./ws/direct-link";
 
 const layout = buildLayout();
 applyStoredTheme();
@@ -103,7 +104,7 @@ const app = new App({
   createPeer:
     typeof RTCPeerConnection === "undefined"
       ? undefined
-      : (stun) => new RTCPeerConnection({ iceServers: stun.length ? [{ urls: [...stun] }] : [] }),
+      : (stun, relays) => new RTCPeerConnection({ iceServers: iceServers(stun, relays) }),
   createAvatar: async (node, preset) =>
     (await import("./avatar/live2d-avatar")).createLive2DAvatar(node, preset),
   preferences: loadPreferences(storage(), location.search),

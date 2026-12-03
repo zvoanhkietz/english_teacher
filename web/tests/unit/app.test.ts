@@ -257,6 +257,37 @@ describe("App", () => {
     });
   });
 
+  it("notes when her reply's first audio came, by which road, and plays it once", async () => {
+    const { layout, ws, open, mic, out } = setup({ ids: ["u1"] });
+    await open();
+    ws().server({ type: "ready", models: {} });
+    layout.startButton.click();
+    await flush();
+    mic().onSpeechStart();
+    mic().onSpeechEnd(new Float32Array([0.1, 0.2]));
+    const piece = encodeBinary(
+      {
+        type: "speech.audio",
+        turnId: 1,
+        segmentId: 0,
+        seq: 0,
+        sampleRate: 24000,
+        last: true,
+        order: 0,
+      },
+      new Int16Array(512).buffer,
+    );
+    ws().onmessage?.({ data: piece });
+    ws().onmessage?.({ data: piece }); // a second copy of the same piece: played once
+    const arrive = ws()
+      .json()
+      .filter((m) => (m as { what?: string }).what === "arrive");
+    expect(arrive).toEqual([
+      expect.objectContaining({ type: "diag", detail: "ms=0 kb=1.0 via=socket" }),
+    ]);
+    expect(out.ended).toHaveLength(1);
+  });
+
   it("sends nothing ahead to a server that does not transcribe previews", async () => {
     const { layout, ws, open, mic } = setup({ ids: ["u1"] });
     await open();

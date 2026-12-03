@@ -213,6 +213,6 @@ describe("sending what was said so far ahead (a server that transcribes previews
     upload.pushAhead("p1", AUDIO, false);
     upload.push("u1", AUDIO, false, "p1");
     expect(frames.map((f) => f.header.utteranceId)).toEqual(["u1"]);
-    expect((frames[0]?.header as { earlyId?: string }).earlyId).toBeUndefined();
+    expect((frames[0]?.header as { earlyId?: string } | undefined)?.earlyId).toBeUndefined();
   });
 });

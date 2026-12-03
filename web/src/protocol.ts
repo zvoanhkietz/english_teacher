@@ -68,6 +68,16 @@ const serverJson = z.discriminatedUnion("type", [
     type: z.literal("rtc.offer"),
     sdp: z.string(),
     stun: z.array(z.string()).default([]),
+    /** A relay to meet the Mac on when away from home (short-lived credentials). */
+    ice: z
+      .array(
+        z.object({
+          urls: z.array(z.string()),
+          username: z.string().nullable().default(null),
+          credential: z.string().nullable().default(null),
+        }),
+      )
+      .default([]),
   }),
   // a recording arrived (`ok` false: unreadable, send it again as raw samples)
   z.object({ type: z.literal("utterance.received"), utteranceId: z.string(), ok: z.boolean() }),
@@ -139,6 +149,8 @@ const speechAudioHeader = z.object({
   wdurations: z.array(z.number()).default([]),
   /** A short listening cue ("Go on.") while the learner thinks: not part of her turns. */
   cue: z.boolean().default(false),
+  /** This piece's place in her turn: it may come by two roads (ws/audio-order.ts). */
+  order: z.number().int().nonnegative().nullable().default(null),
 });
 export type SpeechAudioHeader = z.infer<typeof speechAudioHeader>;
 
@@ -207,13 +219,13 @@ export function parseSpeechAudio(frame: ArrayBuffer): SpeechAudio | null {
   }
 }
 
-/** `overlap`: the learner started speaking while the teacher's audio was playing. */
 /** A recording sent ahead (`preview`), or one that only added silence to one (`earlyId`). */
 export interface AheadMark {
   readonly preview?: true;
   readonly earlyId?: string;
 }
 
+/** `overlap`: the learner started speaking while the teacher's audio was playing. */
 export function utteranceFrame(
   utteranceId: string,
   audio: Float32Array,

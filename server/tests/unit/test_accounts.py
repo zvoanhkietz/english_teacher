@@ -62,3 +62,12 @@ def test_who_is_learning_now_for_the_admin_page():
         "p-lan": "2026-12-03T08:00:00+00:00",
         "p-minh": "2026-12-03T08:05:00+00:00",
     }
+
+
+def test_how_many_lessons_go_on_now():
+    live = LiveLessons(limit=3)
+    assert live.lessons_now() == 0
+    live.join("lan", Conn(True))
+    live.join("minh", Conn(False))  # connected, between lessons
+    live.join("kiet", Conn(True))
+    assert live.lessons_now() == 2
