@@ -118,6 +118,8 @@ export class App {
   private sentInTurn = 0;
   /** This connection asked the server for the TURN relay already. */
   private relayAsked = false;
+  /** A lesson ended and closed the microphone: the next one makes her audio anew. */
+  private audioStale = false;
   /** This lesson's microphone was opened again because it heard nothing (done once a lesson). */
   private reopenedSilentMic = false;
   /** Whether the devices' names showed a headset at the last look (null: not looked yet). */
@@ -614,6 +616,7 @@ export class App {
     await this.ensureMic();
     await this.mic?.start();
     void this.checkHeadset(); // names are known once the microphone is allowed
+    if (this.audioStale) await this.renewAudio();
     if (!this.out) {
       const avatar = await this.avatarReady;
       if (avatar) await avatar.start(); // inside the click: audio may start
@@ -828,6 +831,23 @@ export class App {
     this.queue?.reset();
     this.vision?.disable(); // camera off between lessons
     await this.mic?.pause();
+    this.audioStale = true; // the microphone closed: the phone left call mode
+  }
+
+  /**
+   * A new lesson, its microphone open again: her audio is made anew. On Android the audio made
+   * in the last lesson's call mode kept that road and came out of the phone's speaker, quietly,
+   * with earphones on (2026-12-03).
+   */
+  private async renewAudio(): Promise<void> {
+    this.audioStale = false;
+    const avatar = await this.avatarReady;
+    if (!avatar?.renewAudio) return; // nothing to make anew (no character: one plain player)
+    this.queue?.reset();
+    this.out = null;
+    this.queue = null;
+    this.bargeIn = null;
+    avatar.renewAudio();
   }
 
   private onSocketClosed(_code: number, willRetry: boolean): void {

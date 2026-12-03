@@ -302,5 +302,6 @@ export async function createLive2DAvatar(
     },
     controls,
     start: () => lips.start(),
+    renewAudio: () => lips.renew(),
   };
 }

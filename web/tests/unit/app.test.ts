@@ -619,7 +619,9 @@ function fakeAvatar(out: AudioOut) {
     resume: vi.fn(),
   };
   const start = vi.fn(async () => undefined);
-  return { handle: { out, controls, start } as unknown as AvatarHandle, controls, start };
+  const renewAudio = vi.fn();
+  const handle = { out, controls, start, renewAudio } as unknown as AvatarHandle;
+  return { handle, controls, start, renewAudio };
 }
 
 function fakeCameraHandle(): CameraHandle {
@@ -846,6 +848,27 @@ describe("App inside the shell", () => {
 });
 
 describe("App with avatar and camera", () => {
+  it("makes her audio anew for each lesson once the microphone is open again", async () => {
+    // a lesson's end closes the microphone and the phone leaves call mode; audio made during the
+    // last call then came out of the phone's speaker, not the earphones (2026-12-03)
+    const avatar = fakeAvatar(new FakeOut());
+    const { layout, ws, open, micApi } = setup({ avatar: avatar.handle });
+    await open();
+    layout.startButton.click();
+    await flush();
+    expect(avatar.renewAudio).not.toHaveBeenCalled(); // the first lesson makes it fresh anyway
+    ws().server({ type: "state", state: "idle" });
+    await flush();
+    const startsBefore = micApi.start.mock.calls.length;
+    layout.startButton.click(); // the next lesson
+    await flush();
+    expect(avatar.renewAudio).toHaveBeenCalledOnce();
+    expect(avatar.start).toHaveBeenCalledTimes(2);
+    // anew only after the microphone opened (call mode first, then her audio)
+    const micStarted = micApi.start.mock.invocationCallOrder[startsBefore] ?? Infinity;
+    expect(avatar.renewAudio.mock.invocationCallOrder[0]).toBeGreaterThan(micStarted);
+  });
+
   it("plays through the avatar and forwards mood, gesture and eye contact", async () => {
     const avatarOut = new FakeOut();
     const avatar = fakeAvatar(avatarOut);

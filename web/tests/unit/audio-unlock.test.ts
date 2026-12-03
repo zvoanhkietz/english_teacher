@@ -3,6 +3,9 @@ import {
   BLOCKED_AFTER_MS,
   keepAlsoAwake,
   keepAwake,
+  madeSpeechContext,
+  renewSpeechContext,
+  speechContext,
   speechQueued,
   type WakeableAudio,
   wake,
@@ -102,5 +105,29 @@ describe("keeping the teacher's audio running", () => {
     expect(told).not.toHaveBeenCalled();
     whenSpeechBlocked(null);
     vi.useRealTimers();
+  });
+});
+
+describe("the teacher's audio context", () => {
+  it("is made once, and anew after renewSpeechContext (a new lesson's call mode)", () => {
+    const made: { close: ReturnType<typeof vi.fn> }[] = [];
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        close = vi.fn(async () => undefined);
+        constructor() {
+          made.push(this);
+        }
+      },
+    );
+    const first = speechContext();
+    expect(speechContext()).toBe(first);
+    renewSpeechContext();
+    expect(made[0]?.close).toHaveBeenCalledOnce();
+    expect(madeSpeechContext()).toBeNull();
+    const second = speechContext();
+    expect(second).not.toBe(first);
+    renewSpeechContext(); // leave none behind for other tests
+    vi.unstubAllGlobals();
   });
 });

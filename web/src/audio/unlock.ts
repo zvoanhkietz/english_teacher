@@ -23,6 +23,17 @@ export function speechContext(): AudioContext {
   return shared;
 }
 
+/**
+ * Forget the teacher's audio context; the next speechContext() makes a new one. On Android the
+ * audio made during one lesson's call mode kept its road after the microphone closed and opened
+ * again: the next lesson came out of the phone's speaker, quietly, with earphones on (2026-12-03).
+ */
+export function renewSpeechContext(): void {
+  const old = shared;
+  shared = null;
+  void old?.close().catch(() => undefined);
+}
+
 /** The teacher's audio context if it was made already (nothing to wake before that). */
 export function madeSpeechContext(): AudioContext | null {
   return shared;

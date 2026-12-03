@@ -6,7 +6,7 @@
  * seconds in half a minute, or not at all).
  */
 import { PcmPlayer } from "../audio/pcm-player";
-import { speechContext, wake } from "../audio/unlock";
+import { renewSpeechContext, speechContext, wake } from "../audio/unlock";
 import { mouthEnvelope } from "./live2d-motion";
 
 interface Parts {
@@ -24,6 +24,14 @@ export class SpeechLips {
 
   get player(): PcmPlayer {
     return this.ready().player;
+  }
+
+  /** Her audio is made anew by the next start() (a new audio context: audio/unlock.ts). */
+  renew(): void {
+    this.parts?.player.stopAll();
+    this.parts = null;
+    this.rms = 0;
+    renewSpeechContext();
   }
 
   /** Makes (or wakes) her audio; resumed by taps from then on (audio/unlock.ts). */

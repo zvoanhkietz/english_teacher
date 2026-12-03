@@ -21,4 +21,9 @@ export interface AvatarHandle {
   readonly controls: AvatarControls;
   /** Must run inside a user gesture: resumes audio and loads lip-sync analysis. */
   start(): Promise<void>;
+  /**
+   * The microphone was closed and opened again (a new lesson): her audio is made anew by the
+   * next start(), so the phone routes it as it does now (earphones), not as before.
+   */
+  renewAudio?(): void;
 }
