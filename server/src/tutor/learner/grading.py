@@ -14,7 +14,7 @@ from typing import Any
 import structlog
 
 from tutor.errors import EvaluationError
-from tutor.learner.challenges import ChallengeResult, Round, checked
+from tutor.learner.challenges import ChallengeResult, Round, checked, counted
 from tutor.learner.challenges import result as challenge_result
 from tutor.learner.checkpoint import (
     BREAKTHROUGH,
@@ -68,6 +68,7 @@ class GradeOutcome:
     challenge: ChallengeResult | None = None
     mission_type: str | None = None
     mission: MissionOutcome | None = None  # the lesson's mission, judged (None: no mission)
+    rounds_played: int = 0  # every round of the lesson; the challenge counts the ones asked for
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +170,7 @@ class Grader:
             skipped = GradeOutcome(
                 lesson, profile, metrics, None, None, "skipped", 0, challenge, extra.mission_type
             )
+            skipped = replace(skipped, rounds_played=len(rounds))
             skipped = replace(skipped, mission=_judged(extra, skipped))
             report = _challenge_report(challenge, rounds) if challenge else {}
             if skipped.mission is not None:
@@ -242,6 +244,7 @@ class Grader:
             if extra.kind in (FINAL, BREAKTHROUGH)
             else {}
         )
+        outcome = replace(outcome, rounds_played=len(rounds))
         outcome = replace(outcome, mission=_judged(extra, outcome, measured))
         if outcome.mission is not None:
             report["mission"] = mission_report(outcome.mission)
@@ -295,6 +298,8 @@ def _challenge(rounds: tuple[Round, ...], extra: GradeExtra) -> ChallengeResult 
     if extra.band is None or not is_scored(extra.mission_type):
         return challenge_result(rounds)
     asked = _asked(extra)
+    if extra.kind not in EXAM_KINDS:  # a mission is judged on the rounds it asked for
+        rounds = counted(rounds, asked.rounds)
     return challenge_result(rounds, asked.rounds, asked.pass_score)
 
 
@@ -330,13 +335,16 @@ def _judged(
         mean_turn_words=m.mean_turn_words,
         saw_text_share=m.saw_text_share,
         duration_s=outcome.lesson.duration_s,
+        rounds_played=outcome.rounds_played,
     )
     if extra.kind == PLACEMENT:
         result = judge_placement(m.learner_turns)
     elif extra.kind in (FINAL, BREAKTHROUGH):
         result = judge_final(measured or {}, extra.band, m.learner_turns, EXAM_PASS, EXAM_EXCELLENT)
     else:
-        result = judge(extra.mission_type, extra.band, facts, _asked(extra))
+        result = judge(
+            extra.mission_type, extra.band, facts, _asked(extra), practice=extra.kind != CHECKPOINT
+        )
     if extra.kind in (CHECKPOINT, FINAL, BREAKTHROUGH):
         result = void_if_read(result, m.saw_text_share)
     return MissionOutcome(
@@ -379,6 +387,8 @@ def mission_report(mission: MissionOutcome) -> dict[str, Any]:
         "excellent": r.excellent,
         "abandoned": r.abandoned,
         "reduced": r.reduced,
+        "void": r.void,
+        "complete": r.complete,
         "why_vi": r.why_vi,
         "target_skill": mission.target_skill,
     }
@@ -398,6 +408,8 @@ def mission_from_report(report: dict[str, Any] | None) -> MissionOutcome | None:
             bool(raw.get("abandoned")),
             bool(raw.get("reduced")),
             str(raw.get("why_vi") or ""),
+            bool(raw.get("void")),
+            bool(raw.get("complete")),
         )
         return MissionOutcome(
             str(raw["type"]),

@@ -29,6 +29,7 @@ from tutor.learner.effort import (
     is_full,
     mission_kind,
     realm_xp,
+    reserve,
     xp_needed,
 )
 from tutor.learner.exam_service import ExamsView
@@ -247,6 +248,7 @@ class GameSummaryOut(_Api):
     bar: int  # XP filled into the band's bar
     bar_needed: int  # the whole bar
     full: bool  # the bar is full: the breakthrough waits on the skills
+    reserve: int = 0  # XP held past a full bar (learner/effort.py RESERVE_SHARE)
     streak: int
     best_streak: int
     total_xp: int  # everything ever earned, never lowered by a level change
@@ -256,12 +258,13 @@ class GameSummaryOut(_Api):
         return cls(
             total_xp=g.total_xp,
             level=g.level,
-            xp=g.xp,
+            xp=min(g.xp, xp_needed(g.realm)),  # the reserve is told apart, below
             xp_needed=xp_needed(g.realm),
             realm=CEFR_ORDER[g.realm or 0],
-            bar=bar(g.level, g.xp, g.realm),
+            bar=min(bar(g.level, g.xp, g.realm), realm_xp(g.realm)),
             bar_needed=realm_xp(g.realm),
             full=is_full(g),
+            reserve=reserve(g),
             streak=g.streak,
             best_streak=g.best_streak,
         )

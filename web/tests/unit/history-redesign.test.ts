@@ -93,6 +93,10 @@ describe("history redesign", () => {
       xpText: "+40 XP",
       scoreTone: "good",
     });
+    // played in full, short of the mark: its own word, not "failed"
+    const close = lesson("e", { missionTitleVi: "Đoán từ", xp: 20, outcome: "complete" });
+    const row = historyView({ ...data, items: [close] }, NOW, null).days[0]?.rows[0];
+    expect([row?.outcomeText, row?.outcomeTone]).toEqual(["Hoàn thành", "ok"]);
   });
 
   it("shows the latest score and how it moved above the chart", () => {

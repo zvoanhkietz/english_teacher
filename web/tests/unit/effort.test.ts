@@ -322,7 +322,10 @@ describe("the mission's verdict on the report", () => {
     const left = missionResultView(
       detail(report({ ...judged, passed: false, abandoned: true, why_vi: "Mới chơi 1/4 vòng" })),
     );
-    expect([left?.verdictText, left?.why]).toEqual(["BỎ DỞ", "Mới chơi 1/4 vòng"]);
+    expect([left?.verdictText, left?.why]).toEqual([
+      "BỎ DỞ",
+      "Mới chơi 1/4 vòng. Chỉ lần bỏ dở đầu tiên bị trừ XP. Bạn làm lại được.",
+    ]);
     // a conversation's score and pass mark are not on one scale: only the reason is shown
     const talk = missionResultView(
       detail(report({ ...judged, type: "free_talk", score: 72, threshold: 40, reduced: false })),
@@ -330,6 +333,32 @@ describe("the mission's verdict on the report", () => {
     expect(talk?.scoreText).toBe("");
     const plain = missionResultView(detail(report({ ...judged, excellent: false })));
     expect(plain?.verdictText).toBe("ĐẠT");
+  });
+
+  it("tells a mission played in full but short of the mark from a failed one", () => {
+    const close = { ...judged, passed: false, excellent: false, reduced: false, score: 60 };
+    const done = missionResultView(
+      detail(report({ ...close, complete: true, why_vi: "Hoàn thành: 60 điểm, cần 75 để đạt" })),
+    );
+    expect(done).toMatchObject({
+      verdict: "complete",
+      verdictText: "HOÀN THÀNH",
+      why: "Hoàn thành: 60 điểm, cần 75 để đạt. Nhận nửa XP của nhiệm vụ (một lần). Làm lại để đạt và nhận đủ.",
+      scoreText: "60 điểm · cần 75",
+      done: false,
+    });
+    // a report stored before the flag: failed, as it was
+    expect(missionResultView(detail(report(close)))?.verdict).toBe("failed");
+  });
+
+  it("says a lesson Emma cut short does not count", () => {
+    const cut = { ...judged, passed: false, excellent: false, reduced: false, score: 40 };
+    const vm = missionResultView(
+      detail(report({ ...cut, void: true, why_vi: "Emma mới hỏi 3/6 vòng: buổi này không tính" })),
+    );
+    expect([vm?.verdict, vm?.verdictText, vm?.done]).toEqual(["void", "CHƯA TÍNH", false]);
+    expect(vm?.why).toBe("Emma mới hỏi 3/6 vòng: buổi này không tính");
+    expect(vm?.scoreText).toBe(""); // a score over half the rounds would only mislead
   });
 
   it("falls back to the mission's status when the report has no verdict", () => {

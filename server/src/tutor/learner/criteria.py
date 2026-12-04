@@ -16,6 +16,7 @@ from tutor.learner.challenges import SCORED
 
 HIGHEST_BAND = 3  # B2: beyond it the B2 demands stay (C1 and C2 learners are rare here)
 EXCELLENT_MARGIN = 20  # this far above the pass mark is an excellent result
+COMPLETE_MARGIN = 20  # played in full and this close below the pass mark: completed, not passed
 FULL_LISTENING_FROM_BAND = 1  # from A2 a listening mission pays in full only with chat closed
 
 
@@ -109,6 +110,7 @@ class MissionFacts:
     graded: bool = False  # Claude graded the lesson (its quality checks apply)
     interaction: float | None = None  # Claude's interaction estimate (ability scale)
     mean_turn_words: float | None = None
+    rounds_played: int = 0  # every round of the lesson (the score counts the ones asked for)
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +122,8 @@ class MissionResult:
     abandoned: bool = False  # stopped before it could be judged
     reduced: bool = False  # a listening mission done with the transcript open: half the XP
     why_vi: str = ""  # one line for the learner
+    void: bool = False  # Emma did not get through the rounds: not a try, nothing won or lost
+    complete: bool = False  # done in full, just short of the pass mark: part of the XP, no loss
 
 
 # a conversation mission is passed by talking WELL, not only enough: longer turns from A2 up, and
@@ -131,28 +135,54 @@ ABANDONED_TURNS_SHARE = 0.5
 
 
 def judge(
-    mission_type: str | None, band: int, facts: MissionFacts, asked: Criteria | None = None
+    mission_type: str | None,
+    band: int,
+    facts: MissionFacts,
+    asked: Criteria | None = None,
+    practice: bool = True,
 ) -> MissionResult:
-    """Was the mission passed? `asked` replaces the table's row (an exam brings its own)."""
+    """Was the mission passed? `asked` replaces the table's row (an exam brings its own).
+    `practice`: an everyday mission, which may also end "completed" or "not counted"; an exam
+    is passed or it is not."""
     c = asked or criteria_for(mission_type, band)
     if is_scored(mission_type):
-        return _judge_scored(mission_type or "", band, c, facts)
-    return _judge_talk(c, facts, band)
+        return _judge_scored(mission_type or "", band, c, facts, practice)
+    return _judge_talk(c, facts, band, practice)
 
 
-def _judge_scored(kind: str, band: int, c: Criteria, f: MissionFacts) -> MissionResult:
+def _counted_note(c: Criteria, f: MissionFacts) -> str:
+    """Said when more rounds were played than the mission asked for."""
+    if f.rounds_played <= c.rounds:
+        return ""
+    return f", tính {c.rounds} vòng tốt nhất trong {min(f.rounds_played, c.rounds + 2)} vòng đầu"
+
+
+def _judge_scored(
+    kind: str, band: int, c: Criteria, f: MissionFacts, practice: bool = True
+) -> MissionResult:
     score = f.challenge_score or 0
+    if practice and f.challenge_rounds < c.rounds <= f.learner_turns:
+        # the learner answered as often as the mission has rounds: the rounds were Emma's to run
+        why = (
+            f"Emma mới hỏi {f.challenge_rounds}/{c.rounds} vòng: buổi này không tính, "
+            "bạn làm lại được"
+        )
+        return MissionResult(False, score, c.pass_score, void=True, why_vi=why)
     if f.challenge_rounds < c.rounds * ABANDONED_ROUNDS_SHARE:
         why = f"Mới chơi {f.challenge_rounds}/{c.rounds} vòng"
         return MissionResult(False, score, c.pass_score, abandoned=True, why_vi=why)
     enough = f.challenge_rounds >= c.rounds
     passed = enough and score >= c.pass_score
+    complete = practice and enough and not passed and score >= c.pass_score - COMPLETE_MARGIN
     if not enough:
         why = f"Chơi {f.challenge_rounds}/{c.rounds} vòng: chưa đủ số vòng"
     elif passed:
         why = f"Đạt {score} điểm (cần {c.pass_score})"
+    elif complete:
+        why = f"Hoàn thành: {score} điểm, cần {c.pass_score} để đạt"
     else:
         why = f"Được {score} điểm, cần {c.pass_score}"
+    why += _counted_note(c, f) if enough else ""
     read = (
         kind == "listen_story"
         and band >= FULL_LISTENING_FROM_BAND
@@ -165,6 +195,7 @@ def _judge_scored(kind: str, band: int, c: Criteria, f: MissionFacts) -> Mission
         excellent=passed and score >= c.pass_score + EXCELLENT_MARGIN,
         reduced=passed and read,
         why_vi=why + (", nhưng có mở khung chat" if passed and read else ""),
+        complete=complete,
     )
 
 
@@ -185,7 +216,9 @@ def _talk_quality(f: MissionFacts, band: int) -> list[str]:
     return missing
 
 
-def _judge_talk(c: Criteria, f: MissionFacts, band: int = 0) -> MissionResult:
+def _judge_talk(
+    c: Criteria, f: MissionFacts, band: int = 0, practice: bool = True
+) -> MissionResult:
     if f.learner_turns < c.turns * ABANDONED_TURNS_SHARE:
         why = f"Mới nói {f.learner_turns}/{c.turns} lượt"
         return MissionResult(False, f.overall or 0, 0, abandoned=True, why_vi=why)
@@ -199,15 +232,20 @@ def _judge_talk(c: Criteria, f: MissionFacts, band: int = 0) -> MissionResult:
         )
     if f.vi_turns > c.max_vi_turns:
         missing.append(f"{f.vi_turns} lượt tiếng Việt (tối đa {c.max_vi_turns})")
+    carried = not missing  # they talked enough, in English: what is left is how well
     if f.graded:
         missing.extend(_talk_quality(f, band))
     elif f.goal_reached is False:
         missing.append("chưa đạt mục tiêu của nhiệm vụ")
     passed = not missing
+    complete = practice and carried and not passed
     score = f.overall or 0
     threshold = round(c.talk_share * 100)
-    why = "Đạt mọi yêu cầu" if passed else "Chưa đạt: " + "; ".join(missing)
-    return MissionResult(passed, score, threshold, why_vi=why)
+    if passed:
+        why = "Đạt mọi yêu cầu"
+    else:
+        why = ("Hoàn thành, chưa đạt: " if complete else "Chưa đạt: ") + "; ".join(missing)
+    return MissionResult(passed, score, threshold, why_vi=why, complete=complete)
 
 
 def describe_for_teacher(mission_type: str | None, band: int) -> str:

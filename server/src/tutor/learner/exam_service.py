@@ -69,7 +69,9 @@ class ExamService:
         way = breakthrough(states, realm, full, today, local_day(failed) if failed else None)
         placed = any(st.secured_band is not None for st in states.values())
         taken = await self._repo.count_exams(profile.id, PLACEMENT, "done")
-        return ExamsView(not placed and taken == 0, way)
+        # one being played, or played and not graded yet: a second one must not be opened
+        waiting = await self._repo.count_exams(profile.id, PLACEMENT, "active")
+        return ExamsView(not placed and taken == 0 and waiting == 0, way)
 
     async def may_take(self, profile: Profile, mission: Mission) -> bool:
         """A breakthrough opened earlier may still be taken: still open, for the same band."""

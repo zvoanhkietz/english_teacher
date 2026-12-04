@@ -91,7 +91,8 @@ def test_xp_rules_say_what_a_mission_pays_and_costs():
     vocab = {r.text: r.delta for r in xp_rules("vocab_guess", 40)}
     assert vocab["Đạt nhiệm vụ"] == "+40" and vocab["Vượt ngưỡng đạt từ 20 điểm"] == "+50"
     failed = "Không đạt (chỉ lần đầu: làm lại bao nhiêu lần cũng không mất thêm)"
-    assert vocab[failed] == "−12" and vocab["Bỏ dở giữa chừng"] == "−20"
+    assert vocab[failed] == "−12" and vocab["Bỏ dở giữa chừng (chỉ lần đầu)"] == "−20"
+    assert vocab["Hoàn thành, còn thiếu dưới 20 điểm (một lần; làm lại để đạt)"] == "+20"
     assert vocab["Đủ 3 nhiệm vụ trong ngày"] == "+30"
     assert vocab["Cùng một loại nhiệm vụ lần thứ 3 trong ngày"] == "còn 50%"
     assert not any("Gợi ý" in t for t in vocab)  # hints already cost points inside the game
@@ -99,6 +100,8 @@ def test_xp_rules_say_what_a_mission_pays_and_costs():
     assert story["Đạt nhưng có mở khung chat"] == "+35"
     talk = {r.text: r.delta for r in xp_rules("role_play", 100)}
     assert talk["Đạt nhiệm vụ"] == "+100" and "Vượt ngưỡng đạt từ 20 điểm" not in talk
+    near = "Hoàn thành: nói đủ nhưng giám khảo AI chưa thấy đạt mục tiêu (một lần)"
+    assert talk[near] == "+50"
     free = xp_rules("free_talk")  # no mission: a little XP for speaking, nothing to lose
     assert [r.delta for r in free] == ["+1", "0"] and "tối đa 30 XP mỗi ngày" in free[0].text
 
@@ -138,3 +141,27 @@ def test_a_repeat_is_an_attempt_when_the_words_or_the_sounds_match():
     assert ch.attempted("thirty-three", "33", pron_percent=85)
     assert ch.attempted("thirty-three", "Turdy Tree.", pron_percent=60)
     assert not ch.attempted("", "anything", pron_percent=90)  # nothing was asked
+
+
+def shadows(*percents: int) -> tuple[ch.Round, ...]:
+    return tuple(ch.Round("shadow", f"s{i}", p // 10, percent=p) for i, p in enumerate(percents))
+
+
+def test_a_mission_counts_the_best_rounds_asked_for_among_the_first_two_more():
+    # six sentences asked, fifteen played, the first two lost to a slow start (a real lesson)
+    played = shadows(0, 0, 61, 78, 72, 57, 96, 29, 67, 58, 70, 50, 55, 77, 77)
+    kept = ch.counted(played, 6)
+    assert [r.percent for r in kept] == [61, 78, 72, 57, 96, 29]  # in the order played
+    assert ch.result(played, 6, 60).score == 56 and not ch.result(played, 6, 60).passed
+    judged = ch.result(kept, 6, 60)
+    assert (judged.score, judged.rounds, judged.passed) == (66, 6, True)
+    # rounds after the first eight never count, however good
+    assert ch.counted(shadows(10, 10, 10, 10, 10, 10, 10, 10, 100, 100), 6) == shadows(*[10] * 6)
+
+
+def test_counting_changes_nothing_when_no_more_rounds_were_played_than_asked():
+    exact = tuple(ch.Round("quick", f"q{i}", p) for i, p in enumerate((10, 0, 7, 4)))
+    assert ch.counted(exact, 4) == exact and ch.counted(exact, 6) == exact
+    assert ch.counted(exact, 0) == exact  # a conversation asks for no rounds
+    one_more = (*exact, ch.Round("quick", "q4", 10))
+    assert [r.points for r in ch.counted(one_more, 4)] == [10, 7, 4, 10]  # the 0 is dropped

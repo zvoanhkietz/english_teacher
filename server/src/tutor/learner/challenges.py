@@ -217,6 +217,29 @@ def shadow_percent(
     return round(100 * coverage(model, heard) * clarity)
 
 
+SPARE_ROUNDS = 2  # rounds past the ones asked that may replace a bad one
+
+
+def _value(r: Round) -> float:
+    if r.percent is not None:
+        return r.percent / 100
+    return r.points / r.max_points if r.max_points else 0.0
+
+
+def counted(rounds: tuple[Round, ...], asked: int) -> tuple[Round, ...]:
+    """The rounds a mission is judged on: the best `asked` of the first `asked + 2`, in the
+    order they were played. Emma often plays more rounds than the mission asks, and a first
+    round is easily lost to a slow start: neither should sink the score. The learner's skills
+    are still measured on every round (learner/evidence.py)."""
+    if asked <= 0:
+        return rounds
+    head = rounds[: asked + SPARE_ROUNDS]
+    if len(head) <= asked:
+        return head
+    best = sorted(range(len(head)), key=lambda i: (-_value(head[i]), i))[:asked]
+    return tuple(head[i] for i in sorted(best))
+
+
 def result(
     rounds: tuple[Round, ...], min_rounds: int = MIN_ROUNDS, pass_score: int = PASS_SCORE
 ) -> ChallengeResult | None:

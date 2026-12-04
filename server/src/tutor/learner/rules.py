@@ -22,6 +22,7 @@ from tutor.learner.checkpoint import (
     exam_criteria,
 )
 from tutor.learner.criteria import (
+    COMPLETE_MARGIN,
     EXCELLENT_MARGIN,
     criteria_for,
     describe_for_learner,
@@ -120,13 +121,19 @@ def xp_rules(kind: str, stake: int = 0) -> tuple[XpRule, ...]:
         rules.append(XpRule(better, f"+{round(stake * ef.EXCELLENT_FACTOR)}"))
     if kind == "listen_story":
         rules.append(XpRule("Đạt nhưng có mở khung chat", f"+{round(stake * ef.REDUCED_FACTOR)}"))
+    near = (
+        f"Hoàn thành, còn thiếu dưới {COMPLETE_MARGIN} điểm (một lần; làm lại để đạt)"
+        if is_scored(kind)
+        else "Hoàn thành: nói đủ nhưng giám khảo AI chưa thấy đạt mục tiêu (một lần)"
+    )
     rules += [
+        XpRule(near, f"+{round(stake * ef.COMPLETE_FACTOR)}"),
         XpRule(f"Đủ {ef.DAILY_SET_SIZE} nhiệm vụ trong ngày", f"+{ef.DAILY_SET_XP}"),
         XpRule(
             "Không đạt (chỉ lần đầu: làm lại bao nhiêu lần cũng không mất thêm)",
             f"−{round(stake * ef.FAILED_SHARE)}",
         ),
-        XpRule("Bỏ dở giữa chừng", f"−{round(stake * ef.ABANDONED_SHARE)}"),
+        XpRule("Bỏ dở giữa chừng (chỉ lần đầu)", f"−{round(stake * ef.ABANDONED_SHARE)}"),
         XpRule(
             f"Cùng một loại nhiệm vụ lần thứ {ef.REPEAT_FROM} trong ngày",
             f"còn {round(ef.REPEAT_FACTOR * 100)}%",
@@ -221,8 +228,10 @@ def exam_xp_rules(kind: str) -> tuple[XpRule, ...]:
 
 
 NOTE = (
-    "XP là điểm nỗ lực: chỉ có khi đạt nhiệm vụ, và mất thật khi trượt hoặc bỏ dở (có thể tụt "
-    "Lv, nhưng rồng không bao giờ nhỏ lại). Mỗi ngày XP tính đủ tới "
-    f"{ef.DAILY_FULL_XP}, một nửa tới {ef.DAILY_HALF_XP}, sau đó học tiếp chỉ tính năng lực. "
-    "Thanh XP đầy và sáu kỹ năng đủ mạnh thì mở bài thi để rồng lớn thêm một giai đoạn."
+    "XP là điểm nỗ lực: có khi đạt nhiệm vụ (một nửa khi làm đủ mà còn thiếu chút điểm), và "
+    "mất thật khi trượt hoặc bỏ dở lần đầu (có thể tụt Lv, nhưng rồng không bao giờ nhỏ lại). "
+    f"Mỗi ngày XP tính đủ tới {ef.DAILY_FULL_XP}, một nửa tới {ef.DAILY_HALF_XP}, sau đó học "
+    "tiếp chỉ tính năng lực. Thanh XP đầy và sáu kỹ năng đủ mạnh thì mở bài thi để rồng lớn "
+    f"thêm một giai đoạn; thanh đầy vẫn nhận thêm tới {round(ef.RESERVE_SHARE * 100)}% làm "
+    "XP dự trữ, mang sang giai đoạn mới khi thi đạt."
 )

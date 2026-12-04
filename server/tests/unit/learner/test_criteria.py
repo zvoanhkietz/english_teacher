@@ -112,3 +112,44 @@ def test_the_listening_pass_mark_matches_the_answers_needed():
         assert round(100 * c.need_right / c.rounds) >= c.pass_score
         assert round(100 * (c.need_right - 1) / c.rounds) < c.pass_score
         assert pytest.approx(c.need_right / c.rounds, abs=0.2) == c.pass_score / 100
+
+
+def test_rounds_emma_did_not_get_to_are_not_the_learners_failure():
+    # four rounds asked; the learner answered eight times and Emma only ran two of them
+    waited = judge("clarify", 0, scored(70, 2, learner_turns=8))
+    assert waited.void and not waited.passed and not waited.abandoned and not waited.complete
+    assert "2/4" in waited.why_vi and "không tính" in waited.why_vi
+    # the learner hardly answered: as before, not passed, or given up
+    assert not judge("clarify", 0, scored(70, 2, learner_turns=3)).void
+    assert judge("clarify", 0, scored(70, 1, learner_turns=1)).abandoned
+    # an exam is passed or it is not
+    exam = judge("clarify", 0, scored(70, 2, learner_turns=8), practice=False)
+    assert not exam.void and not exam.passed
+
+
+def test_played_in_full_and_just_short_of_the_mark_is_completed_not_passed():
+    near = judge("listen_story", 0, scored(50, 3))  # 66 to pass
+    assert near.complete and not near.passed and "Hoàn thành" in near.why_vi
+    assert judge("listen_story", 0, scored(46, 3)).complete  # 20 below: still completed
+    far = judge("listen_story", 0, scored(45, 3))
+    assert not far.complete and not far.passed and "cần 66" in far.why_vi
+    assert not judge("listen_story", 0, scored(66, 3)).complete  # passed is passed
+    assert not judge("listen_story", 0, scored(60, 2)).complete  # not played in full
+    assert not judge("listen_story", 0, scored(50, 3), practice=False).complete
+
+
+def test_the_result_says_when_more_rounds_were_played_than_counted():
+    more = judge("shadowing", 0, scored(66, 6, rounds_played=15))
+    assert more.passed and "6 vòng tốt nhất trong 8 vòng đầu" in more.why_vi
+    assert "tốt nhất" not in judge("shadowing", 0, scored(66, 6, rounds_played=6)).why_vi
+
+
+def test_a_conversation_carried_but_not_well_enough_is_completed():
+    off = judge(
+        "free_talk", 1, talk(graded=True, interaction=1.2, mean_turn_words=6.0, goal_reached=False)
+    )
+    assert off.complete and not off.passed and off.why_vi.startswith("Hoàn thành, chưa đạt")
+    short = judge("free_talk", 1, talk(learner_turns=6, goal_reached=False))
+    assert not short.complete and not short.passed  # too few turns: that is not carrying it
+    assert not judge("free_talk", 1, talk(vi_turns=3)).complete
+    assert not judge("free_talk", 1, talk()).complete  # passed

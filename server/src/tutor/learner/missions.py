@@ -117,6 +117,11 @@ SKILL_DRILL: dict[str, str] = {
     "interaction": "clarify",
 }
 FIRST_FOCUS = "pronunciation"  # nothing measured yet: reading aloud is where everyone can start
+# A beginner cannot yet ask "Where exactly?" about a vague sentence (two A1 lessons of a child,
+# 2026-12-03/04: every question had to be given to her). At A1, interaction is trained by
+# simply talking.
+LOW_BAND = 0
+LOW_BAND_DRILL: dict[str, str] = {"interaction": "free_talk"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,10 +133,15 @@ class DailyHints:
     review: tuple[str, str] | None = None  # ("words" | "mistakes", brief for Emma)
 
 
-def drill_for(skill_name: str | None, candidates: tuple[Skill, ...]) -> tuple[str, Skill | None]:
-    """The mission type that trains this competency, and a roadmap station to do it on (one
-    that allows the type if there is one)."""
-    kind = SKILL_DRILL.get(skill_name or FIRST_FOCUS, SKILL_DRILL[FIRST_FOCUS])
+def drill_for(
+    skill_name: str | None, candidates: tuple[Skill, ...], band: int = LOW_BAND + 1
+) -> tuple[str, Skill | None]:
+    """The mission type that trains this competency at the learner's `band` in it, and a
+    roadmap station to do it on (one that allows the type if there is one)."""
+    focus = skill_name or FIRST_FOCUS
+    kind = SKILL_DRILL.get(focus, SKILL_DRILL[FIRST_FOCUS])
+    if band <= LOW_BAND:
+        kind = LOW_BAND_DRILL.get(focus, kind)
     fitting = next((s for s in candidates if kind in s.mission_types), None)
     return kind, fitting or (candidates[0] if candidates else None)
 

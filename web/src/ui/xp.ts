@@ -29,12 +29,13 @@ export function xpBarView(g: GameSummary): XpBarView {
   const name = `${stageName(g.realm)} · Lv ${g.level}/${g.floors}`;
   const next = nextStageName(g.realm);
   const waiting = next ? `chờ thi lên ${next}` : "rồng đã trưởng thành";
+  const saved = (g.reserve ?? 0) > 0 ? ` · dự trữ +${g.reserve}` : "";
   return {
     levelText: name,
     stage: g.realm,
     chipText: `Lv ${g.level}`,
     title: name,
-    xpText: g.full ? `Thanh đầy (${g.bar} XP) · ${waiting}` : `${g.bar}/${needed} XP`,
+    xpText: g.full ? `Thanh đầy (${g.bar} XP)${saved} · ${waiting}` : `${g.bar}/${needed} XP`,
     percent: Math.max(0, Math.min(100, Math.round((g.bar / needed) * 100))),
     streakText: g.streak > 0 ? `Chuỗi ${g.streak} ngày` : "",
     streakDays: String(g.streak),
@@ -74,6 +75,7 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   // effort rules (server: learner/effort.py)
   mission_done: () => "Đạt nhiệm vụ",
   mission_excellent: () => "Đạt nhiệm vụ xuất sắc",
+  mission_complete: () => "Hoàn thành nhiệm vụ (nửa XP)",
   mission_failed: () => "Chưa đạt nhiệm vụ",
   mission_abandoned: () => "Bỏ dở nhiệm vụ",
   free_practice: (d) => (d ? `Nói tự do ${d} phút` : "Nói tự do"),
@@ -82,7 +84,9 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   weekly_missed: () => "Tuần trước chưa xong nhiệm vụ tuần",
   missed_days: (d) => `Tuần trước thiếu ${d || "vài"} ngày học đã cam kết`,
   migrated: () => "Chuyển sang thanh XP của rồng",
-  breakthrough_passed: () => "Rồng lớn thêm một giai đoạn",
+  // its detail: the reserve the old bar held, moved into the new one (not earned again)
+  breakthrough_passed: (d) =>
+    d ? `Rồng lớn thêm một giai đoạn (mang sang ${d} XP dự trữ)` : "Rồng lớn thêm một giai đoạn",
   breakthrough_failed: () => "Chưa qua bài thi lên giai đoạn mới",
   checkpoint_passed: () => "Qua bài kiểm tra kỹ năng",
   checkpoint_failed: () => "Chưa qua bài kiểm tra kỹ năng",
@@ -139,7 +143,7 @@ function ledgerNote(entry: LedgerEntry): string {
     return `(luật trừ ${signed(entry.delta)}, thanh XP đã về Lv 1)`;
   }
   if (entry.delta > 0 && entry.applied !== entry.delta) {
-    return `(luật cộng ${signed(entry.delta)}, thanh XP đã đầy)`;
+    return `(luật cộng ${signed(entry.delta)}, thanh XP và phần dự trữ đã đầy)`;
   }
   if (entry.detail.includes(DAILY_CAP_MARK))
     return "(đã đủ XP hôm nay: phần thêm giảm hoặc không tính)";

@@ -302,3 +302,49 @@ async def test_the_examiner_decides_the_rounds_not_the_kind_teacher(env):
     # the grader was shown the rounds to check
     sent = service.grader._evaluator.calls[-1]
     assert len(sent.rounds) == 7 and sent.rounds[0].item == "q0"
+
+
+async def test_rounds_emma_never_asked_cost_the_learner_nothing(env):
+    # a real lesson, 2026-12-03: the learner answered eight times in five minutes and Emma got
+    # through two of the rounds; it was judged "failed" and cost XP
+    service, clock, kiet = env
+    m = await mission(service, kiet, "vocab_guess")  # six words are asked at A2
+    rec = service.recorder()
+    await rec.begin(kiet.id, m.id)
+    for i in range(7):
+        rec.teacher_turn(f"Let me explain again, {i}.", interrupted=False)
+        rec.learner_turn("okay, I am listening", LearnerTurnStats("en", 2.0, 0.9, 900))
+        if i < 3:
+            rec.round({"kind": "vocab", "item": f"word{i}", "hints": "0", "solved": "yes"})
+    clock[0] += timedelta(minutes=5)
+    lesson_id = await rec.finish()
+    await settle(service)
+    detail = await service.lesson_detail(lesson_id)
+    judged = detail.lesson.report["mission"]
+    assert judged["void"] is True and judged["passed"] is False and not judged["abandoned"]
+    assert "3/6 vòng" in judged["why_vi"] and "không tính" in judged["why_vi"]
+    assert detail.xp == ()  # nothing won, nothing lost
+    again = await service.roadmap._repo.find_mission(m.id)
+    assert (again.status, again.tries) == ("suggested", 0)  # open, and not a try
+
+
+async def test_a_mission_is_judged_on_the_rounds_it_asked_for_not_on_every_round_played(env):
+    service, clock, kiet = env
+    m = await mission(service, kiet, "vocab_guess")  # six words, 65 to pass
+    rec = service.recorder()
+    await rec.begin(kiet.id, m.id)
+    # two words lost at the start, then six good ones, then three more that never count
+    played = [(5, "no"), (5, "no"), *[(1, "yes")] * 6, *[(5, "no")] * 3]
+    for i, (hints, solved) in enumerate(played):
+        rec.teacher_turn(f"Define word {i}", interrupted=False)
+        rec.learner_turn("my guess", LearnerTurnStats("en", 2.0, 0.9, 900))
+        rec.round({"kind": "vocab", "item": f"word{i}", "hints": str(hints), "solved": solved})
+    clock[0] += timedelta(minutes=6)
+    lesson_id = await rec.finish()
+    await settle(service)
+    detail = await service.lesson_detail(lesson_id)
+    challenge, judged = detail.lesson.report["challenge"], detail.lesson.report["mission"]
+    assert (challenge["score"], challenge["rounds"]) == (80, 6)  # six words found after 1 hint
+    assert len(challenge["items"]) == 11  # the report still lists every round
+    assert judged["passed"] is True and "6 vòng tốt nhất trong 8 vòng đầu" in judged["why_vi"]
+    assert [(r.reason, r.delta_requested) for r in detail.xp] == [("mission_done", 40)]

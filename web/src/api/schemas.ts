@@ -42,7 +42,7 @@ export const lessonSchema = z.object({
   missionType: z.string().nullable().optional(),
   exam: z.boolean().optional(),
   xp: z.number().nullable().optional(),
-  outcome: z.enum(["passed", "failed", "abandoned"]).nullable().catch(null).optional(),
+  outcome: z.enum(["passed", "complete", "failed", "abandoned"]).nullable().catch(null).optional(),
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 
@@ -87,6 +87,8 @@ export const gameSummarySchema = z.object({
   barNeeded: z.number().default(1),
   /** A full bar: the breakthrough waits for the skills (or is open). */
   full: z.boolean().default(false),
+  /** XP kept past a full bar (at most 30% of it): carried into the next bar. */
+  reserve: z.number().optional(),
   streak: z.number(),
   bestStreak: z.number(),
   totalXp: z.number().default(0),
@@ -395,6 +397,10 @@ export const missionResultSchema = z.object({
   excellent: z.boolean().catch(false),
   abandoned: z.boolean().catch(false),
   reduced: z.boolean().catch(false),
+  /** Emma ran too few rounds: nothing counted, the mission is open again. */
+  void: z.boolean().optional().catch(false),
+  /** Played in full and close to the mark: half the XP, once. */
+  complete: z.boolean().optional().catch(false),
   why_vi: z.string().catch(""),
   /** Score and threshold are points on one scale; null from reports stored before the flag. */
   scored: z.boolean().nullable().catch(null).default(null),

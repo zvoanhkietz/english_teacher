@@ -26,7 +26,7 @@ EARLY_HOUR = 7  # a lesson started before 7:00 ...
 LATE_HOUR = 22  # ... or from 22:00
 PROGRESS_SPAN = 5  # "progress": a score against the one five graded lessons earlier
 PASSED = frozenset({"mission_done", "mission_excellent", "checkpoint_passed", "final_passed"})
-MISSION_ENDS = PASSED | {"mission_failed", "mission_abandoned"}
+MISSION_ENDS = PASSED | {"mission_complete", "mission_failed", "mission_abandoned"}
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,7 +11,7 @@ from tutor.learner.curriculum import (
     starters,
 )
 from tutor.learner.metrics import shadow_match
-from tutor.learner.missions import Mission, mission_text, pick_suggestions
+from tutor.learner.missions import Mission, drill_for, mission_text, pick_suggestions
 from tutor.learner.models import Turn
 from tutor.learner.roadmap import (
     Progress,
@@ -131,3 +131,13 @@ def test_a_b1_learner_starts_at_the_b1_station():
     view = roadmap_view("B1", {})
     assert [lv.state for lv in view.levels] == ["done", "done", "open", "locked", "locked"]
     assert view.current == "B1" and next_skill(view).level == "B1"
+
+
+def test_a_beginner_trains_interaction_by_talking_not_by_asking_about_vague_sentences():
+    assert drill_for("interaction", (), band=0)[0] == "free_talk"
+    assert drill_for("interaction", (), band=1)[0] == "clarify"
+    assert drill_for("interaction", ())[0] == "clarify"  # band not known: as before
+    # the other skills keep their drill at every band
+    assert drill_for("pronunciation", (), band=0)[0] == "shadowing"
+    assert drill_for("grammar", (), band=0)[0] == "quick_fire"
+    assert drill_for(None, (), band=0)[0] == "shadowing"

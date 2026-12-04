@@ -193,6 +193,12 @@
   color: var(--bad);
 }
 
+/* played in full, short of the mark: neither a pass nor a failure (void keeps the neutral pill) */
+.mission-verdict.complete {
+  background: var(--sun-soft);
+  color: color-mix(in srgb, var(--sun) 70%, var(--ink));
+}
+
 .mission-score,
 .mission-reduced {
   margin: 2px 0 0;

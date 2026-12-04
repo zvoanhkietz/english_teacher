@@ -5,6 +5,7 @@ from datetime import date
 
 import pytest
 
+from tutor.learner import effort as ef
 from tutor.learner import tuition as tu
 
 START = date(2026, 12, 1)
@@ -32,9 +33,10 @@ def test_the_first_four_lessons_of_a_day_pay_the_ai_fee():
 
 
 def test_missions_needed_follow_the_days_committed():
-    c = course()  # 60 days, 5 days a week, 3 missions a day
-    assert tu.missions_needed(c) == round(60 / 7 * 5 * 3) == 129
-    assert tu.missions_needed(replace(c, extra_days=3, ends_on=date(2027, 2, 1))) == 129
+    c = course()  # 60 days, 5 days a week, 2 passed missions a day (as the weekly quest asks)
+    assert tu.MISSIONS_PER_DAY == ef.QUEST_MISSIONS_PER_DAY == 2
+    assert tu.missions_needed(c) == round(60 / 7 * 5 * 2) == 86
+    assert tu.missions_needed(replace(c, extra_days=3, ends_on=date(2027, 2, 1))) == 86
     assert tu.mission_rate(c, 200) == 1.0 and tu.mission_rate(c, -3) == 0.0
 
 
@@ -44,13 +46,13 @@ def test_the_exam_factor_runs_from_point_eight_at_the_pass_mark_to_one():
 
 def test_a_passed_course_gets_back_what_is_left_less_the_fees():
     c = replace(course(tuition=3000), attempts=2, best_score=80)
-    s = tu.settle(c, ai_fees=600, missions_passed=round(129 * 0.95), passed=True)
+    s = tu.settle(c, ai_fees=600, missions_passed=round(86 * 0.95), passed=True)
     assert [(line.label_vi.split(" (")[0], line.amount) for line in s.lines] == [
         ("Học phí đã nạp", 3000),
         ("Phí hệ thống", -300),
         ("Phí thi lại", -300),
         ("Phí dùng AI", -600),
-        ("Không hoàn thành nhiệm vụ", -84),  # 123 of 129
+        ("Không hoàn thành nhiệm vụ", -84),  # 82 of 86
         ("Kết quả thi 80 điểm", -172),
     ]
     assert s.outcome == "passed" and s.refund == 1544 == total(s)

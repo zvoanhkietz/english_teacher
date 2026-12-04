@@ -34,7 +34,10 @@ EXAM_EXCELLENT = 90
 PASS_FACTOR = 0.8  # share of the fund kept when the exam is only just passed
 CONSOLATION = 0.40  # of the tuition, when both tries failed but the best scored above ...
 CONSOLATION_MIN_SCORE = 50
-MISSIONS_PER_DAY = 3  # missions a committed day asks for
+# Passed missions a committed day asks for, for the whole refund: the same two the weekly quest
+# asks (effort.QUEST_MISSIONS_PER_DAY). The day's third mission is a bonus, not a debt: at
+# three, one mission missed a day took a third of the refund (changed 2026-12-04).
+MISSIONS_PER_DAY = 2
 
 ACTIVE, PASSED, FAILED, ABANDONED = "active", "passed", "failed", "abandoned"
 

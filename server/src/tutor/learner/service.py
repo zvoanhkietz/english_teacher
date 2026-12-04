@@ -200,6 +200,8 @@ class LearnerService:
         if game_repo is not None:  # after the roadmap: badges look at its new progress
             self.game = GameService(game_repo, profiles, roadmap_repo, lambda: self.clock())
             self.grader.after.append(self.game.after_grade)
+            if self.competency is not None:
+                self.competency.realm_of = self.game.realm
         self.courses: CourseService | None = None
         if wallet_repo is not None and game_repo is not None and roadmap_repo is not None:
             self.courses = CourseService(
@@ -248,6 +250,11 @@ class LearnerService:
         counted (their evidence about the skills first, then their XP)."""
         if self.game is not None:
             await self.game.startup()
+        if self.competency is not None:  # no skill is left under a lid it cannot lift
+            everyone = [p.id for p in await self.profiles.find_all()]
+            opened = await self.competency.open_realms(everyone)
+            if opened:
+                log.info("learner.realms_opened", skills=opened)
         await self.grade_pending()
         if self.competency is not None:
             from tutor.learner.backfill import backfill_competency

@@ -93,7 +93,7 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 - Mỗi lần đo là một **bằng chứng** có trọng số (bài kiểm tra 1,0 · thử thách 0,8 · Claude chấm buổi có nhiệm vụ 0,6 · số đo 0,5 · Claude chấm buổi tự do 0,4). Điểm chỉ dịch một phần về phía bằng chứng, nên một buổi hay không đủ để lên mức mới. Kỹ năng chưa đủ bằng chứng thì chưa hiện số.
 - **Suy giảm.** Sau 7 ngày không luyện một kỹ năng, điểm của nó giảm dần, nhiều nhất một mức; luyện càng nhiều thì quên càng chậm (chu kỳ bán rã 21–111 ngày). Khi có kỹ năng đang giảm, nhiệm vụ đầu tiên trong ngày là bài ôn giữ kỹ năng đó.
 - **Đỉnh mức.** Điểm một kỹ năng dừng ở x99 cho đến khi rồng lớn thêm một giai đoạn (xem dưới): không kỹ năng nào lên mức mới một mình.
-- **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP): không có đạt hay trượt, đo xong thì mỗi kỹ năng có mức khởi đầu, và con rồng bắt đầu ở giai đoạn ứng với trình độ chung. Không làm thì app vẫn tự xếp sau vài buổi.
+- **Bài xếp lớp** (hồ sơ mới, khoảng 8 phút, +100 XP một lần): không có đạt hay trượt, đo xong thì mỗi kỹ năng có mức khởi đầu, và con rồng bắt đầu ở giai đoạn ứng với trình độ chung. Không làm thì app vẫn tự xếp sau vài buổi.
 - Mức chung là trung bình có trọng số, không vượt quá kỹ năng yếu nhất 100 điểm. Trình độ CEFR của hồ sơ đi theo mức chung.
 
 **Nỗ lực** là XP. Trình độ chung được thể hiện bằng **con rồng** của học viên, mỗi mức CEFR một giai đoạn: **Hatchling (A1) → Fledgling (A2) → Flyer (B1) → Soarer (B2) → Legend (C1)**. Mỗi giai đoạn có thanh XP riêng chia 10 Lv ("Flyer · Lv 6/10"): A1 4 400 · A2 6 600 · B1 8 800 · B2 11 000 · C1 13 200 XP. Làm nhiệm vụ vừa lấp thanh XP vừa thêm bằng chứng năng lực. XP chỉ đến từ nhiệm vụ được chấm đạt. Tên giai đoạn nằm ở `web/src/ui/dragon.ts`, hình ở `web/public/dragons/` (vẽ bằng Google Gemini, cắt và tách nền bằng `scripts/spikes/dragon_sheet.py`) (bản đối xứng phía server: `server/src/tutor/learner/dragon.py`); đây là từ duy nhất app dùng để nói "bạn đang ở đâu", mã A1…C1 chỉ là nhãn nhỏ.
@@ -112,16 +112,19 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 | Đủ ba nhiệm vụ "Hôm nay" | +30 |
 | Nhiệm vụ tuần (đủ số ngày cam kết, 2 nhiệm vụ đạt và 4 phút nói cho mỗi ngày đó) | +200 |
 | Nói tự do không có nhiệm vụ | 1 XP mỗi 20 giây bạn nói, tối đa 30 mỗi ngày |
-| Nhiệm vụ không đạt / bỏ dở | −30% / −50% XP của nhiệm vụ đó |
-| Làm lại nhiệm vụ không đạt | một lần, trong ngày của nhiệm vụ: đạt thì nhận XP của nhiệm vụ một lần, phần đã trừ của lần trượt không hoàn; trượt lần hai thì bị trừ thêm một lần và nhiệm vụ đóng (`MAX_TRIES` trong `server/src/tutor/learner/missions.py`) |
+| Hoàn thành mà chưa đạt (làm đủ số vòng và thiếu dưới 20 điểm; hoặc nói đủ lượt nhưng chưa đạt mục tiêu) | +50% XP của nhiệm vụ, một lần cho mỗi nhiệm vụ; nhiệm vụ vẫn mở để làm lại cho đạt |
+| Nhiệm vụ không đạt / bỏ dở | −30% / −50% XP của nhiệm vụ đó, chỉ lần đầu của mỗi nhiệm vụ |
+| Emma hỏi chưa đủ số vòng dù bạn đã trả lời đủ | "Chưa tính": không cộng, không trừ, không mất lượt |
+| Làm lại nhiệm vụ không đạt | bao nhiêu lần cũng được, trong ngày của nhiệm vụ: đạt thì nhận XP của nhiệm vụ, phần đã trừ của lần trượt đầu không hoàn; trượt hay bỏ dở thêm không bị trừ nữa |
 | Tuần học thiếu so với cam kết | −40 mỗi ngày thiếu, −100 vì hụt nhiệm vụ tuần |
 
 - **Càng giỏi càng khó.** Điều kiện đạt lấy theo mức của kỹ năng mà nhiệm vụ luyện, còn XP thì giữ nguyên. Ví dụ Nói theo: A1 là 6 câu tối đa 5 từ, đạt từ 60% âm rõ; B2 là 8 câu tối đa 16 từ, đạt từ 75%. Bảng đầy đủ ở `server/src/tutor/learner/criteria.py`.
+- **Chấm theo số vòng nhiệm vụ yêu cầu.** Nhiệm vụ 6 vòng thì tính 6 vòng tốt nhất trong 8 vòng đầu (thừa tối đa 2 vòng để gỡ một vòng hỏng); vòng chơi thêm sau đó không kéo điểm xuống. Bài thi vẫn tính mọi vòng, và năng lực vẫn đo trên mọi vòng.
 - Lần thứ ba trong ngày của cùng một loại nhiệm vụ chỉ còn nửa XP. Nghe kể chuyện từ A2 trở lên mà mở khung chat thì còn nửa XP.
 - **Chống cày.** XP nhiệm vụ mỗi ngày tính đủ tới 250, một nửa tới 400, sau đó 0 (thưởng bộ ba, nhiệm vụ tuần và các khoản trừ không bị trần). Học tiếp vẫn được và vẫn tính năng lực; chỉ thanh XP dừng. Nhiệm vụ giao tiếp (Trò chuyện 70, Đóng vai 100) cho nhiều XP hơn bài luyện ngắn (40).
-- XP mất có thể làm tụt Lv, nhưng rồng không bao giờ nhỏ lại. Thanh đầy thì XP thêm không vào thanh nữa: lúc đó việc cần làm là đưa kỹ năng tới ngưỡng rồi thi.
+- XP mất có thể làm tụt Lv, nhưng rồng không bao giờ nhỏ lại. Thanh đầy vẫn giữ thêm tới 30% làm **XP dự trữ**: khoản trừ lấy từ dự trữ trước, và khi thi lên giai đoạn mới đạt thì dự trữ được mang sang thanh mới. Quá mức đó XP thêm không tính nữa: lúc đó việc cần làm là đưa kỹ năng tới ngưỡng rồi thi. Khi rồng lên một giai đoạn, kỹ năng nào còn xếp ở mức thấp hơn cũng được mở mức đó, để không kỹ năng nào kẹt dưới ngưỡng thi.
 - XP kiếm theo luật cũ được đặt lên thanh của giai đoạn hiện tại (một dòng "chuyển đổi" trong sổ).
-- Con số nằm trong `server/src/tutor/learner/effort.py` và `checkpoint.py`; chạy thử năm kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`. Học đều 5 ngày/tuần (3 nhiệm vụ/ngày) được khoảng 1 260 XP/tuần, đầy thanh A1 sau 4 tuần; cày 10 bài luyện ngắn mỗi ngày chỉ được 33 XP mỗi nhiệm vụ (học đều: 84).
+- Con số nằm trong `server/src/tutor/learner/effort.py` và `checkpoint.py`; chạy thử năm kiểu học viên: `cd server && uv run --no-env-file python ../scripts/spikes/xp_sim.py`; xem tỉ lệ đạt thật theo loại nhiệm vụ và mức, từng tuần: `uv run --no-env-file python ../scripts/spikes/mission_stats.py` (chỉ đọc database, không in tên học viên). Học đều 5 ngày/tuần (3 nhiệm vụ/ngày) được khoảng 1 260 XP/tuần, đầy thanh A1 sau 4 tuần; cày 10 bài luyện ngắn mỗi ngày chỉ được 33 XP mỗi nhiệm vụ (học đều: 84).
 
 ## Credit và khoá học
 
@@ -130,7 +133,7 @@ Mở `http://127.0.0.1:8787` bằng Chrome trên Mac, bấm biểu tượng cài
 - **Đăng ký khoá học:** chọn mục tiêu (giai đoạn rồng, ví dụ Soarer · B2), số tháng và số ngày học mỗi tuần. Học phí mỗi tháng: A2 1 200 · B1 1 500 · B2 1 800 · C1 2 200 credit. Học phí chuyển từ ví vào **quỹ của khoá**; trong lúc khoá chạy, mục tiêu trong Cài đặt bị khoá theo khoá học.
 - **Trong khoá:** mỗi buổi có nói trừ 10 credit phí dùng AI (tối đa 4 buổi tính phí mỗi ngày). Không có khoá thì phí này trừ thẳng vào ví.
 - **Thi cuối khoá:** mở trong 14 ngày cuối (hoặc sớm hơn khi mức chung đã tới mục tiêu). Đủ sáu kỹ năng ở mức mục tiêu, đạt từ 70 điểm. Lên tới giai đoạn mục tiêu trước đó cũng là đạt khoá. Trượt thì thi lại sau 3 ngày, mất 10% học phí, chỉ một lần. Gia hạn được một lần: chọn số ngày hoặc ngày kết thúc mới, muộn nhất một tháng sau ngày kết thúc, mất 10% học phí dù gia hạn bao nhiêu ngày.
-- **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
+- **Tất toán:** đạt thì phần còn lại của quỹ được hoàn về ví, sau khi giữ 10% phí hệ thống, theo tỉ lệ nhiệm vụ đã đạt (đủ khi đạt 2 nhiệm vụ cho mỗi ngày học đã cam kết; nhiệm vụ thứ ba trong ngày là phần thưởng thêm) và điểm thi (0,8 khi vừa đạt, đủ khi từ 90 điểm). Trượt cả hai lần nhưng trên 50 điểm: hoàn 40% học phí, không vượt số còn trong quỹ. Bỏ cuộc, không thi, hoặc hết hạn: không hoàn. Bảng tất toán liệt kê từng khoản, không bao giờ âm.
 - Con số nằm trong `server/src/tutor/learner/tuition.py`.
 
 ### Trước khi nhận tiền thật

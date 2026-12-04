@@ -9,7 +9,7 @@ from typing import Literal
 
 from tutor.learner.missions import EXAM_KINDS, Mission
 
-Outcome = Literal["passed", "failed", "abandoned"]
+Outcome = Literal["passed", "complete", "failed", "abandoned"]
 
 # the reasons in xp_events that tell how a lesson's mission or exam went (learner/effort.py)
 _OUTCOMES: dict[str, Outcome] = {
@@ -17,6 +17,7 @@ _OUTCOMES: dict[str, Outcome] = {
     "mission_excellent": "passed",
     "placement_done": "passed",
     "checkpoint_passed": "passed",
+    "mission_complete": "complete",
     "mission_failed": "failed",
     "mission_abandoned": "abandoned",
     "abandoned": "abandoned",

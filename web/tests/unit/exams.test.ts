@@ -402,7 +402,7 @@ describe("an exam before, during and after", () => {
     expect(failed).toMatchObject({
       title: "Bài kiểm tra: Kiểm tra lên B1: Phát âm",
       verdictText: "CHƯA ĐẠT",
-      why: "Được 50 điểm, cần 70 Bài kiểm tra này mở lại sau 3 ngày.",
+      why: "Được 50 điểm, cần 70. Bài kiểm tra này mở lại sau 3 ngày.",
       scoreText: "50 điểm · cần 70",
     });
     const passed = missionResultView(
@@ -425,7 +425,9 @@ describe("an exam before, during and after", () => {
     ]);
     const half = missionResultView(detail(placement, { ...placed, why_vi: "Mới nói 6/8 lượt" }));
     expect(half?.verdictText).toBe("CHƯA XONG");
-    expect(half?.why).toBe("Mới nói 6/8 lượt Bài xếp lớp vẫn mở: bạn làm lại được bất cứ lúc nào.");
+    expect(half?.why).toBe(
+      "Mới nói 6/8 lượt. Bài xếp lớp vẫn mở: bạn làm lại được bất cứ lúc nào.",
+    );
     const left = missionResultView(detail(placement, { ...placed, abandoned: true }));
     expect(left?.verdictText).toBe("BỎ DỞ");
     // a report stored before the `scored` flag falls back to the list of scored kinds

@@ -18,8 +18,9 @@ import { dateText } from "./format";
 import { errorBox } from "./profiles";
 
 export const LEDGER_NOTE =
-  "XP là điểm nỗ lực: có khi đạt nhiệm vụ, mất khi trượt, bỏ dở hoặc học thiếu ngày đã cam kết. " +
-  "Mất XP có thể tụt Lv, nhưng rồng không bao giờ nhỏ lại. Mỗi ngày XP tính đủ tới 250, một nửa tới 400.";
+  "XP là điểm nỗ lực: có khi đạt nhiệm vụ (làm đủ mà chưa đạt: nửa XP, một lần), mất khi trượt hoặc " +
+  "bỏ dở lần đầu, hay khi học thiếu ngày đã cam kết. Mất XP có thể tụt Lv, nhưng rồng không bao giờ " +
+  "nhỏ lại. Mỗi ngày XP tính đủ tới 250, một nửa tới 400. Thanh đầy vẫn giữ thêm tới 30% làm dự trữ.";
 
 export interface BadgeTile {
   readonly id: string;

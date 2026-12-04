@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -48,6 +48,14 @@ class CompetencyView:
     skills: tuple[SkillView, ...]
     overall: int | None  # points; None while nothing is measured
     band: str | None
+
+
+# the band whose XP bar a learner fills (None: no bar yet), told by the service that knows it
+RealmOf = Callable[[str], Awaitable[int | None]]
+
+
+async def _no_realm(_profile_id: str) -> int | None:
+    return None
 
 
 def local_day(iso: str) -> date:
@@ -116,6 +124,7 @@ class CompetencyService:
         self._lessons = lessons
         self._clock = clock
         self._lock = asyncio.Lock()
+        self.realm_of: RealmOf = _no_realm
 
     async def states(self, profile_id: str) -> dict[str, SkillState]:
         return await self._repo.find_states(profile_id)
@@ -135,6 +144,7 @@ class CompetencyService:
         lesson = outcome.lesson
         async with self._lock:
             await self._open_band(outcome)  # an exam's result does not wait for Claude
+            await self._open_realm(lesson.profile_id)
             if outcome.status == "failed":
                 return  # measured when it is graded again
             if await self._repo.has_lesson_evidence(lesson.id):
@@ -168,6 +178,34 @@ class CompetencyService:
         if opened:
             await self.save_states(profile_id, opened)
             log.info("competency.band_opened", profile=profile_id, skills=len(opened))
+
+    async def _open_realm(self, profile_id: str) -> int:
+        """The band of the learner's XP bar is open for every skill. A skill placed one band
+        lower would otherwise stop at the top of its own band (`ceiling`) and never reach what
+        the breakthrough asks: a point it could not get to. Its measured value stays where it
+        is; only the lid is lifted. Returns how many skills were opened."""
+        realm = await self.realm_of(profile_id)
+        if realm is None:
+            return 0
+        states = await self._repo.find_states(profile_id)
+        opened = {
+            s: cp.open_band(st, realm)
+            for s, st in states.items()
+            if st.secured_band is not None and st.secured_band < realm
+        }
+        if opened:
+            await self.save_states(profile_id, opened)
+            log.info("competency.realm_opened", profile=profile_id, skills=len(opened))
+        return len(opened)
+
+    async def open_realms(self, profile_ids: Iterable[str]) -> int:
+        """At start: lift that lid for everyone it still holds down. Running it again changes
+        nothing."""
+        opened = 0
+        for profile_id in profile_ids:
+            async with self._lock:
+                opened += await self._open_realm(profile_id)
+        return opened
 
     async def _placed(self, outcome: GradeOutcome, measured: set[str]) -> None:
         """A finished placement test fixes the starting band of every skill it measured."""

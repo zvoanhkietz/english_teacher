@@ -35,6 +35,9 @@ def test_a_passed_mission_says_so_with_its_xp():
 def test_a_failed_or_abandoned_mission_says_so():
     assert mark_of(mission(), (("mission_failed", -12),)).outcome == "failed"
     assert mark_of(mission(), (("mission_abandoned", -35),)).outcome == "abandoned"
+    # played in full, short of the mark: its own outcome, with the half it paid
+    close = mark_of(mission(), (("mission_complete", 20),))
+    assert (close.outcome, close.xp) == ("complete", 20)
 
 
 def test_an_exam_is_marked_as_one():

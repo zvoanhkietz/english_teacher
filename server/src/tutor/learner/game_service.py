@@ -22,6 +22,7 @@ from tutor.learner.effort import (
     BREAKTHROUGH_XP,
     CAPPED_REASONS,
     DAILY_SET_SIZE,
+    MISSION_COSTS,
     QUALIFIED_MIN_SECONDS,
     QUALIFIED_MIN_TURNS,
     REALM_XP,
@@ -37,12 +38,14 @@ from tutor.learner.effort import (
     clamp_commit_days,
     daily_cap,
     daily_set_bonus,
+    floor_of,
     free_practice,
     is_slip,
     mission_changes,
     placed_in,
     quest_reward,
     quest_view,
+    reserve,
     settle_week,
     week_start,
     xp_needed,
@@ -63,6 +66,7 @@ from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
 
 log = structlog.get_logger(__name__)
 BREAKTHROUGH = "breakthrough"
+PLACEMENT = "placement"
 LEDGER_LIMIT = 50
 
 
@@ -104,17 +108,24 @@ def _proof(outcome: GradeOutcome) -> str:
     return json.dumps(facts, ensure_ascii=False)
 
 
-def _breakthrough(state: GameState, outcome: GradeOutcome) -> tuple[GameState, tuple[str, ...]]:
+def _breakthrough(
+    state: GameState, outcome: GradeOutcome
+) -> tuple[GameState, tuple[str, ...], int]:
     """A passed breakthrough (or the course's final exam) moves the bar to the next band, once:
-    graded again, the lesson is never paid twice (after_grade checks that first)."""
+    graded again, the lesson is never paid twice (after_grade checks that first). What the old
+    bar held past full starts the new one: it is moved there, not earned a second time, so it
+    is no XP line and no part of the learner's total. Returns that amount last."""
     mission = outcome.mission
     if mission is None or not mission.result.passed or mission.kind not in (BREAKTHROUGH, "final"):
-        return state, ()
+        return state, (), 0
     target = mission.band if mission.band is not None else (state.realm or 0) + 1
     if target <= (state.realm or 0):
-        return state, ()
-    moved = replace(breakthrough_passed(state), realm=min(len(REALM_XP) - 1, target))
-    return moved, (CEFR_ORDER[target],)
+        return state, (), 0
+    carried = reserve(state)
+    realm = min(len(REALM_XP) - 1, target)
+    level, xp = floor_of(carried, realm)
+    moved = replace(breakthrough_passed(state), realm=realm, level=level, xp=xp)
+    return moved, (CEFR_ORDER[target],), carried
 
 
 def week_facts(rows: tuple[WeekRow, ...]) -> WeekFacts:
@@ -166,6 +177,10 @@ class GameService:
         history = await self._repo.badge_history(profile_id)
         best = max(state.streak, state.best_streak)
         return badge_facts(history, best, lessons, seconds)
+
+    async def realm(self, profile_id: str) -> int | None:
+        """The band whose bar this learner fills (None until their first XP)."""
+        return (await self._repo.find_state(profile_id)).realm
 
     async def xp_since(self, profile_id: str, since: str) -> int:
         return await self._repo.xp_since(profile_id, since)
@@ -237,7 +252,7 @@ class GameService:
         """The bar of the learner's band: set with the first XP, and moved up by a placement
         test (competency is updated before this, so the profile's level is fresh)."""
         mission = outcome.mission
-        placed = mission is not None and mission.kind == "placement" and mission.result.passed
+        placed = mission is not None and mission.kind == PLACEMENT and mission.result.passed
         if state.realm is not None and not placed:
             return state
         fresh = await self._profiles.find_by_id(outcome.lesson.profile_id)
@@ -252,8 +267,13 @@ class GameService:
                 return  # graded again: rewarded already
             day = local_day(lesson.started_at)
             state = await self._realm(await self._repo.find_state(lesson.profile_id), outcome)
-            state, broke_into = _breakthrough(state, outcome)
+            state, broke_into, carried = _breakthrough(state, outcome)
             changes, counted = await self._lesson_changes(outcome, day, state.realm)
+            if carried:  # said on the breakthrough's own line: moved, not earned again
+                changes = tuple(
+                    replace(c, detail=str(carried)) if c.reason == "breakthrough_passed" else c
+                    for c in changes
+                )
             if counted:
                 state, _ = after_lesson_day(state, day)
             state, applied, _ = apply_changes(state, changes)
@@ -307,8 +327,17 @@ class GameService:
             if mission.result.passed:  # paid on the new bar (see _breakthrough)
                 return (XpChange("breakthrough_passed", BREAKTHROUGH_XP),), True
             return breakthrough_changes(mission.result, realm), True
+        placed = mission.kind == PLACEMENT and mission.result.passed
+        if placed and await self._repo.has_reason(lesson.profile_id, "placement_done"):
+            return (), True  # the placement test pays once, however often it was taken
         same = await self._repo.missions_passed(lesson.profile_id, start, end, mission.type)
-        changes = mission_changes(mission.result, mission.stake, same, mission.kind, mission.retry)
+        retry, completed = mission.retry, False
+        if lesson.mission_id is not None:  # what this mission cost or paid before: the book
+            retry = await self._repo.has_mission_reason(lesson.mission_id, *MISSION_COSTS)
+            completed = await self._repo.has_mission_reason(lesson.mission_id, "mission_complete")
+        changes = mission_changes(
+            mission.result, mission.stake, same, mission.kind, retry, completed
+        )
         if mission.kind == "final" and mission.result.passed:
             changes = (XpChange("breakthrough_passed", BREAKTHROUGH_XP),)  # the goal's band
         return changes, not mission.result.abandoned

@@ -225,7 +225,9 @@ MISSION_RULES: dict[str, str] = {
     "quick_fire": """\
 - quick_fire: 8-10 quick, short questions at their level, one per turn, no small talk between
   them. After each answer: one word of feedback ("Right!", "Close!") and the next question.
-  Mark each answer with <round kind="quick" item="your question" correct="yes|no"/>.""",
+  Mark each answer with <round kind="quick" item="your question" correct="yes|no"/>: yes only
+  when it answers the question in a sentence that is right for their level; an answer you had
+  to give them, or one that only repeats your words, is no.""",
     "story_build": """\
 - story_build: paint one vivid scene in 2-3 sentences (who, where, something about to happen)
   and ask "What happens next?". After each part they tell, react in one short sentence, add a
@@ -241,7 +243,9 @@ MISSION_RULES: dict[str, str] = {
   what is unclear ("Where exactly?", "What time?", "Which thing?"). Then answer clearly in one
   sentence, mark the round and say the next vague thing. 6-8 rounds. Mark each with
   <round kind="clarify" item="what you said" asked="yes|partly|no"/>: yes = they asked about
-  the unclear part, partly = a question, but about something else, no = no question.""",
+  the unclear part, partly = a question, but about something else, no = no question. A
+  question you had to give them ("Can you ask me: What thing?") is no, even when they repeat
+  it well: repeating your words is not asking.""",
 }
 
 _MISSIONS_SCORED = """\

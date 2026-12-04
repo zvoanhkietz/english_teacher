@@ -64,6 +64,8 @@ describe("XP", () => {
     expect(bar.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("11");
     const full = xpBarView({ ...none, level: 10, bar: 6600, full: true });
     expect([full.xpText, full.percent]).toEqual(["Thanh đầy (6600 XP) · chờ thi lên Flyer", 100]);
+    const saved = xpBarView({ ...none, level: 10, bar: 6600, full: true, reserve: 350 });
+    expect(saved.xpText).toBe("Thanh đầy (6600 XP) · dự trữ +350 · chờ thi lên Flyer");
     expect(xpBar(vm, true).querySelector(".xp-text")).toBeNull();
     expect([signed(5), signed(-3), signed(0)]).toEqual(["+5", "−3", "0"]);
   });
@@ -78,7 +80,7 @@ describe("XP", () => {
     const floored = ledgerLine(entry({ reason: "missed_day", delta: -15, applied: -4 }));
     expect(floored.note).toBe("(luật trừ −15, thanh XP đã về Lv 1)");
     const topped = ledgerLine(entry({ reason: "mission_done", delta: 70, applied: 30 }));
-    expect(topped.note).toBe("(luật cộng +70, thanh XP đã đầy)");
+    expect(topped.note).toBe("(luật cộng +70, thanh XP và phần dự trữ đã đầy)");
     const capped = entry({
       reason: "mission_done",
       detail: "80/65 · đủ XP hôm nay",
@@ -99,6 +101,7 @@ describe("XP", () => {
     expect([
       text("mission_done", "72/65"),
       text("mission_excellent"),
+      text("mission_complete", "60/75"),
       text("mission_failed"),
       text("mission_abandoned"),
       text("free_practice", "2,5"),
@@ -108,9 +111,11 @@ describe("XP", () => {
       text("missed_days", "3"),
       text("migrated", "3→2"),
       text("breakthrough_passed"),
+      text("breakthrough_passed", "350"),
     ]).toEqual([
       "Đạt nhiệm vụ",
       "Đạt nhiệm vụ xuất sắc",
+      "Hoàn thành nhiệm vụ (nửa XP)",
       "Chưa đạt nhiệm vụ",
       "Bỏ dở nhiệm vụ",
       "Nói tự do 2,5 phút",
@@ -120,6 +125,7 @@ describe("XP", () => {
       "Tuần trước thiếu 3 ngày học đã cam kết",
       "Chuyển sang thanh XP của rồng",
       "Rồng lớn thêm một giai đoạn",
+      "Rồng lớn thêm một giai đoạn (mang sang 350 XP dự trữ)",
     ]);
     const lost = ledgerLine(entry({ reason: "mission_abandoned", delta: -35, applied: -35 }));
     expect([lost.deltaText, lost.kind]).toEqual(["−35", "loss"]);

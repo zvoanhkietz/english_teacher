@@ -1,6 +1,7 @@
 /**
- * How the lesson's mission went, on the report: passed, passed with distinction, failed or
- * given up, with the reason the server judged it by (server: learner/criteria.py `judge`).
+ * How the lesson's mission went, on the report: passed, passed with distinction, completed
+ * (played in full, close to the mark), failed, given up or not counted, with the reason the
+ * server judged it by (server: learner/criteria.py `judge`).
  */
 
 import type { LessonDetail } from "../api/schemas";
@@ -9,14 +10,22 @@ import { el } from "./dom";
 import { lineIcon } from "./icons";
 import { MISSION_TYPE_VI } from "./mission-card";
 
-export type Verdict = "excellent" | "passed" | "failed" | "abandoned" | "pending" | "unjudged";
+export type Verdict =
+  | "excellent"
+  | "passed"
+  | "complete"
+  | "failed"
+  | "abandoned"
+  | "void"
+  | "pending"
+  | "unjudged";
 
 export interface MissionResultView {
   readonly title: string;
   readonly verdict: Verdict;
   readonly verdictText: string;
   readonly why: string;
-  /** "72 điểm · cần 65" for a scored challenge; empty for a conversation. */
+  /** "72 điểm · cần 65" for a scored challenge; empty for a conversation or a lesson not counted. */
   readonly scoreText: string;
   readonly reducedText: string;
   readonly done: boolean;
@@ -35,8 +44,10 @@ const SCORED = new Set([
 const VERDICT_TEXT: Readonly<Record<Verdict, string>> = {
   excellent: "ĐẠT XUẤT SẮC",
   passed: "ĐẠT",
+  complete: "HOÀN THÀNH",
   failed: "CHƯA ĐẠT",
   abandoned: "BỎ DỞ",
+  void: "CHƯA TÍNH",
   pending: "Đang chấm…",
   unjudged: "Chưa đánh giá",
 };
@@ -52,8 +63,10 @@ const BY_STATUS: Readonly<Record<string, Verdict>> = {
 const FALLBACK_WHY: Readonly<Record<Verdict, string>> = {
   excellent: "",
   passed: "",
+  complete: "Bạn đã làm đủ nhiệm vụ nhưng chưa tới mức đạt.",
   failed: "Thử lại lần sau nhé.",
-  abandoned: "Nhiệm vụ dừng giữa chừng nên bị trừ XP. Bạn có thể làm lại.",
+  abandoned: "Nhiệm vụ dừng giữa chừng.",
+  void: "Buổi này không tính: bạn làm lại được, không mất gì.",
   pending: "",
   unjudged: "Buổi quá ngắn để đánh giá.",
 };
@@ -61,8 +74,9 @@ const FALLBACK_WHY: Readonly<Record<Verdict, string>> = {
 function verdictOf(detail: LessonDetail): Verdict {
   const judged = detail.report?.mission ?? null;
   if (judged === null) return BY_STATUS[detail.mission?.status ?? ""] ?? "unjudged";
+  if (judged.void) return "void";
   if (judged.abandoned) return "abandoned";
-  if (!judged.passed) return "failed";
+  if (!judged.passed) return judged.complete ? "complete" : "failed";
   return judged.excellent ? "excellent" : "passed";
 }
 
@@ -80,6 +94,10 @@ const BREAKTHROUGH_RETRY_NOTE =
 const BREAKTHROUGH_PASSED_NOTE =
   "Rồng của bạn đã lớn thêm một giai đoạn: cả sáu kỹ năng mở trình độ mới, thanh XP mới bắt đầu với 400 XP.";
 const PLACEMENT_AGAIN = "Bài xếp lớp vẫn mở: bạn làm lại được bất cứ lúc nào.";
+/** Ordinary missions (server: learner/effort.py mission_changes). */
+const COMPLETE_NOTE = "Nhận nửa XP của nhiệm vụ (một lần). Làm lại để đạt và nhận đủ.";
+const ABANDONED_NOTE = "Chỉ lần bỏ dở đầu tiên bị trừ XP. Bạn làm lại được.";
+const EXAMS = new Set(["checkpoint", "placement", "final", "breakthrough"]);
 
 function titleOf(kind: string, type: string, titleVi: string): string {
   if (kind === "placement") return "Bài xếp lớp";
@@ -98,7 +116,15 @@ function nextStep(kind: string, verdict: Verdict, status: string): string {
   if (kind === "placement" && (verdict === "failed" || verdict === "abandoned")) {
     return PLACEMENT_AGAIN;
   }
+  if (!EXAMS.has(kind) && verdict === "complete") return COMPLETE_NOTE;
+  if (!EXAMS.has(kind) && verdict === "abandoned") return ABANDONED_NOTE;
   return "";
+}
+
+/** The reason, then what comes next: two sentences, whether or not the first ends in a stop. */
+function sentences(why: string, next: string): string {
+  if (!why || !next) return why || next;
+  return `${/[.!?…]$/.test(why) ? why : `${why}.`} ${next}`;
 }
 
 export function missionResultView(detail: LessonDetail): MissionResultView | null {
@@ -113,9 +139,9 @@ export function missionResultView(detail: LessonDetail): MissionResultView | nul
     title: titleOf(kind, mission.type, mission.titleVi),
     verdict,
     verdictText: (kind === "placement" && PLACEMENT_TEXT[verdict]) || VERDICT_TEXT[verdict],
-    why: [why, nextStep(kind, verdict, mission.status)].filter(Boolean).join(" "),
+    why: sentences(why, nextStep(kind, verdict, mission.status)),
     scoreText:
-      judged && scored && judged.threshold > 0
+      judged && scored && judged.threshold > 0 && verdict !== "void"
         ? `${judged.score} điểm · cần ${judged.threshold}`
         : "",
     reducedText: judged?.reduced ? "Có mở khung chat: chỉ được nửa XP" : "",

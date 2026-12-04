@@ -34,6 +34,7 @@ const FREE_TALK = "Nói tự do";
 const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
 const OUTCOME: Record<string, [string, Tone]> = {
   passed: ["Đạt", "good"],
+  complete: ["Hoàn thành", "ok"],
   failed: ["Chưa đạt", "low"],
   abandoned: ["Bỏ dở", "ok"],
 };

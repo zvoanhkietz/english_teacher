@@ -23,6 +23,7 @@ from tutor.learner.missions import (
     EXAM_KINDS,
     FIRST_FOCUS,
     MAX_SUGGESTED,
+    SKILL_DRILL,
     DailyHints,
     Mission,
     MissionStatus,
@@ -134,7 +135,9 @@ class RoadmapService:
             v.skill for lv in view.levels if lv.level == view.current for v in lv.skills
         )
         todo = tuple(s for s in stations if not is_mastered(progress.get(s.id, Progress())))
-        drill_type, drill_station = drill_for(hints.focus_skill, todo or stations)
+        focus_drill = SKILL_DRILL.get(hints.focus_skill or FIRST_FOCUS, SKILL_DRILL[FIRST_FOCUS])
+        band = await self.band_of(profile, focus_drill)  # their band in the skill it trains
+        drill_type, drill_station = drill_for(hints.focus_skill, todo or stations, band)
         if have < 1:
             await self._daily_drill(profile, hints, drill_type, drill_station, today)
         if have < 2:
@@ -372,8 +375,12 @@ class RoadmapService:
         status: MissionStatus
         if judged is not None and mission.kind in EXAM_KINDS:
             status = _exam_status(mission.kind, outcome)
+        elif judged is not None and judged.void:
+            status = "suggested"  # Emma did not get through the rounds: not a try
         elif judged is not None and judged.abandoned:
             status = "suggested"  # stopped before it could be judged: it can be tried again
+            if not is_slip(judged, outcome.lesson.duration_s, outcome.metrics.learner_turns):
+                await self._repo.add_try(mission.id)  # given up once: giving up again is free
         elif outcome.ai is None and not is_scored(mission.type):
             return  # a conversation not graded yet: decide when it is
         elif judged is not None:

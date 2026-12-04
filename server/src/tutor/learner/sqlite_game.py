@@ -360,6 +360,24 @@ class SqliteGameRepository:
         args = (profile_id, reason, detail)
         return bool(await self._db.call(lambda c: c.execute(sql, args).fetchone()))
 
+    async def has_reason(self, profile_id: str, reason: str) -> bool:
+        """Whether this learner's ledger has a line of this kind at all (paid-once rewards)."""
+        sql = "SELECT 1 FROM xp_events WHERE profile_id = ? AND reason = ? LIMIT 1"
+        args = (profile_id, reason)
+        return bool(await self._db.call(lambda c: c.execute(sql, args).fetchone()))
+
+    async def has_mission_reason(self, mission_id: str, *reasons: str) -> bool:
+        """Whether a lesson of this mission already wrote a line of one of these kinds. The
+        book is asked, not a counter: a counter can run ahead of the book (a grade that failed
+        half way) and is not kept with the lesson (a lesson counted again at the next start)."""
+        marks = ", ".join("?" for _ in reasons)
+        sql = (
+            "SELECT 1 FROM xp_events x LEFT JOIN lessons l ON l.id = x.lesson_id"
+            f" WHERE (x.mission_id = ? OR l.mission_id = ?) AND x.reason IN ({marks}) LIMIT 1"
+        )
+        args = (mission_id, mission_id, *reasons)
+        return bool(await self._db.call(lambda c: c.execute(sql, args).fetchone()))
+
     async def ungraded(self, profile_id: str, start: str, end: str, tries: int) -> int:
         """Lessons in [start, end) whose grade (and so their XP) is still to come."""
         sql = (

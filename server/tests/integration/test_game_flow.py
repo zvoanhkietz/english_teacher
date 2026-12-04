@@ -105,10 +105,18 @@ async def test_a_mission_pays_when_passed_and_costs_when_failed_or_abandoned(env
     assert await ledger(service, kiet.id) == [("mission_done", 70, 70)]
     judged = (await service.lesson_detail(passed)).lesson.report["mission"]
     assert judged["passed"] is True and judged["stake"] == 70
+    # talked enough, in English, but the examiner did not see the goal reached: completed
     grader.report = {**grader.report, "mission_done": False}
-    await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    near = await station(service, kiet)
+    await talk(service, clock, kiet.id, near.id)
+    assert (await ledger(service, kiet.id))[-1] == ("mission_complete", 35, 35)
+    assert (await service.roadmap._repo.find_mission(near.id)).status == "failed"  # try again
+    await talk(service, clock, kiet.id, near.id)  # completed again: that share was paid
+    assert len(await ledger(service, kiet.id)) == 2
+    # five of the eight turns it asks for: not passed, and not completed either
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id, turns=5)
     assert (await ledger(service, kiet.id))[-1] == ("mission_failed", -21, -21)
-    # two of the eight turns it asks for, then closed: it was given up
+    # two of the eight turns, then closed: it was given up
     left = await station(service, kiet)
     short = await talk(service, clock, kiet.id, left.id, turns=2)
     assert (await ledger(service, kiet.id))[-1] == ("mission_abandoned", -35, -35)
@@ -116,12 +124,16 @@ async def test_a_mission_pays_when_passed_and_costs_when_failed_or_abandoned(env
     assert detail.lesson.status == "skipped" and detail.lesson.report["mission"]["abandoned"]
     assert (await service.roadmap._repo.find_mission(left.id)).status == "suggested"
     state = (await service.game.view(kiet.id)).state
-    assert (state.level, state.xp, state.total_xp) == (1, 14, 14)
+    assert (state.level, state.xp, state.total_xp) == (1, 49, 49)
     # opened by mistake and closed at once, nothing said: it costs nothing
     await talk(service, clock, kiet.id, left.id, turns=0, minutes=0.2)
-    assert len(await ledger(service, kiet.id)) == 3
-    # a loss never takes more than there is
+    assert len(await ledger(service, kiet.id)) == 4
+    # given up a second time: like a failure, only the first time costs
     await talk(service, clock, kiet.id, left.id, turns=2)
+    assert len(await ledger(service, kiet.id)) == 4
+    # a loss never takes more than there is
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id, turns=2)
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id, turns=2)
     assert (await ledger(service, kiet.id))[-1] == ("mission_abandoned", -35, -14)
     assert (await service.game.view(kiet.id)).state.xp == 0
 
@@ -312,12 +324,10 @@ async def test_a_failed_mission_can_be_tried_once_more_and_pays_once(env):
     kiet = await service.create_profile("Kiet", "adult")
     mission = await station(service, kiet)
     find = service.roadmap._repo.find_mission
-    grader.report = {**grader.report, "mission_done": False}
-    await talk(service, clock, kiet.id, mission.id)
+    await talk(service, clock, kiet.id, mission.id, turns=5)  # eight turns are asked
     failed = await find(mission.id)
     assert (failed.status, failed.tries) == ("failed", 1) and can_retry(failed)
 
-    grader.report = {**grader.report, "mission_done": True}
     retry = await talk(service, clock, kiet.id, mission.id)  # the same mission, once more
     done = await find(mission.id)
     assert (done.status, done.tries, done.lesson_id) == ("done", 1, retry)
@@ -339,17 +349,50 @@ async def test_a_failed_mission_can_be_tried_again_and_again_and_only_the_first_
     first = await talk(service, clock, kiet.id, (await station(service, kiet)).id)  # 70 to lose
     assert first
     mission = await station(service, kiet)
-    grader.report = {**grader.report, "mission_done": False}
     for _ in range(4):
-        await talk(service, clock, kiet.id, mission.id)
+        await talk(service, clock, kiet.id, mission.id, turns=5)  # eight turns are asked
     again = await service.roadmap._repo.find_mission(mission.id)
     assert (again.status, again.tries) == ("failed", 4) and can_retry(again)
     failures = [r[:2] for r in await ledger(service, kiet.id) if r[0] == "mission_failed"]
     assert failures == [("mission_failed", -21)]  # once, however often it was tried
-    grader.report = {**grader.report, "mission_done": True}
     passed = await talk(service, clock, kiet.id, mission.id)
     assert (await service.roadmap._repo.find_mission(mission.id)).status == "done"
     assert (await service.lesson_detail(passed)).lesson.report["mission"]["passed"] is True
+
+
+async def test_the_next_start_never_charges_a_second_try_again(env):
+    # a second try writes no XP line; the backfill at the next start must not read that as
+    # "never counted" and charge the failure or the giving-up once more
+    from tutor.learner.backfill import backfill_xp
+
+    service, clock, _ = env
+    for name, turns, cost in (("Kiet", 2, "mission_abandoned"), ("Lan", 5, "mission_failed")):
+        learner = await service.create_profile(name, "adult")
+        await talk(service, clock, learner.id, (await station(service, learner)).id)  # 70
+        mission = await station(service, learner)
+        for _ in range(2):  # given up twice (Kiet), failed twice (Lan): eight turns are asked
+            await talk(service, clock, learner.id, mission.id, turns=turns)
+        costs = [r for r in await ledger(service, learner.id) if r[1] < 0]
+        assert [r[0] for r in costs] == [cost]
+        await backfill_xp(service.game, service.profiles, service.lessons)
+        assert [r for r in await ledger(service, learner.id) if r[1] < 0] == costs
+
+
+async def test_a_mission_given_up_while_the_grader_was_down_still_costs_once(env):
+    service, clock, grader = env
+    kiet = await service.create_profile("Kiet", "adult")
+    await talk(service, clock, kiet.id, (await station(service, kiet)).id)  # 70 to lose
+    mission = await station(service, kiet)
+    grader.fail = True
+    # three of the eight turns asked: enough to be sent to the grader, too few to be a try
+    lesson_id = await talk(service, clock, kiet.id, mission.id, turns=3)
+    assert [r for r in await ledger(service, kiet.id) if r[1] < 0] == []  # not graded yet
+    grader.fail = False
+    await service.regrade(lesson_id)
+    await settle(service)
+    assert [r[:2] for r in await ledger(service, kiet.id) if r[1] < 0] == [
+        ("mission_abandoned", -35)
+    ]
 
 
 async def test_a_mission_of_the_day_is_tried_again_on_its_day_only(env):
@@ -389,9 +432,8 @@ async def test_home_carries_the_newest_ledger_lines_the_days_xp_and_two_weeks(en
     kiet = await service.create_profile("Kiet", "adult")
     for _ in range(3):
         await talk(service, clock, kiet.id, (await station(service, kiet)).id)
-    grader.report = {**grader.report, "mission_done": False}
-    for _ in range(4):
-        await talk(service, clock, kiet.id, (await station(service, kiet)).id)
+    for _ in range(4):  # five of the eight turns each asks for: failed
+        await talk(service, clock, kiet.id, (await station(service, kiet)).id, turns=5)
     home = await service.home(kiet.id)
     assert len(home.ledger) == 5 and home.ledger_more  # 7 lines: 5 shown, older ones waiting
     assert home.ledger[0].reason == "mission_failed"  # newest first

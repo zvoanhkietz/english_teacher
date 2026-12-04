@@ -232,6 +232,7 @@ def test_game_badges_and_checkin(client, auth):
         "bar": 0,
         "barNeeded": 4400,
         "full": False,
+        "reserve": 0,
         "streak": 0,
         "bestStreak": 0,
         "totalXp": 0,
@@ -293,7 +294,7 @@ def test_rules_before_a_challenge(client, auth):
     res = client.get(f"/api/profiles/{pid}/rules?type=vocab_guess", headers=auth).json()["data"]
     assert res["scored"] is True and res["howTo"][-1] == "Để đạt: Chơi đủ 6 vòng và đạt từ 65 điểm."
     assert {"text": "Đạt nhiệm vụ", "delta": "+40"} in res["xp"]
-    assert {"text": "Bỏ dở giữa chừng", "delta": "−20"} in res["xp"]
+    assert {"text": "Bỏ dở giữa chừng (chỉ lần đầu)", "delta": "−20"} in res["xp"]
     assert "rồng không bao giờ nhỏ lại" in res["note"] and "250" in res["note"]
     story = client.get(f"/api/profiles/{pid}/rules?type=listen_story", headers=auth).json()["data"]
     assert {"text": "Đạt nhưng có mở khung chat", "delta": "+35"} in story["xp"]

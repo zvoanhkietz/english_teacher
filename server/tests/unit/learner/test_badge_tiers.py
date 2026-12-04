@@ -71,6 +71,10 @@ def test_missions_count_by_type_excellence_comebacks_and_runs_without_quitting()
     assert (got["excellent"], got["comeback"], got["review"]) == (1, 1, 1)
     assert got["all_types"] == 3  # vocab_guess, role_play, story_build
     assert got["no_quit"] == 4  # the abandoned one broke the run
+    # played in full but short of the mark: a mission seen through, not a pass
+    close = lesson(mission_id="g", mission_type="quick_fire", reasons=("mission_complete",))
+    more = facts([*history, close, close, close])
+    assert (more["no_quit"], more["type_quick_fire"], more["all_types"]) == (5, 0, 3)
     assert "type_vocab_guess_3" in tiers_reached(got)
 
 

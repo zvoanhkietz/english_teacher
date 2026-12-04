@@ -6,12 +6,15 @@ the learner did, never what they can do (that is learner/competency.py).
   month to three months of steady practice. A full bar, with every skill far enough into the
   band, opens the breakthrough exam (learner/checkpoint.py) into the next band.
 - a mission pays the same XP at every band while its demands grow (learner/criteria.py).
+- a full bar keeps a reserve of up to 30% more: missions still pay while the skills catch up.
 - no grinding: a day's XP counts in full up to 250, at half up to 400, then not at all. Lessons
   still count for the skills; only the bar stops.
-- XP is really lost: a failed mission costs 30% of what it would have paid (its first failure
-  only: trying it again to get better costs nothing more), an abandoned one
-  50%, a week short of the commitment 40 for each missing day plus 100, a failed breakthrough
-  30% of the bar. Losses lower the floor, never the band.
+- XP is really lost: a failed mission costs 30% of what it would have paid, an abandoned one
+  50% (the first failure or giving up only: trying it again to get better costs nothing
+  more). A mission played in full and just short of its pass mark is "completed": half the XP,
+  once, and no loss; it still has to be passed to count. A week short of the commitment costs
+  40 for each missing day plus 100, a failed breakthrough 30% of the bar. Losses lower the
+  floor, never the band.
 """
 
 from __future__ import annotations
@@ -26,9 +29,15 @@ REALM_XP = (4_400, 6_600, 8_800, 11_000, 13_200)
 FLOORS = 10  # a bar is climbed level by level ("Flyer · Lv 6/10")
 DAILY_FULL_XP = 250  # a day's XP counts in full up to here ...
 DAILY_HALF_XP = 400  # ... at half up to here, then not at all
-CAPPED_REASONS = ("mission_done", "mission_excellent", "free_practice")
+CAPPED_REASONS = ("mission_done", "mission_excellent", "mission_complete", "free_practice")
+# what a mission costs once, however often it is tried again (see mission_changes `retry`)
+MISSION_COSTS = ("mission_failed", "mission_abandoned")
 BREAKTHROUGH_XP = 400  # a passed breakthrough starts the new bar with this
 BREAKTHROUGH_FAIL_SHARE = 0.3  # of the bar, lost with a failed breakthrough
+# A full bar keeps filling, this far past full: the skills take longer than the bar, and while
+# the learner waits for them a mission must still pay. The reserve cushions a failed
+# breakthrough and moves into the new bar with a passed one.
+RESERVE_SHARE = 0.3
 
 # what a passed mission pays, by how big it is
 KIND_XP = {
@@ -52,6 +61,7 @@ TYPE_KIND = {
     "role_play": "long",
 }
 EXCELLENT_FACTOR = 1.25
+COMPLETE_FACTOR = 0.5  # played in full, just short of the pass mark (criteria.COMPLETE_MARGIN)
 REDUCED_FACTOR = 0.5  # a listening mission with the transcript open
 REPEAT_FROM = 3  # the third mission of the same type in a day ...
 REPEAT_FACTOR = 0.5  # ... pays half: grinding the easiest kind is not the way up
@@ -115,6 +125,11 @@ def realm_xp(realm: int | None) -> int:
     return REALM_XP[max(0, min(len(REALM_XP) - 1, realm or 0))]
 
 
+def bar_cap(realm: int | None) -> int:
+    """The most a band's bar holds: full, and the reserve on top of it."""
+    return realm_xp(realm) + round(realm_xp(realm) * RESERVE_SHARE)
+
+
 def xp_needed(realm: int | None) -> int:
     """One floor of the band's bar."""
     return realm_xp(realm) // FLOORS
@@ -126,23 +141,29 @@ def bar(level: int, xp: int, realm: int | None) -> int:
 
 
 def floor_of(filled: int, realm: int | None) -> tuple[int, int]:
-    """(floor, XP into it) for a filled bar; a full bar is the top floor, full."""
+    """(floor, XP into it) for a filled bar; a full bar is the top floor, full, and the reserve
+    is XP past the top floor's own."""
     need = xp_needed(realm)
     level = min(FLOORS, filled // need + 1)
     return level, filled - (level - 1) * need
 
 
 def apply_xp(level: int, xp: int, delta: int, realm: int | None = 0) -> tuple[int, int, int]:
-    """Returns (floor, XP into it, applied). The bar fills up to full and no further; a loss
-    empties it down to the first floor, never into the band below."""
+    """Returns (floor, XP into it, applied). The bar fills up to full and its reserve, no
+    further; a loss empties it down to the first floor, never into the band below."""
     filled = bar(level, xp, realm)
-    after = max(0, min(realm_xp(realm), filled + delta))
+    after = max(0, min(bar_cap(realm), filled + delta))
     new_level, new_xp = floor_of(after, realm)
     return new_level, new_xp, after - filled
 
 
 def is_full(state: GameState) -> bool:
     return bar(state.level, state.xp, state.realm) >= realm_xp(state.realm)
+
+
+def reserve(state: GameState) -> int:
+    """XP held past a full bar."""
+    return max(0, bar(state.level, state.xp, state.realm) - realm_xp(state.realm))
 
 
 def apply_changes(
@@ -240,15 +261,24 @@ def mission_changes(
     same_type_today: int = 0,
     kind: str = "",
     retry: bool = False,
+    completed_before: bool = False,
 ) -> tuple[XpChange, ...]:
     """XP for one judged mission. `stake` is what it pays when passed; `same_type_today` how
-    many missions of this type were already passed today; `retry`: it failed before, and that
-    failure was paid already."""
+    many missions of this type were already passed today; `retry`: it was failed or given up
+    before, and that was paid already; `completed_before`: its "completed" share was paid."""
     if kind in ("checkpoint", "placement", "final"):
         return exam_changes(result, kind, stake)
     detail = f"{result.score}/{result.threshold}" if result.threshold else ""
+    if result.void:
+        return ()  # Emma did not get through the rounds: not a try
     if result.abandoned:
+        if retry:
+            return ()  # like a failure: only the first one costs
         return (XpChange("mission_abandoned", -round(stake * ABANDONED_SHARE), detail),)
+    if result.complete:
+        if completed_before:
+            return ()  # paid once; a later pass still pays the mission in full
+        return (XpChange("mission_complete", round(stake * COMPLETE_FACTOR), detail),)
     if not result.passed:
         if retry:
             return ()  # practising it again: welcome, the first failure was the cost

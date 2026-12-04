@@ -25,9 +25,25 @@ def test_each_band_has_its_own_bar_of_ten_floors():
 def test_gains_climb_the_floors_and_stop_at_a_full_bar():
     assert ef.apply_xp(1, 100, 30, 0) == (1, 130, 30)
     assert ef.apply_xp(1, 400, 60, 0) == (2, 20, 60)
-    assert ef.apply_xp(10, 400, 100, 0) == (10, 440, 40)  # only what fits is applied
     assert ef.is_full(GameState(level=10, xp=440, realm=0))
     assert not ef.is_full(GameState(level=10, xp=439, realm=0))
+
+
+def test_a_full_bar_keeps_a_reserve_so_missions_still_pay_while_the_skills_catch_up():
+    assert [ef.bar_cap(r) for r in (0, 1, 4)] == [5_720, 8_580, 17_160]  # full + 30%
+    # past full the floor stays the top one; the XP is held as the reserve
+    assert ef.apply_xp(10, 400, 100, 0) == (10, 500, 100)
+    full_plus = GameState(level=10, xp=500, realm=0)
+    assert ef.is_full(full_plus) and ef.reserve(full_plus) == 60
+    assert ef.reserve(GameState(level=10, xp=440, realm=0)) == 0
+    assert ef.reserve(GameState(level=3, xp=20, realm=0)) == 0
+    # the reserve has a lid too: only what fits is applied
+    assert ef.apply_xp(10, 1_700, 100, 0) == (10, 1_760, 60)
+    assert ef.apply_xp(10, 1_760, 70, 0) == (10, 1_760, 0)
+    # a loss is taken from the reserve first: a failed breakthrough (30% of the bar) leaves a
+    # learner with a full reserve at exactly a full bar
+    lost = round(ef.realm_xp(0) * ef.BREAKTHROUGH_FAIL_SHARE)
+    assert ef.apply_xp(10, 1_760, -lost, 0) == (10, 440, -lost)
 
 
 def test_losses_lower_the_floor_but_never_the_band():
@@ -55,6 +71,22 @@ def test_failing_and_abandoning_cost_a_share_of_the_stake():
     gone = MissionResult(False, 0, 65, abandoned=True)
     assert ef.mission_changes(gone, 70) == (XpChange("mission_abandoned", -35, "0/65"),)
     assert ef.mission_changes(MissionResult(False, 0, 0, abandoned=True), 100)[0].detail == ""
+
+
+def test_a_completed_mission_pays_half_once_and_never_costs():
+    near = MissionResult(False, 50, 66, complete=True)
+    assert ef.mission_changes(near, 70) == (XpChange("mission_complete", 35, "50/66"),)
+    assert ef.mission_changes(near, 70, retry=True) == (XpChange("mission_complete", 35, "50/66"),)
+    assert ef.mission_changes(near, 70, completed_before=True) == ()  # that share was paid
+    assert "mission_complete" in ef.CAPPED_REASONS  # it counts toward the day's XP
+
+
+def test_giving_up_costs_once_and_rounds_emma_skipped_cost_nothing():
+    gone = MissionResult(False, 0, 65, abandoned=True)
+    assert ef.mission_changes(gone, 70) == (XpChange("mission_abandoned", -35, "0/65"),)
+    assert ef.mission_changes(gone, 70, retry=True) == ()
+    void = MissionResult(False, 70, 60, void=True)
+    assert ef.mission_changes(void, 40) == () and ef.mission_changes(void, 40, retry=True) == ()
 
 
 def test_grinding_one_kind_of_mission_pays_half_from_the_third_of_the_day():
