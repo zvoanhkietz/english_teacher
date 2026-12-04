@@ -23,6 +23,11 @@ describe("tiered badges", () => {
     expect(card.title).toBe("Chăm học");
     expect([card.tier, card.tierText]).toEqual([0, "A1 · Cánh đồng"]);
     expect(card.goalText).toBe("A2 · Thị trấn: 50 buổi học đạt chuẩn · +40 XP");
+    expect([card.nextName, card.nextText, card.nextXp]).toEqual([
+      "A2 · Thị trấn",
+      "50 buổi học đạt chuẩn",
+      40,
+    ]);
     expect([card.progressText, card.percent]).toEqual(["23/50", 46]);
     expect(card.steps.map((s) => s.earned)).toEqual([true, false, false]);
   });

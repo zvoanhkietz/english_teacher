@@ -1237,8 +1237,30 @@
 }
 
 .family-goal {
+  display: grid;
+  gap: 2px;
   margin: 0;
   font-size: 14px;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+.family-next {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.tier-reward {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 16%, transparent);
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .tier-progress {
@@ -1270,35 +1292,63 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* the lands as a trail: dots joined by a path, the goal under each */
 .tier-steps {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
+  margin: 2px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .tier-step {
+  position: relative;
   display: grid;
   justify-items: center;
-  gap: 2px;
-  padding: 6px 2px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  gap: 1px;
   color: var(--muted);
-  font-size: 11px;
   text-align: center;
 }
 
-.tier-step.earned {
-  border-color: color-mix(in srgb, var(--land) 50%, var(--line));
-  background: color-mix(in srgb, var(--land) 10%, transparent);
+.tier-step + .tier-step::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: calc(50% + 16px);
+  left: calc(-50% + 16px);
+  height: 3px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.tier-step.earned + .tier-step.earned::before,
+.tier-step.earned + .tier-step.next::before {
+  background: color-mix(in srgb, var(--land) 70%, var(--line));
+}
+
+.tier-step .land-dot {
+  border-radius: 50%;
+}
+
+.tier-step.next .land-dot {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px color-mix(in srgb, var(--land) 60%, transparent);
+}
+
+.tier-step.earned,
+.tier-step.next {
   color: var(--ink);
 }
 
+.tier-step .tier-goal {
+  margin-top: 4px;
+}
+
 .tier-step .tier-name {
-  font-size: 13px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .tier-goal {
@@ -1307,17 +1357,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tier-step .tier-xp {
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
 .tier-name {
   font-weight: 700;
-}
-
-.tier-xp {
-  color: var(--muted);
 }
 
 .lesson-xp {

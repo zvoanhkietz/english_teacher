@@ -73,6 +73,10 @@ export interface FamilyCard {
   readonly tier: number;
   readonly tierText: string;
   readonly goalText: string;
+  /** the next land ("B1 · Đồi rừng"), what it asks and the XP it pays ("" / 0 once all are earned) */
+  readonly nextName: string;
+  readonly nextText: string;
+  readonly nextXp: number;
   /** "23/50", toward the next tier ("" once the last tier is earned) */
   readonly progressText: string;
   readonly percent: number;
@@ -126,6 +130,9 @@ export function familyCard(tiers: readonly Badge[], value: number): FamilyCard {
     goalText: next
       ? `${next.tierName}: ${next.descriptionVi} · +${next.xp} XP`
       : "Đã đạt bậc cao nhất",
+    nextName: next?.tierName ?? "",
+    nextText: next ? next.descriptionVi : "Đã đạt bậc cao nhất",
+    nextXp: next?.xp ?? 0,
     progressText: next ? `${amount(Math.floor(shown * 10) / 10)}/${goal}` : "",
     percent: next ? Math.round((100 * Math.max(0, shown)) / Math.max(1, goal)) : 100,
     steps,
@@ -219,19 +226,20 @@ function tile(t: BadgeTile): HTMLElement {
   );
 }
 
-function tierStep(step: TierStep, i: number): HTMLElement {
+/** One land on the trail: its dot, the goal under it; the XP is in its tooltip. */
+function tierStep(step: TierStep, i: number, next: number): HTMLElement {
   const land = landOf(i);
+  const state = step.earned ? " earned" : i === next ? " next" : "";
   const item = el(
     "li",
     {
-      class: `tier-step${step.earned ? " earned" : ""}`,
+      class: `tier-step${state}`,
       title: `${step.name}: mốc ${step.goal}, +${step.xp} XP${step.earned ? " (đã đạt)" : ""}`,
     },
     [
-      landDot(i, 30),
-      el("span", { class: "tier-name", text: land.band }),
+      landDot(i, 28),
       el("span", { class: "tier-goal", text: String(step.goal) }),
-      el("span", { class: "tier-xp", text: `+${step.xp} XP` }),
+      el("span", { class: "tier-name", text: land.band }),
     ],
   );
   item.style.setProperty("--land", land.ring);
@@ -267,16 +275,24 @@ function familyEl(card: FamilyCard): HTMLElement {
         ]),
         el("span", { class: "family-name" }, [el("strong", { text: card.title }), chip]),
       ]),
-      el("p", { class: "family-goal muted", text: card.goalText }),
+      el("p", { class: "family-goal", title: card.goalText }, [
+        ...(card.nextName ? [el("span", { class: "family-next", text: card.nextName })] : []),
+        el("span", { class: "muted", text: card.nextText }),
+      ]),
       ...(card.progressText
         ? [
             el("div", { class: "tier-progress" }, [
               bar,
               el("span", { class: "tier-count", text: card.progressText }),
+              el("span", { class: "tier-reward", text: `+${card.nextXp} XP` }),
             ]),
           ]
         : []),
-      el("ol", { class: "tier-steps", "aria-label": "Các land" }, card.steps.map(tierStep)),
+      el(
+        "ol",
+        { class: "tier-steps", "aria-label": "Các land" },
+        card.steps.map((step, i) => tierStep(step, i, card.tier + 1)),
+      ),
     ],
   );
   if (card.tier >= 0) article.style.setProperty("--land", landOf(card.tier).ring);
