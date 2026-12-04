@@ -734,7 +734,12 @@ class ServiceRecorder:
             self._active.ai_usage = self._active.ai_usage + usage
 
     def teacher_turn(
-        self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
+        self,
+        text: str,
+        interrupted: bool,
+        closing: bool = False,
+        text_vi: str = "",
+        vi_first: bool = False,
     ) -> None:
         active = self._active
         if active is None or not (text.strip() or text_vi.strip()):
@@ -748,7 +753,8 @@ class ServiceRecorder:
             self._next_model(active, ch.model_sentence(text))
         if closing:
             active.recap = (text or text_vi).strip()
-        for said, lang in ((text, "en"), (text_vi, "vi")):
+        parts = ((text, "en"), (text_vi, "vi"))
+        for said, lang in reversed(parts) if vi_first else parts:  # in the order she said them
             if said.strip():
                 self._keep_teacher_turn(active, said.strip(), lang, interrupted)
 

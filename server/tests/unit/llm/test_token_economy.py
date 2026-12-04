@@ -59,12 +59,35 @@ def test_a_free_conversation_carries_no_game_rules_and_no_exam():
     assert "- Without a mission line, just have a good conversation." in prompt
 
 
+DRILL_WORDS = ("Say it like this", "Can you say it for me?", "One more time", "Repetition practice")
+
+
 def test_a_free_conversation_is_a_relaxed_chat_without_drills():
     chat = build_system_prompt(ALL, LessonKind())
     assert "FREE CHAT" in chat and "never ask the learner to say a sentence again" in chat
     assert "PRONUNCIATION\n" not in chat and "<drill" not in chat
     mission = build_system_prompt(ALL, LessonKind("role_play"))
     assert "FREE CHAT" not in mission and "PRONUNCIATION\n" in mission  # missions still drill
+
+
+def test_a_chat_is_not_told_how_a_repetition_drill_goes():
+    # measured 2026-12-05 on the real model: the chat's prompt carried the drill ("Say it like
+    # this: ... Can you say it for me?") and one line after it that took it back, and she asked
+    # for a repetition in 19 of 38 turns of a chat. A rule she is not shown cannot be followed
+    chat = build_system_prompt(ALL, LessonKind())
+    assert not [words for words in DRILL_WORDS if words in chat]
+    # she corrects inside her reply and asks on: each example turn says the right words aloud
+    # (with the drill gone she at first only tagged the error: aloud in 46% of such turns, from
+    # 76%) and ends in a question of its own
+    examples = chat[chat.index("Whole turns, after") :].split("\n- ")[0]
+    assert "they must HEAR the right words" in chat
+    assert "so you went to Da Lat" in examples and 'we say "I agree"' in examples
+    assert examples.count("<ask>") == 2 and examples.count("<fix ") == 2
+    assert "Only\n  when they ask for it themselves" in chat  # their own wish to practise stands
+    for lesson in (LessonKind("free_talk"), LessonKind("quick_fire"), LessonKind(exam=True), None):
+        other = build_system_prompt(ALL, lesson)  # every other lesson still drills
+        assert all(words in other for words in DRILL_WORDS), lesson
+        assert "This lesson is a chat" not in other
 
 
 def test_an_exam_and_an_unknown_lesson_carry_everything():
@@ -138,13 +161,33 @@ def test_beginners_get_concrete_rules_for_her_english():
         assert "give two choices" in prompt
 
 
+def test_intermediate_learners_get_harder_questions_and_other_corrections():
+    # measured 2026-12-05 on the real model: with only "B1 everyday words; B2+ natural" a B1 and
+    # a B2 learner were asked the same plain questions of fact as an A2 one ("What was the
+    # meeting about?", "What did your team decide to do next?")
+    for lesson in (None, LessonKind(), LessonKind("free_talk"), LessonKind("quick_fire")):
+        prompt = build_system_prompt(ALL, lesson)
+        assert "B1 everyday words; B2+ natural" not in prompt
+        b1 = prompt[prompt.index("- B1:") : prompt.index("- B2 and above:")]
+        b2 = prompt[prompt.index("- B2 and above:") :].split("\n- ")[0]
+        assert "sixteen words" in b1 and "more than a fact" in b1 and "linking words" in b1
+        assert "What would you do if" in b2 and "another view" in b2
+        # the correction rule itself says what each level is corrected on
+        rule = prompt[prompt.index("- Which error you correct aloud") :].split("\n- ")[0]
+        assert "articles" in rule and "words that go together" in rule
+        assert prompt.index("- Which error you correct aloud") < prompt.index("- B1:")
+
+
 def test_the_main_request_is_marked_in_every_turn():
     # weak listeners lost the request among recaps and fixes (rating + notes #69, #70, #72)
     for lesson in (LessonKind(), LessonKind("story_build"), LessonKind("free_talk")):
         prompt = build_system_prompt(ALL, lesson)
         assert "<ask>…</ask>, as the last" in prompt
         assert "pauses a beat before it, says it a little" in prompt
-        assert "<ask>Can you say it for me?</ask>" in prompt
+        # the example of a correction marks its request too: in a chat that is her next question
+        chat = lesson == LessonKind()
+        asked = "What did your manager\n    suggest?" if chat else "Can you say it for me?"
+        assert f"<ask>{asked}</ask>" in prompt
 
 
 def test_a_story_for_beginners_asks_concrete_questions():

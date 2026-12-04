@@ -24,12 +24,14 @@ class NamedRecorder:
 
     def __init__(self) -> None:
         self.teacher: list[tuple[str, bool]] = []
+        self.parts: list[tuple[str, str, bool]] = []  # her English, her Vietnamese, which first
 
     async def begin(self, profile_id, mission_id):
         return LessonStartInfo(profile_text="name: Kiet | adult", name="Kiet")
 
-    def teacher_turn(self, text, interrupted, closing=False, text_vi=""):
+    def teacher_turn(self, text, interrupted, closing=False, text_vi="", vi_first=False):
         self.teacher.append((text, closing))
+        self.parts.append((text, text_vi, vi_first))
 
     def __getattr__(self, name):
         if name.startswith("__"):
@@ -100,6 +102,27 @@ async def test_she_asks_if_they_are_ready_and_claude_hears_of_it_with_their_answ
     assert waits(reply) == [None] and "let's begin" in said(reply)
     assert [e["why"] for e in written(journal) if e["event"] == "teacher.fixed"] == ["ready"]
     assert recorder.teacher[0] == ("Hi Kiet! Are you ready to start?", False)
+    await orch.close()
+
+
+async def test_help_in_vietnamese_is_said_and_recorded_before_the_english_line(tmp_path):
+    reply = '<vi>"Cổ" tiếng Anh là "neck".</vi> <ask>Say: It has a long neck.</ask>'
+    llm = FakeLlm(replies=[reply, "Good! What else is big?"])
+    orch, _, recorder = make(tmp_path, PATIENT, llm)
+    orch.on_json(LessonStart(type="lesson.start", profile_id="p1"))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.on_binary(*speech("u1"))
+    heard = await drain(orch, lambda m: m.get("type") == "turn.end")
+
+    segments = [(m["lang"], m["text"]) for m in heard if m.get("type") == "speech.segment"]
+    assert segments == [("vi", '"Cổ" tiếng Anh là "neck".'), ("en", "Say: It has a long neck.")]
+    assert recorder.parts[-1] == ("Say: It has a long neck.", '"Cổ" tiếng Anh là "neck".', True)
+    # an all-English turn after it is recorded as before
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=2))
+    orch.on_binary(*speech("u2"))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    assert recorder.parts[-1] == ("Good! What else is big?", "", False)
     await orch.close()
 
 

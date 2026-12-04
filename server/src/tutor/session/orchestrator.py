@@ -1031,8 +1031,14 @@ class Orchestrator:
         if english or vietnamese:
             # her goodbye is the lesson's recap, unless it was fixed words to an empty room
             closing = effect.event == "lesson_end" and effect.fixed is None
+            # help in Vietnamese opens the turn (llm/prompts.py OUTPUT FORMAT): keep that order
+            vi_first = bool(vietnamese) and outcome.spoken[0] not in spoken_en
             self._recorder.teacher_turn(
-                english, outcome.interrupted, closing=closing, text_vi=vietnamese
+                english,
+                outcome.interrupted,
+                closing=closing,
+                text_vi=vietnamese,
+                vi_first=vi_first,
             )
 
     def _on_control(self, control: Control) -> None:

@@ -64,9 +64,15 @@ class LessonRecorder(Protocol):
         ...
 
     def teacher_turn(
-        self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
+        self,
+        text: str,
+        interrupted: bool,
+        closing: bool = False,
+        text_vi: str = "",
+        vi_first: bool = False,
     ) -> None:
-        """`text`: her English; `text_vi`: what she added in Vietnamese (kept as its own turn)."""
+        """`text`: her English; `text_vi`: what she said in Vietnamese (kept as its own turn);
+        `vi_first`: the Vietnamese came before the English (help first, then the line to say)."""
         ...
 
     def ai_usage(self, usage: Usage) -> None:
@@ -113,7 +119,12 @@ class NullRecorder:
         return None
 
     def teacher_turn(
-        self, text: str, interrupted: bool, closing: bool = False, text_vi: str = ""
+        self,
+        text: str,
+        interrupted: bool,
+        closing: bool = False,
+        text_vi: str = "",
+        vi_first: bool = False,
     ) -> None:
         return None
 

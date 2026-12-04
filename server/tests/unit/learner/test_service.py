@@ -268,3 +268,16 @@ async def test_emmas_vietnamese_is_kept_as_its_own_turn_and_the_recap_is_english
         ("vi", "Tạm biệt"),
     ]
     assert detail.lesson.recap == "Bye Kiet! Practise the past tense."
+
+
+async def test_a_turn_that_began_in_vietnamese_is_kept_in_the_order_it_was_said(env):
+    # help in Vietnamese comes first, then one English line to say (llm/prompts.py OUTPUT FORMAT)
+    service, _ = env
+    kiet = await service.create_profile("Kiet", "adult")
+    rec = service.recorder()
+    await rec.begin(kiet.id, None)
+    rec.teacher_turn(
+        "Say: It has a long neck.", False, text_vi='"Cổ" tiếng Anh là "neck".', vi_first=True
+    )
+    detail = await service.lesson_detail(await rec.finish())
+    assert [(t.lang, t.text[:8]) for t in detail.turns] == [("vi", '"Cổ" tiế'), ("en", "Say: It ")]

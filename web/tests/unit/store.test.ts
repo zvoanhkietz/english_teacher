@@ -31,6 +31,20 @@ describe("store reducer", () => {
     expect(s.captions).toHaveLength(3);
   });
 
+  it("shows help in Vietnamese first when she says it first, then the English line", () => {
+    // a learner who asked for Vietnamese gets it before any English (server: llm/prompts.py)
+    let s = initialState;
+    const seg = (segmentId: number, lang: "en" | "vi", text: string, ask = false) =>
+      ({ type: "speech.segment", turnId: 5, segmentId, lang, text, ask }) as const;
+    s = server(s, seg(0, "vi", '"Cổ" tiếng Anh là "neck".'));
+    s = server(s, seg(1, "vi", "Bạn nói theo mình nhé."));
+    s = server(s, seg(2, "en", "Say: It has a long neck.", true));
+    expect(s.captions.map((c) => [c.lang, c.text, c.ask])).toEqual([
+      ["vi", '"Cổ" tiếng Anh là "neck". Bạn nói theo mình nhé.', undefined],
+      ["en", "Say: It has a long neck.", "Say: It has a long neck."],
+    ]);
+  });
+
   it("remembers the turn's main request so the bubble can highlight it", () => {
     let s = initialState;
     s = server(s, { type: "speech.segment", turnId: 4, segmentId: 0, lang: "en", text: "Oh no." });

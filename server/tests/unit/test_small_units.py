@@ -132,6 +132,18 @@ def test_event_turn():
     assert escape("<a>") == "&lt;a&gt;"
 
 
+def test_prompt_puts_vietnamese_help_before_the_english_line():
+    # measured 2026-12-04: a median of 17 English words came before the Vietnamese a lost
+    # learner had asked for; now the <vi> block opens the turn and one English line closes it
+    prompt = build_system_prompt()
+    assert "the <vi>…</vi> block is the FIRST thing you say" in prompt
+    assert "ONE short English line and nothing else" in prompt
+    assert "English part first" not in prompt and "Never switch back to English" not in prompt
+    for example in prompt.split("\n"):
+        if "<vi>" in example and "</vi>" in example and "<ask>" in example:
+            assert example.index("<vi>") < example.index("<ask>"), example
+
+
 def test_prompt_only_mentions_enabled_features():
     base = build_system_prompt()
     assert "<vi>" in base and "CAMERA" not in base and "<look/>" not in base

@@ -92,8 +92,9 @@ export type Action =
 const MERGE_LOOKBACK = 4;
 
 function appendCaption(captions: readonly Caption[], caption: Caption): readonly Caption[] {
-  // A teacher turn shows as at most two bubbles: English, then Vietnamese. Every segment joins
-  // its turn's bubble for that language, so bubbles never interleave or repeat a key.
+  // A teacher turn shows as at most two bubbles, one per language, in the order she began them
+  // (help in Vietnamese comes before the English line to say). Every segment joins its turn's
+  // bubble for that language, so bubbles never interleave or repeat a key.
   if (caption.who === "teacher") {
     const from = Math.max(0, captions.length - MERGE_LOOKBACK);
     const index = captions.findIndex((c, i) => i >= from && c.id === caption.id);
