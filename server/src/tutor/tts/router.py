@@ -11,10 +11,10 @@ from tutor.tts.voices import split_voices
 
 class TtsRouter:
     def __init__(
-        self, en: TtsEngine, vi: TtsEngine, sample_rate: int, english_quotes_in_vi: bool = False
+        self, en: TtsEngine, vi: TtsEngine, sample_rate: int, english_quotes_in_vi: bool = True
     ) -> None:
-        # Off by default: switching voices mid-sentence sounded choppy to the learner; VieNeu
-        # reads the whole Vietnamese explanation, English words included, in one natural voice.
+        # On by default since 2026-12-04: VieNeu read the quoted English with a Vietnamese accent
+        # ("Vietlish", the owner); a short switch of voice is the lesser evil for a learner.
         self._english_quotes_in_vi = english_quotes_in_vi
         for engine in (en, vi):
             if engine.sample_rate != sample_rate:

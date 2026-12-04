@@ -37,15 +37,43 @@ PACE = {
 }
 
 
+# Her feeling (the mood she shows) colours how she says a sentence, a little: Kokoro has no
+# emotion of its own and flat speech sounded unnatural (owner, 2026-12-04). (speed, semitones)
+TONES: dict[str, tuple[float, float]] = {
+    "happy": (1.06, 0.5),
+    "surprised": (1.06, 0.5),
+    "love": (0.96, 0.0),
+    "sad": (0.92, -0.5),
+}
+_TONE_MARK = "~"
+
+
+def with_tone(pace: str, mood: str | None) -> str:
+    """The pace with her feeling attached ("A2~happy"); a feeling with no tone changes nothing."""
+    return f"{pace}{_TONE_MARK}{mood}" if mood in TONES else pace
+
+
+def _split(pace: str) -> tuple[str, str]:
+    base, _, mood = pace.partition(_TONE_MARK)
+    return base, mood
+
+
 def slower(pace: str) -> str:
     """One step slower than `pace`, never two: the main request of a turn is said this way."""
-    if pace == "slow" or pace.endswith("-slow"):
-        return pace
-    return f"{pace}-slow" if pace in LEVEL_SPEED else "slow"
+    base, mood = _split(pace)
+    if not (base == "slow" or base.endswith("-slow")):
+        base = f"{base}-slow" if base in LEVEL_SPEED else "slow"
+    return with_tone(base, mood or None)
+
+
+def tone_semitones(pace: str) -> float:
+    """How much higher (or lower) her feeling makes her voice, in semitones."""
+    return TONES.get(_split(pace)[1], (1.0, 0.0))[1]
 
 
 def speed_of(pace: str) -> float:
-    return PACE.get(pace, NATURAL)
+    base, mood = _split(pace)
+    return PACE.get(base, NATURAL) * TONES.get(mood, (1.0, 0.0))[0]
 
 
 @dataclass(frozen=True, slots=True)

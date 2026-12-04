@@ -152,7 +152,7 @@ def build_real_engines(settings: Settings) -> Engines:
         )
         return ClaudeLlmSession(cfg)
 
-    tts = TtsRouter(en, vi, settings.tts_sample_rate)
+    tts = TtsRouter(en, vi, settings.tts_sample_rate, settings.english_in_vi_voice)
     return Engines(stt, turn, tts, teacher, pron, llm_for=teacher)
 
 

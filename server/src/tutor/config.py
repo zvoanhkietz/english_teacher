@@ -83,11 +83,14 @@ class Settings(BaseSettings):
     stt_repo: str = "mlx-community/whisper-large-v3-turbo"
     smart_turn_repo: str = "pipecat-ai/smart-turn-v3"
     smart_turn_file: str = "smart-turn-v3.2-cpu.onnx"
-    # A young, anime-style girl: Kokoro's best voice raised ~4 semitones (202 -> ~255 Hz) and
-    # VieNeu's highest natural female voice (Trúc Ly, ~273 Hz) so both languages match.
-    voice_en: str = "af_heart"
-    voice_en_pitch_semitones: float = 4.0
+    # Chosen by ear on 2026-12-04 from every Kokoro US voice at its own pitch and +2: af_bella
+    # raised a little. The earlier af_heart +4 sounded shrill ("chói tai"). Vietnamese stays
+    # VieNeu's Trúc Ly.
+    voice_en: str = "af_bella"
+    voice_en_pitch_semitones: float = 2.0
     voice_vi: str = "Trúc Ly"
+    # quoted English inside her Vietnamese is said by the English voice (tts/voices.py)
+    english_in_vi_voice: bool = True
     # pronunciation scoring of practice sentences (a phoneme recogniser, ~1.3 GB of memory)
     pronunciation: bool = True
     pron_repo: str = "facebook/wav2vec2-lv-60-espeak-cv-ft"

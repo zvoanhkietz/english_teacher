@@ -12,7 +12,7 @@ import structlog
 
 from tutor.audio.pcm import Audio, pcm16_bytes
 from tutor.threading_utils import SingleThreadModel
-from tutor.tts.base import TtsChunk, WordTiming, speed_of, stream_from_thread
+from tutor.tts.base import TtsChunk, WordTiming, speed_of, stream_from_thread, tone_semitones
 
 log = structlog.get_logger(__name__)
 SAMPLE_RATE = 24000
@@ -57,7 +57,7 @@ class KokoroEngine:
 
     def __init__(self, voice: str, pitch_semitones: float = 0.0) -> None:
         self._voice = voice
-        self._ratio = pitch_ratio(pitch_semitones)
+        self._semitones = pitch_semitones
         self._model = SingleThreadModel("tts-en", lambda: _load(voice))
         self._count = 0
 
@@ -65,7 +65,7 @@ class KokoroEngine:
         self._model.wait_loaded()
 
     def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
-        ratio = self._ratio
+        ratio = pitch_ratio(self._semitones + tone_semitones(pace))
         speed = speed_of(pace) / ratio  # slower now, sped back up by raise_pitch
 
         def produce(pipeline: Any, stop: threading.Event) -> Iterator[TtsChunk]:

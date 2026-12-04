@@ -1,6 +1,6 @@
 """How fast the teacher speaks follows the learner's level."""
 
-from tutor.tts.base import LEVEL_SPEED, pace_for, slower, speed_of
+from tutor.tts.base import LEVEL_SPEED, pace_for, slower, speed_of, tone_semitones, with_tone
 
 
 def test_beginners_are_spoken_to_slowly_and_the_rate_rises_with_the_level():
@@ -31,3 +31,20 @@ def test_one_step_slower_never_slows_twice():
     # the main request of a turn is said one step slower (session/teacher_turn.py)
     assert slower("A1") == "A1-slow" and slower("A1-slow") == "A1-slow"
     assert slower("normal") == "slow" and slower("slow") == "slow"
+
+
+def test_her_feeling_colours_the_pace_a_little():
+    # flat speech sounded unnatural (owner, 2026-12-04): glad lines a bit quicker and higher,
+    # sad ones a bit slower and lower
+    assert with_tone("A2", "happy") == "A2~happy"
+    assert speed_of("A2~happy") > speed_of("A2") > speed_of("A2~sad")
+    assert tone_semitones("A2~happy") > 0 > tone_semitones("A2~sad")
+    assert tone_semitones("A2") == 0
+
+
+def test_a_feeling_without_a_tone_leaves_the_pace_as_it_is():
+    assert with_tone("A2", "neutral") == "A2" and with_tone("A2", None) == "A2"
+
+
+def test_the_main_request_keeps_her_feeling_when_said_slower():
+    assert slower("A2~happy") == "A2-slow~happy" and slower("normal~sad") == "slow~sad"

@@ -151,3 +151,18 @@ def test_a_story_for_beginners_asks_concrete_questions():
     # the airport story was too complex for A1-A2 (note #71, 2026-12-04)
     prompt = build_system_prompt(ALL, LessonKind("story_build"))
     assert "For A1-A2 learners the scene is two sentences" in prompt
+
+
+def test_stopping_an_unfinished_mission_is_warned_about_first():
+    # the learner said "stop" at 1 of 4 parts and lost XP unwarned (2026-12-04)
+    for lesson in (LessonKind("story_build"), LessonKind("quick_fire"), LessonKind(exam=True)):
+        prompt = build_system_prompt(ALL, lesson)
+        assert "do not end yet: leaving now costs them XP" in prompt
+        assert "Only when they answer that they still want to" in prompt
+
+
+def test_she_writes_for_a_lively_voice_without_bare_sounds():
+    # the voice read "Hmm", "Ooh" as odd words; punctuation is what makes it rise and pause
+    prompt = build_system_prompt(ALL, LessonKind("story_build"))
+    assert "Begin with\n  a word, not a sound" in prompt
+    assert '"Mm-hmm"' in prompt and "a dash for a quick turn" in prompt

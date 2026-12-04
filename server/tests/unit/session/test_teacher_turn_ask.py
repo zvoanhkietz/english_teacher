@@ -55,3 +55,16 @@ def test_a_beat_of_silence_comes_before_the_request_and_the_words_wait_for_it():
 def test_a_turn_that_is_only_the_request_starts_at_once():
     en, _segments, audio = play("<ask>What is your name?</ask>")
     assert audio[0][1] != bytes(len(audio[0][1])) and en.paces == ["A2-slow"]
+
+
+def test_her_feeling_goes_with_every_sentence_after_it():
+    en, _segments, _audio = play(
+        '<mood name="happy"/>Yay, you did it all by yourself! <ask>What comes next?</ask>'
+    )
+    assert en.paces and all(p.endswith("~happy") for p in en.paces)
+    assert en.paces[-1] == "A2-slow~happy"
+
+
+def test_without_a_feeling_the_pace_is_her_level_only():
+    en, _segments, _audio = play("You went to the beach. <ask>What did you do there?</ask>")
+    assert en.paces == ["A2", "A2-slow"]

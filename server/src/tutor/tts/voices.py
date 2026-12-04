@@ -16,8 +16,13 @@ _QUOTED = re.compile(r"\"([^\"]+)\"|“([^”]+)”|(?<!\w)'(.+?)'(?!\w)")
 _LATIN = re.compile(r"[A-Za-z]")
 
 
+_WORD = re.compile(r"[A-Za-z]{3,}|[A-Za-z]+(?:\s+[A-Za-z]+)+")
+
+
 def is_english(phrase: str) -> bool:
-    return bool(_LATIN.search(phrase)) and not has_vietnamese_diacritics(phrase)
+    """English to say with the English voice: no Vietnamese letters, and a real word (a lone
+    sound like "th" or "s" is spelled out by the English voice, so the Vietnamese one says it)."""
+    return bool(_WORD.search(phrase)) and not has_vietnamese_diacritics(phrase)
 
 
 def split_voices(text: str) -> list[tuple[str, str]]:

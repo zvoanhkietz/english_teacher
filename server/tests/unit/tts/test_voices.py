@@ -41,12 +41,33 @@ def test_router_speaks_each_part_with_its_voice():
     assert len(chunks) == 3
 
 
-def test_by_default_vietnamese_is_one_voice_english_words_included():
+def test_one_voice_for_vietnamese_can_be_set_back():
     en, vi = FakeTts(), FakeTts()
-    router = TtsRouter(en, vi, en.sample_rate)
+    router = TtsRouter(en, vi, en.sample_rate, english_quotes_in_vi=False)
 
     async def collect() -> list:
         return [c async for c in router.synthesize(Segment("vi", 'Nói "I went" nhé.'), "normal")]
 
     asyncio.run(collect())
     assert vi.calls == ['Nói "I went" nhé.'] and en.calls == []
+
+
+def test_by_default_quoted_english_gets_the_english_voice():
+    # the Vietnamese voice made it sound "Vietlish" (owner, 2026-12-04)
+    en, vi = FakeTts(), FakeTts()
+    router = TtsRouter(en, vi, en.sample_rate)
+
+    async def collect() -> list:
+        text = 'Bạn hỏi lại "Which place?" hoặc "Where exactly?" nha.'
+        return [c async for c in router.synthesize(Segment("vi", text), "A2")]
+
+    asyncio.run(collect())
+    assert en.calls == ["Which place?", "Where exactly?"] and en.paces == ["A2", "A2"]
+    assert vi.calls == ["Bạn hỏi lại", "hoặc", "nha."]
+
+
+def test_a_lone_sound_stays_with_the_vietnamese_voice():
+    assert split_voices('Đặt lưỡi giữa hai hàm răng để nói "th" nhé.') == [
+        ("vi", 'Đặt lưỡi giữa hai hàm răng để nói "th" nhé.')
+    ]
+    assert split_voices('"I am" nhé.')[0] == ("en", "I am")

@@ -24,7 +24,7 @@ from tutor.protocol import (
     SpeechAudioHeader,
     SpeechSegment,
 )
-from tutor.tts.base import TtsChunk, WordTiming, slower
+from tutor.tts.base import TtsChunk, WordTiming, slower, with_tone
 from tutor.tts.phrase_cache import Synth
 from tutor.tts.sentence_chunker import Segment, SentenceChunker
 
@@ -76,6 +76,7 @@ class TeacherTurn:
         # a gesture and a mood wait for the words they go with: Claude writes faster than she speaks
         self._pending_gesture: str | None = None
         self._pending_mood: str | None = None
+        self._tone: str | None = None  # her feeling from the last mood on: how she says things
         self._parser = TutorScriptParser()
         self._chunker = SentenceChunker()
         self._next_segment = 0
@@ -184,6 +185,7 @@ class TeacherTurn:
     async def _speak(self) -> None:
         while (item := await self._segments.get()) is not None:
             segment, gesture, mood = item
+            self._tone = mood or self._tone
             seg_id = self._next_segment
             self._next_segment += 1
             self._io.send_json(
@@ -206,7 +208,8 @@ class TeacherTurn:
         seq = 0
         pause_ms = ASK_PAUSE_MS if segment.ask and seg_id > 0 else 0
         pending: TtsChunk | None = self._silence(pause_ms) if pause_ms else None
-        pace = slower(self._io.pace()) if segment.ask else self._io.pace()
+        base = with_tone(self._io.pace(), self._tone)
+        pace = slower(base) if segment.ask else base
         t0 = time.monotonic()
         try:
             async for chunk in self._tts.synthesize(segment, pace):
