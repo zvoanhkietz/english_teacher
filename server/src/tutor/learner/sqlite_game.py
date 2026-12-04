@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from tutor.learner.badge_tiers import LessonFacts
 from tutor.learner.effort import (
     QUALIFIED_MIN_SECONDS,
     QUALIFIED_MIN_TURNS,
@@ -94,6 +95,36 @@ PASSED_REASONS = (
 # a lesson with any XP line except these was a day of practice (a mission tried and failed is
 # one; so is a lesson rewarded under the old rules)
 NOT_PRACTICE_REASONS = ("mission_abandoned", "abandoned", "migrated")
+
+
+def _num(value: object) -> float | None:
+    return float(value) if isinstance(value, int | float) else None
+
+
+def _lesson_facts(r: sqlite3.Row) -> LessonFacts:
+    parts = tuple(
+        (name, float(r[name]))
+        for name in ("pronunciation", "accuracy", "fluency", "range")
+        if _num(r[name]) is not None
+    )
+    vi, longest = _num(r["vi_turns"]), _num(r["longest_turn"])
+    return LessonFacts(
+        started_at=r["started_at"],
+        duration_s=float(r["duration_s"] or 0),
+        learner_turns=int(r["learner_turns"] or 0),
+        learner_seconds=float(r["learner_seconds"] or 0),
+        vi_turns=None if vi is None else int(vi),
+        longest_turn=None if longest is None else int(longest),
+        overall=_num(r["overall"]),
+        listening=_num(r["listening"]),
+        parts=parts,
+        new_words=r["new_words"] if isinstance(r["new_words"], str) else None,
+        mission_id=r["mission_id"],
+        mission_type=r["mission_type"],
+        mission_source=r["mission_source"],
+        mission_tries=int(r["tries"] or 0),
+        reasons=tuple((r["reasons"] or "").split(",")) if r["reasons"] else (),
+    )
 
 
 class SqliteGameRepository:
@@ -266,6 +297,28 @@ class SqliteGameRepository:
         )
         args = (profile_id, *reasons, start, end)
         return int(await self._db.call(lambda c: c.execute(sql, args).fetchone()[0]))
+
+    async def badge_history(self, profile_id: str) -> tuple[LessonFacts, ...]:
+        """Every finished lesson, oldest first, with what the badge families measure: a few
+        fields of its metrics and report (not the whole JSON), its mission and its XP lines."""
+        sql = (
+            "SELECT l.started_at, l.duration_s, l.learner_turns, l.learner_seconds,"
+            " l.overall, l.listening,"
+            " json_extract(l.metrics_json, '$.vi_turns') AS vi_turns,"
+            " json_extract(l.metrics_json, '$.longest_turn_words') AS longest_turn,"
+            " json_extract(l.report_json, '$.scores.parts.pronunciation') AS pronunciation,"
+            " json_extract(l.report_json, '$.scores.parts.accuracy') AS accuracy,"
+            " json_extract(l.report_json, '$.scores.parts.fluency') AS fluency,"
+            " json_extract(l.report_json, '$.scores.parts.range') AS range,"
+            " json_extract(l.report_json, '$.ai.new_words') AS new_words,"
+            " m.id AS mission_id, m.type AS mission_type, m.source AS mission_source,"
+            " COALESCE(m.tries, 0) AS tries,"
+            " (SELECT group_concat(e.reason) FROM xp_events e WHERE e.lesson_id = l.id) AS reasons"
+            " FROM lessons l LEFT JOIN missions m ON m.id = l.mission_id"
+            " WHERE l.profile_id = ? AND l.status != 'active' ORDER BY l.started_at"
+        )
+        rows = await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchall())
+        return tuple(_lesson_facts(r) for r in rows)
 
     async def lesson_totals(self, profile_id: str) -> tuple[int, float]:
         """(qualified lessons, seconds the learner spoke in all lessons)."""

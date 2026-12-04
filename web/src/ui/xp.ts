@@ -87,6 +87,7 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   checkpoint_passed: () => "Qua bài kiểm tra kỹ năng",
   checkpoint_failed: () => "Chưa qua bài kiểm tra kỹ năng",
   placement_done: () => "Hoàn thành bài xếp lớp",
+  badge: (d) => (d ? `Huy hiệu ${d}` : "Đạt huy hiệu mới"),
   final_passed: () => "Đạt bài thi cuối khoá",
   final_failed: () => "Chưa đạt bài thi cuối khoá",
   // rules of the old ledger: still shown for lessons from before

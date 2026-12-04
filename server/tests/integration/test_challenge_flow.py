@@ -29,6 +29,7 @@ async def env():
         game_repo=SqliteGameRepository(db),
     )
     kiet = await service.create_profile("Kiet", "adult")
+    service.game.badge_xp = False  # badge XP: test_badge_tiers.py
     yield service, clock, kiet
     await service.aclose()
     db.close()

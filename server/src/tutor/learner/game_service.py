@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 
 import structlog
 
+from tutor.learner.badge_tiers import badge_facts, tiers_reached
 from tutor.learner.badges import LessonResult, ProfileStats, earned_badges
+from tutor.learner.badges import badge as find_badge
 from tutor.learner.effort import (
     BREAKTHROUGH_XP,
     CAPPED_REASONS,
@@ -72,6 +74,8 @@ class GameView:
     ledger: tuple[LedgerRow, ...]
     quest: QuestView | None = None  # this week's quest
     commit_days: int = 5
+    # each badge family's measure (badge_tiers.badge_facts), for "how far to the next tier"
+    facts: dict[str, float] = field(default_factory=dict)
 
 
 def local_day(iso: str) -> date:
@@ -131,6 +135,8 @@ class GameService:
         self._roadmap = roadmap
         self._clock = clock
         self._lock = asyncio.Lock()
+        # badges pay XP; the effort rules' tests turn that off to read their own XP lines
+        self.badge_xp = True
 
     async def startup(self) -> None:
         """XP earned under the old level curve is placed on the new one, once."""
@@ -152,7 +158,14 @@ class GameService:
             await self._repo.find_ledger(profile_id, ledger, offset=offset) if ledger else (),
             quest,
             days,
+            await self._facts(profile_id, state),
         )
+
+    async def _facts(self, profile_id: str, state: GameState) -> dict[str, float]:
+        lessons, seconds = await self._repo.lesson_totals(profile_id)
+        history = await self._repo.badge_history(profile_id)
+        best = max(state.streak, state.best_streak)
+        return badge_facts(history, best, lessons, seconds)
 
     async def xp_since(self, profile_id: str, since: str) -> int:
         return await self._repo.xp_since(profile_id, since)
@@ -244,23 +257,24 @@ class GameService:
             if counted:
                 state, _ = after_lesson_day(state, day)
             state, applied, _ = apply_changes(state, changes)
-            badges = await self._badges(outcome, state, counted, broke_into)
             at = self._clock().isoformat()
             await self._repo.commit(
                 lesson.profile_id,
                 state,
                 applied,
-                badges,
+                (),
                 lesson.id,
                 at,
                 lesson.mission_id if outcome.mission else None,
                 _proof(outcome),
             )
             extra = await self._bonuses(outcome, state, day)
+            # last: the badges look at the whole history, this lesson's XP lines included
+            badges, paid = await self._award_badges(outcome, counted, broke_into)
             log.info(
                 "game.lesson_rewarded",
                 lesson=lesson.id,
-                xp=sum(a.applied for a in (*applied, *extra)),
+                xp=sum(a.applied for a in (*applied, *extra, *paid)),
                 level=state.level,
                 badges=len(badges),
             )
@@ -332,22 +346,39 @@ class GameService:
         )
         return applied
 
-    async def _badges(
-        self, outcome: GradeOutcome, state: GameState, counted: bool, reached: tuple[str, ...]
-    ) -> tuple[str, ...]:
+    async def _award_badges(
+        self, outcome: GradeOutcome, counted: bool, reached: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], tuple[AppliedXp, ...]]:
+        """The badges this lesson brings, stored with the XP each pays (once: a badge is never
+        earned twice)."""
+        profile_id = outcome.lesson.profile_id
         m = outcome.metrics
         result = LessonResult(
-            counted,
-            m.hints,
-            m.vi_turns,
-            outcome.scores.listening if outcome.scores else None,
-            await self._cefr_went_up(outcome),
-            reached,
+            counted, m.hints, m.vi_turns, await self._cefr_went_up(outcome), reached
         )
-        have = frozenset(
-            b.badge_id for b in await self._repo.find_badges(outcome.lesson.profile_id)
+        have = frozenset(b.badge_id for b in await self._repo.find_badges(profile_id))
+        state = await self._repo.find_state(profile_id)
+        tiers = tiers_reached(await self._facts(profile_id, state))
+        stats = await self._stats(outcome.profile, state)
+        fresh = earned_badges(stats, result, have, tiers)
+        if not fresh:
+            return (), ()
+        changes = tuple(
+            XpChange("badge", b.xp, b.title_vi)
+            for b in (find_badge(i) for i in fresh)
+            if b is not None and b.xp > 0 and self.badge_xp
         )
-        return earned_badges(await self._stats(outcome.profile, state), result, have)
+        state, applied, _ = apply_changes(state, changes)
+        await self._repo.commit(
+            profile_id,
+            state,
+            applied,
+            fresh,
+            outcome.lesson.id,
+            self._clock().isoformat(),
+            evidence=json.dumps({"badges": list(fresh)}),
+        )
+        return fresh, applied
 
     async def _stats(self, profile: Profile, state: GameState) -> ProfileStats:
         lessons, seconds = await self._repo.lesson_totals(profile.id)

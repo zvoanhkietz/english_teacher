@@ -192,7 +192,7 @@ function xpBlock(vm: LessonDetailView): HTMLElement {
         { class: "new-badges", "data-testid": "new-badges" },
         vm.newBadges.map((b) =>
           el("div", { class: "badge-tile earned" }, [
-            badgeMedal(b.id),
+            badgeMedal(b.id, b.tier ?? null, b.family ?? null),
             el("strong", { text: b.titleVi }),
             el("span", { class: "muted", text: b.descriptionVi }),
           ]),

@@ -39,6 +39,7 @@ async def env():
         competency_repo=SqliteCompetencyRepository(db),
         wallet_repo=SqliteWalletRepository(db),
     )
+    service.game.badge_xp = False  # badge XP: test_badge_tiers.py
     yield service, clock, grader
     await service.aclose()
     db.close()

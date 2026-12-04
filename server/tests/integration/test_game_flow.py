@@ -31,6 +31,7 @@ async def env():
         roadmap_repo=SqliteRoadmapRepository(db),
         game_repo=SqliteGameRepository(db),
     )
+    service.game.badge_xp = False  # badge XP: test_badge_tiers.py
     yield service, clock, grader
     await service.aclose()
     db.close()
@@ -407,3 +408,19 @@ async def test_home_carries_the_newest_ledger_lines_the_days_xp_and_two_weeks(en
     few = await service.create_profile("Lan", "adult")
     empty = await service.home(few.id)
     assert empty.ledger == () and not empty.ledger_more and empty.day_xp == 0
+
+
+async def test_badges_pay_their_xp_once_and_show_how_far_the_next_tier_is(env):
+    service, clock, _ = env
+    service.game.badge_xp = True
+    kiet = await service.create_profile("Kiet", "adult")
+    await talk(service, clock, kiet.id, turns=6, seconds=20.0)
+    rows = (await service.game.view(kiet.id)).ledger
+    paid = sorted((r.detail, r.delta_applied) for r in rows if r.reason == "badge")
+    assert ("Buổi học đầu tiên", 20) in paid and ("Toàn tiếng Anh", 20) in paid
+    clock[0] += timedelta(hours=1)
+    await talk(service, clock, kiet.id, turns=6, seconds=20.0)
+    again = [r for r in (await service.game.view(kiet.id)).ledger if r.reason == "badge"]
+    assert len(again) == len(paid)  # nothing new, nothing paid twice
+    view = await service.game.view(kiet.id)
+    assert view.facts["lessons"] == 2 and view.facts["all_english"] == 2

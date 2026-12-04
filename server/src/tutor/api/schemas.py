@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict
 from typing import Annotated, Any, Literal
 
@@ -311,6 +312,13 @@ class BadgeOut(_Api):
     description_vi: str
     icon: str
     earned_at: str | None
+    xp: int = 0  # paid once, when earned
+    # a tiered badge: its family, land (0 = A1 ... 4 = C1), tier name, goal, family group
+    family: str | None = None
+    tier: int | None = None
+    tier_name: str | None = None
+    goal: int | None = None
+    group: str | None = None
 
     @classmethod
     def of(cls, badge_id: str, earned_at: str | None) -> BadgeOut | None:
@@ -323,6 +331,12 @@ class BadgeOut(_Api):
             description_vi=b.description_vi,
             icon=b.icon,
             earned_at=earned_at,
+            xp=b.xp,
+            family=b.family,
+            tier=b.tier,
+            tier_name=b.tier_name,
+            goal=b.goal,
+            group=b.group,
         )
 
     @classmethod
@@ -358,6 +372,8 @@ class GameOut(_Api):
     badges: tuple[BadgeOut, ...]  # every badge; earned_at is null for the ones not yet earned
     ledger: tuple[LedgerOut, ...]
     quest: QuestOut | None
+    # each badge family's measure ("lessons": 23), for the progress to its next tier
+    progress: dict[str, float] = Field(default_factory=dict)
 
     @classmethod
     def of(cls, v: GameView) -> GameOut:
@@ -370,6 +386,7 @@ class GameOut(_Api):
             badges=tuple(b for b in badges if b is not None),
             ledger=tuple(LedgerOut.of(r) for r in v.ledger),
             quest=QuestOut.of(v.quest, v.commit_days) if v.quest else None,
+            progress={k: round(x, 1) for k, x in v.facts.items()},
         )
 
 
@@ -656,7 +673,10 @@ class NotebookOut(_Api):
     words_total: int = 0
 
     @classmethod
-    def of(cls, n: Notebook, limit: int = 1_000) -> NotebookOut:
+    def of(
+        cls, n: Notebook, limit: int = 1_000, ipa: Callable[[str], str] = lambda _: ""
+    ) -> NotebookOut:
+        """`ipa` gives each word its pronunciation (blocking: call this in a thread)."""
         return cls(
             mistakes_total=len(n.mistakes),
             words_total=len(n.words),
@@ -671,7 +691,10 @@ class NotebookOut(_Api):
                 }
                 for m in n.mistakes[:limit]
             ),
-            words=tuple({"en": w.en, "vi": w.vi, "count": w.count} for w in n.words[:limit]),
+            words=tuple(
+                {"en": w.en, "vi": w.vi, "count": w.count, "ipa": ipa(w.en)}
+                for w in n.words[:limit]
+            ),
         )
 
 

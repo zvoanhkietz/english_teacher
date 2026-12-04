@@ -111,6 +111,14 @@ export const badgeSchema = z.object({
   descriptionVi: z.string(),
   icon: z.string(),
   earnedAt: z.string().nullable(),
+  /** XP it pays, once, when earned */
+  xp: z.number().optional().catch(undefined),
+  /** A tiered badge: its family, tier (0 = Đồng), the tier's name and goal, the family's group */
+  family: z.string().nullable().optional().catch(undefined),
+  tier: z.number().nullable().optional().catch(undefined),
+  tierName: z.string().nullable().optional().catch(undefined),
+  goal: z.number().nullable().optional().catch(undefined),
+  group: z.string().nullable().optional().catch(undefined),
 });
 export type Badge = z.infer<typeof badgeSchema>;
 
@@ -132,6 +140,8 @@ export const gameSchema = z.object({
   badges: z.array(badgeSchema),
   ledger: z.array(ledgerSchema),
   quest: questSchema.nullable().catch(null).default(null),
+  /** Each badge family's measure ("lessons": 23): how far the next tier is */
+  progress: z.record(z.string(), z.number()).optional().catch(undefined),
 });
 export type Game = z.infer<typeof gameSchema>;
 
@@ -484,7 +494,15 @@ export const notebookSchema = z.object({
       lastAt: z.string(),
     }),
   ),
-  words: z.array(z.object({ en: z.string(), vi: z.string(), count: z.number() })),
+  words: z.array(
+    z.object({
+      en: z.string(),
+      vi: z.string(),
+      count: z.number(),
+      /** dictionary IPA, without slashes; "" when it could not be read */
+      ipa: z.string().optional().catch(undefined),
+    }),
+  ),
   /** How many there are in all (the lists hold the first `limit`). */
   mistakesTotal: z.number().optional(),
   wordsTotal: z.number().optional(),

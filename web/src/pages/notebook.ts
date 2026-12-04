@@ -1,10 +1,11 @@
 /**
  * The learner's notebook: mistakes made again and again, and the new words from every lesson.
  * Two tabs, one list at a time (the words used to sit below sixty mistakes); each list has one
- * button that turns it into a review lesson with Emma. Redesigned 2026-12-04.
+ * button that turns it into a review lesson with Emma. Words are flash cards: the English and its
+ * IPA in front, a tap turns the card to the Vietnamese. Redesigned 2026-12-04.
  */
 import type { Notebook } from "../api/schemas";
-import { KIND_LABEL } from "../ui/captions";
+import { KIND_LABEL, sameWords, sameWordText } from "../ui/captions";
 import { el, replaceChildren } from "../ui/dom";
 import { lineIcon } from "../ui/icons";
 import { loadMoreButton } from "../ui/load-more";
@@ -17,6 +18,8 @@ export interface NoteMistake {
   readonly why: string;
   readonly timesText: string;
   readonly repeated: boolean;
+  /** Said with the right words (a sound was wrong): no "Bạn nói" line to compare. */
+  readonly sameWord: boolean;
   readonly kind: string;
   readonly kindLabel: string;
   readonly agoText: string;
@@ -28,6 +31,8 @@ export interface NotebookView {
   readonly words: readonly {
     readonly en: string;
     readonly vi: string;
+    /** "/ˈseɪf/", or "" */
+    readonly ipaText: string;
     readonly timesText: string;
   }[];
   readonly mistakesTitle: string;
@@ -91,6 +96,7 @@ export function notebookView(
       why: m.whyVi,
       timesText: m.count > 1 ? `${m.count} lần` : "",
       repeated: m.count > 1,
+      sameWord: sameWords(m.said, m.better),
       kind: m.kind.toLowerCase(),
       kindLabel: kindLabel(m.kind),
       agoText: agoText(m.lastAt, now),
@@ -98,6 +104,7 @@ export function notebookView(
     words: book.words.map((w) => ({
       en: w.en,
       vi: w.vi,
+      ipaText: w.ipa ? `/${w.ipa}/` : "",
       timesText: w.count > 1 ? `×${w.count}` : "",
     })),
     mistakesTitle: `Lỗi hay mắc (${mistakes})`,
@@ -142,7 +149,9 @@ function mistakeItem(m: NoteMistake, voice: FetchVoice): HTMLElement {
       el("strong", { class: "note-better", lang: "en", text: m.better }),
       speakerButton(m.better, voice),
     ]),
-    el("span", { class: "note-said", lang: "en", text: `Bạn nói: ${m.said}` }),
+    m.sameWord
+      ? el("span", { class: "note-said", text: sameWordText(m.kind) })
+      : el("span", { class: "note-said", lang: "en", text: `Bạn nói: ${m.said}` }),
     ...(m.why ? [el("span", { class: "note-why", text: m.why })] : []),
     el("span", { class: "note-meta" }, meta),
   ]);
@@ -194,6 +203,65 @@ function mistakesPanel(vm: NotebookView, on: NotebookHandlers): Node[] {
   ];
 }
 
+type NoteWord = NotebookView["words"][number];
+
+/** One flash card: the button turns it over; the speaker sits outside it, on both faces. */
+function flashCard(w: NoteWord, voice: FetchVoice): HTMLElement {
+  const card = el(
+    "button",
+    {
+      class: "flash-card",
+      type: "button",
+      "aria-pressed": "false",
+      "aria-label": `${w.en}${w.ipaText ? ` ${w.ipaText}` : ""}. Lật thẻ xem nghĩa`,
+    },
+    [
+      el("span", { class: "flash-inner" }, [
+        el("span", { class: "flash-face front", "aria-hidden": "true" }, [
+          el("strong", { class: "flash-en", lang: "en", text: w.en.replaceAll("/", "/\u200b") }),
+          ...(w.ipaText ? [el("span", { class: "flash-ipa", text: w.ipaText })] : []),
+          el("span", { class: "flash-hint", text: "Chạm để xem nghĩa" }),
+        ]),
+        el("span", { class: "flash-face back", "aria-hidden": "true" }, [
+          el("span", { class: "flash-vi", text: w.vi || "(chưa có nghĩa)" }),
+          el("span", { class: "flash-small", lang: "en", text: w.en }),
+        ]),
+      ]),
+    ],
+  );
+  card.addEventListener("click", () => {
+    const shown = card.getAttribute("aria-pressed") === "true";
+    card.setAttribute("aria-pressed", String(!shown));
+  });
+  return el("li", { class: "word flash", "data-find": `${w.en} ${w.vi}`.toLowerCase() }, [
+    card,
+    speakerButton(w.en, voice),
+    ...(w.timesText
+      ? [el("span", { class: "word-times", title: "Số lần gặp", text: w.timesText })]
+      : []),
+  ]);
+}
+
+/** "Lật hết": every card shows its meaning, or every card its English again. */
+function flipAllButton(grid: HTMLElement): HTMLElement {
+  const button = el("button", {
+    class: "flip-all",
+    type: "button",
+    "aria-pressed": "false",
+    "data-testid": "flip-all",
+    text: "Hiện hết nghĩa",
+  });
+  button.addEventListener("click", () => {
+    const show = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", String(show));
+    button.textContent = show ? "Ẩn hết nghĩa" : "Hiện hết nghĩa";
+    for (const card of grid.querySelectorAll<HTMLElement>(".flash-card")) {
+      card.setAttribute("aria-pressed", String(show));
+    }
+  });
+  return button;
+}
+
 function wordsPanel(vm: NotebookView, on: NotebookHandlers): Node[] {
   if (vm.words.length === 0) {
     return [
@@ -204,16 +272,7 @@ function wordsPanel(vm: NotebookView, on: NotebookHandlers): Node[] {
   const grid = el(
     "ul",
     { class: "word-grid", "data-testid": "note-words" },
-    vm.words.map((w) =>
-      el("li", { class: "word", "data-find": `${w.en} ${w.vi}`.toLowerCase() }, [
-        el("span", { class: "note-say" }, [
-          el("strong", { lang: "en", text: w.en.replaceAll("/", "/\u200b") }),
-          speakerButton(w.en, voice),
-          ...(w.timesText ? [el("span", { class: "word-times", text: w.timesText })] : []),
-        ]),
-        el("span", { class: "muted", text: w.vi }),
-      ]),
-    ),
+    vm.words.map((w) => flashCard(w, voice)),
   );
   const search = el("input", {
     class: "word-search",
@@ -231,6 +290,7 @@ function wordsPanel(vm: NotebookView, on: NotebookHandlers): Node[] {
   return [
     el("div", { class: "nb-tools" }, [
       search,
+      flipAllButton(grid),
       reviewButton("Ôn bằng trò Đoán từ", "review-words", () => on.onReview("words")),
     ]),
     grid,

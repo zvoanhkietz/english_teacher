@@ -437,7 +437,7 @@ def test_notebook_review_lessons_and_undoing_a_skip(client, auth):
 
     client.portal.call(seed)
     book = client.get(f"/api/profiles/{pid}/notebook", headers=auth).json()["data"]
-    assert book["words"] == [{"en": "pillow", "vi": "cái gối", "count": 1}]
+    assert book["words"] == [{"en": "pillow", "vi": "cái gối", "count": 1, "ipa": "ˈpɪloʊ"}]
     assert book["mistakes"][0]["better"] == "I went" and book["mistakes"][0]["count"] == 2
     game = client.post(f"/api/profiles/{pid}/missions", json={"review": "words"}, headers=auth)
     assert (

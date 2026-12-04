@@ -324,6 +324,17 @@ describe("rendering", () => {
     expect(root.textContent).toContain("I went");
   });
 
+  it("does not cross out a word that was right but said with a wrong sound", () => {
+    const root = document.createElement("div");
+    renderCorrections(root, [
+      { id: 1, kind: "pronunciation", said: "coding", better: "Coding.", whyVi: "âm /ɪ/" },
+    ]);
+    const said = root.querySelector(".said") as HTMLElement;
+    expect(said.classList.contains("same")).toBe(true);
+    expect(said.textContent).toBe("Bạn dùng đúng từ, chỉ cần đọc cho chuẩn:");
+    expect(root.textContent).not.toContain("✗");
+  });
+
   it("renders level and metrics", () => {
     const level = document.createElement("div");
     renderLevel(level, null);

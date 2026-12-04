@@ -165,6 +165,31 @@ export function missionLook(type: string): { readonly icon: LineIcon; readonly t
   return MISSION_LOOK[type] ?? { icon: "target", tone: "teal" };
 }
 
+/** Tiered badge families (server: learner/badge_tiers.py), by the prefix of their ids. */
+const FAMILY_LOOK: readonly (readonly [
+  string,
+  { readonly icon: LineIcon; readonly tone: string },
+])[] = [
+  ["early_", { icon: "sun", tone: "sun" }],
+  ["night_", { icon: "moon", tone: "violet" }],
+  ["weekend_", { icon: "clock", tone: "teal" }],
+  ["all_types_", { icon: "target", tone: "coral" }],
+  ["excellent_", { icon: "star", tone: "sun" }],
+  ["comeback_", { icon: "refresh", tone: "teal" }],
+  ["no_quit_", { icon: "mountain", tone: "violet" }],
+  ["listening_", { icon: "headphones", tone: "sky" }],
+  ["pron_", { icon: "audio", tone: "violet" }],
+  ["grammar_", { icon: "check", tone: "teal" }],
+  ["fluency_", { icon: "zap", tone: "sun" }],
+  ["vocab_", { icon: "words", tone: "sky" }],
+  ["progress_", { icon: "rocket", tone: "coral" }],
+  ["words_", { icon: "book", tone: "sun" }],
+  ["review_", { icon: "repeat", tone: "teal" }],
+  ["long_turn_", { icon: "chat", tone: "sky" }],
+  ["long_lesson_", { icon: "timer", tone: "coral" }],
+  ["all_english_", { icon: "languages", tone: "sky" }],
+];
+
 /** A badge id -> its icon and colour (the server's emoji is not used on the web). */
 export function badgeLook(id: string): { readonly icon: LineIcon; readonly tone: string } {
   if (id.startsWith("level_")) return { icon: "star", tone: "sun" };
@@ -173,6 +198,10 @@ export function badgeLook(id: string): { readonly icon: LineIcon; readonly tone:
   if (id.startsWith("lessons_")) return { icon: "book", tone: "teal" };
   if (id.startsWith("talk_")) return { icon: "mic", tone: "violet" };
   if (id.startsWith("roadmap_")) return { icon: "flag", tone: "teal" };
+  const type = /^type_([a-z_]+)_\d+$/.exec(id)?.[1];
+  if (type) return missionLook(type);
+  const family = FAMILY_LOOK.find(([prefix]) => id.startsWith(prefix));
+  if (family) return family[1];
   const fixed: Record<string, { icon: LineIcon; tone: string }> = {
     first_lesson: { icon: "sparkles", tone: "sun" },
     no_hint: { icon: "target", tone: "coral" },

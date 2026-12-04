@@ -30,8 +30,8 @@ const book = {
     },
   ],
   words: [
-    { en: "pillow", vi: "cái gối", count: 2 },
-    { en: "seat", vi: "chỗ ngồi", count: 1 },
+    { en: "pillow", vi: "cái gối", count: 2, ipa: "ˈpɪloʊ" },
+    { en: "seat", vi: "chỗ ngồi", count: 1, ipa: "" },
   ],
   mistakesTotal: 3,
   wordsTotal: 2,
@@ -107,5 +107,51 @@ describe("notebook redesign", () => {
     search.value = "ngồi";
     search.dispatchEvent(new Event("input"));
     expect(words().map((li) => li.querySelector("strong")?.textContent)).toEqual(["seat"]);
+  });
+
+  it("shows each word as a flash card: English and IPA in front, a tap turns it over", () => {
+    const root = document.createElement("div");
+    renderNotebook(root, notebookView(book, null, NOW), on());
+    const cards = [...root.querySelectorAll<HTMLElement>(".flash-card")];
+    expect(cards[0]?.querySelector(".front")?.textContent).toContain("/ˈpɪloʊ/");
+    expect(cards[0]?.querySelector(".back")?.textContent).toContain("cái gối");
+    expect(cards[1]?.querySelector(".flash-ipa")).toBeNull(); // no IPA, no empty slashes
+    cards[0]?.click();
+    expect(cards[0]?.getAttribute("aria-pressed")).toBe("true");
+    cards[0]?.click();
+    expect(cards[0]?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("the speaker reads the word without turning the card", () => {
+    const root = document.createElement("div");
+    const handlers = on();
+    renderNotebook(root, notebookView(book, null, NOW), handlers);
+    const li = root.querySelector<HTMLElement>(".flash") as HTMLElement;
+    li.querySelector<HTMLButtonElement>(".speak-btn")?.click();
+    expect(li.querySelector(".flash-card")?.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("turns every card at once, and back", () => {
+    const root = document.createElement("div");
+    renderNotebook(root, notebookView(book, null, NOW), on());
+    const all = root.querySelector<HTMLButtonElement>("[data-testid=flip-all]") as HTMLElement;
+    const pressed = () =>
+      [...root.querySelectorAll(".flash-card")].map((c) => c.getAttribute("aria-pressed"));
+    all.click();
+    expect(pressed()).toEqual(["true", "true"]);
+    all.click();
+    expect(pressed()).toEqual(["false", "false"]);
+  });
+
+  it("a sound gone wrong in the right word is not shown as 'Bạn nói' the same word", () => {
+    const root = document.createElement("div");
+    const pron = {
+      ...book,
+      mistakes: [{ ...book.mistakes[1], kind: "pronunciation", said: "coding", better: "coding" }],
+    } as typeof book;
+    renderNotebook(root, notebookView(pron, null, NOW), on());
+    expect(root.querySelector(".note-said")?.textContent).toBe(
+      "Bạn dùng đúng từ, chỉ cần đọc cho chuẩn:",
+    );
   });
 });

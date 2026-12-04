@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -35,6 +36,7 @@ from tutor.api.schemas import (
 )
 from tutor.errors import ValidationFailed
 from tutor.learner.export import export_profile
+from tutor.learner.ipa import ipa_of
 from tutor.learner.service import LearnerService
 
 Service = Annotated[LearnerService, Depends(learner_service)]
@@ -266,4 +268,5 @@ async def notebook(
 ) -> dict[str, Any]:
     """The first `limit` mistakes and words (most frequent first), with how many there are:
     "Xem thêm" asks again with a bigger limit."""
-    return ok(NotebookOut.of(await service.notebook(profile_id), limit))
+    book = await service.notebook(profile_id)
+    return ok(await asyncio.to_thread(NotebookOut.of, book, limit, ipa_of))

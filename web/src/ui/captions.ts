@@ -120,6 +120,33 @@ export function renderCaptions(root: HTMLElement, captions: readonly Caption[]):
   else root.scrollTop = root.scrollHeight;
 }
 
+const PRONUNCIATION = new Set(["pron", "pronunciation"]);
+
+/** The same words, ignoring case and punctuation: "Coding." and "coding". */
+export function sameWords(a: string, b: string): boolean {
+  const plain = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  return plain(a) !== "" && plain(a) === plain(b);
+}
+
+/** What a learner said right but sounded wrong: crossing out the very same word only confuses. */
+export function sameWordText(kind: string): string {
+  return PRONUNCIATION.has(kind.toLowerCase())
+    ? "Bạn dùng đúng từ, chỉ cần đọc cho chuẩn:"
+    : "Bạn nói đúng rồi:";
+}
+
+function saidLine(c: CorrectionCard): HTMLElement {
+  if (!c.said) return el("span");
+  if (sameWords(c.said, c.better)) {
+    return el("p", { class: "said same", text: sameWordText(c.kind) });
+  }
+  return el("p", { class: "said", text: `✗ ${c.said}` });
+}
+
 export function renderCorrections(root: Element, cards: readonly CorrectionCard[]): void {
   if (lastRendered.get(root) === cards) return;
   lastRendered.set(root, cards);
@@ -132,7 +159,7 @@ export function renderCorrections(root: Element, cards: readonly CorrectionCard[
     cards.map((c) =>
       el("article", { class: "card" }, [
         el("span", { class: "kind", text: KIND_LABEL[c.kind.toLowerCase()] ?? "cách nói" }),
-        c.said ? el("p", { class: "said", text: `✗ ${c.said}` }) : el("span"),
+        saidLine(c),
         el("p", { class: "better" }, [lineIcon("check", 16), c.better]),
         c.whyVi ? el("p", { class: "why", text: c.whyVi }) : el("span"),
       ]),

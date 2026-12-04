@@ -1167,6 +1167,159 @@
   box-shadow: 0 6px 14px color-mix(in srgb, var(--tone) 35%, transparent);
 }
 
+/* tiered badges: each tier is a land of the roadmap, drawn on its medal (ui/badge-art.ts) */
+.family-medal {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.land-medal {
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.12));
+}
+
+.land-medal.locked,
+.tier-step:not(.earned) .land-dot {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.badge-group {
+  display: grid;
+  gap: 14px;
+}
+
+.family-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.family-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+}
+
+.family-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.family-name {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.family-name strong {
+  font-size: 16px;
+}
+
+.tier-chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--land) 16%, transparent);
+  color: var(--land);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.tier-chip.none {
+  background: var(--line);
+  color: var(--muted);
+}
+
+.family-goal {
+  margin: 0;
+  font-size: 14px;
+}
+
+.tier-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tier-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.tier-bar::before {
+  content: "";
+  display: block;
+  width: var(--p, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--teal);
+}
+
+.tier-count {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tier-step {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.tier-step.earned {
+  border-color: color-mix(in srgb, var(--land) 50%, var(--line));
+  background: color-mix(in srgb, var(--land) 10%, transparent);
+  color: var(--ink);
+}
+
+.tier-step .tier-name {
+  font-size: 13px;
+}
+
+.tier-goal {
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-step .tier-xp {
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.tier-name {
+  font-weight: 700;
+}
+
+.tier-xp {
+  color: var(--muted);
+}
+
 .lesson-xp {
   display: grid;
   gap: 12px;
@@ -1700,7 +1853,8 @@
   gap: 6px;
 }
 
-.kind-chip {
+.kind-chip,
+.flip-all {
   padding: 6px 14px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -1712,7 +1866,8 @@
   cursor: pointer;
 }
 
-.kind-chip[aria-pressed="true"] {
+.kind-chip[aria-pressed="true"],
+.flip-all[aria-pressed="true"] {
   border-color: var(--teal);
   background: var(--teal-soft);
   color: var(--teal);
@@ -1847,36 +2002,139 @@
   content: "· ";
 }
 
+/* words are flash cards: English + IPA in front, a tap turns them to the Vietnamese */
 .word-grid {
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
 }
 
-.word {
-  display: grid;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--sun-soft);
-}
-
-.word .muted {
-  font-size: 14px;
-}
-
-.word .note-say {
-  display: flex;
-  align-items: flex-start;
-}
-
-.word .note-say strong {
+.flash {
+  position: relative;
   min-width: 0;
+}
+
+.flash-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  perspective: 900px;
+}
+
+.flash-card:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.flash-inner {
+  display: grid;
+  height: 100%;
+  min-height: 148px;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1);
+  transform-style: preserve-3d;
+}
+
+.flash-card[aria-pressed="true"] .flash-inner {
+  transform: rotateY(180deg);
+}
+
+/* both faces share one cell, so the card is as tall as the longer face */
+.flash-face {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  /* the top clears the speaker in the corner, so a long phrase never runs under it */
+  padding: 44px 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--sun) 35%, var(--line));
+  border-radius: 18px;
+  background: var(--sun-soft);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flash-face.back {
+  border-color: color-mix(in srgb, var(--teal) 35%, var(--line));
+  background: var(--teal-soft);
+  transform: rotateY(180deg);
+}
+
+.flash-card:hover .flash-face {
+  box-shadow: var(--shadow);
+}
+
+.flash-en {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 19px;
+  line-height: 1.25;
   overflow-wrap: break-word;
 }
 
+.flash-ipa {
+  color: var(--teal);
+  font-family:
+    "Charis SIL", "Doulos SIL", "Gentium Plus", "Lucida Sans Unicode", "Segoe UI", var(--font),
+    sans-serif;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.flash-hint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.flash-vi {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.flash-small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* the speaker and the count sit on the card, outside the turning button */
+.flash > .speak-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+.flash > .word-times {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .word-times {
-  margin-left: auto;
   color: var(--coral);
   font-size: 13px;
   font-weight: 800;
+}
+
+.flip-all {
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-inner {
+    transition: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1913,11 +2171,22 @@
   }
 
   .word-search {
+    flex: 1 1 0;
+    min-width: 0;
     max-width: none;
   }
 
   .word-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+
+  .flash-inner {
+    min-height: 140px;
+  }
+
+  .flash-en {
+    font-size: 17px;
   }
 }
 
