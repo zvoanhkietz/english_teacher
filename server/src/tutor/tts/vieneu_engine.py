@@ -17,13 +17,20 @@ SOURCE_RATE = 48000
 SAMPLE_RATE = 24000
 
 
+def source_rate(pitch_semitones: float) -> float:
+    """The rate her 48 kHz audio is read at: higher than it really is raises the voice and quickens
+    it together (+2 semitones: ~12% quicker), the way a girl talks, with no artefacts."""
+    return SOURCE_RATE * float(2 ** (pitch_semitones / 12))
+
+
 class VieneuEngine:
     """No word timings: Vietnamese lip-sync is audio-driven on the client."""
 
     sample_rate = SAMPLE_RATE
 
-    def __init__(self, voice: str) -> None:
+    def __init__(self, voice: str, pitch_semitones: float = 0.0) -> None:
         self._voice = voice
+        self._source_rate = source_rate(pitch_semitones)
         self._model = SingleThreadModel("tts-vi", lambda: _load(voice))
 
     def wait_loaded(self) -> None:
@@ -31,7 +38,7 @@ class VieneuEngine:
 
     def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
         def produce(tts: Any, stop: threading.Event) -> Iterator[TtsChunk]:
-            resampler = soxr.ResampleStream(SOURCE_RATE, SAMPLE_RATE, 1, dtype="float32")
+            resampler = soxr.ResampleStream(self._source_rate, SAMPLE_RATE, 1, dtype="float32")
             for frame in tts.infer_stream(text, voice=self._voice):
                 if stop.is_set():
                     return

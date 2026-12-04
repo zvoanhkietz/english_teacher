@@ -84,11 +84,12 @@ class Settings(BaseSettings):
     smart_turn_repo: str = "pipecat-ai/smart-turn-v3"
     smart_turn_file: str = "smart-turn-v3.2-cpu.onnx"
     # Chosen by ear on 2026-12-04 from every Kokoro US voice at its own pitch and +2: af_bella
-    # raised a little. The earlier af_heart +4 sounded shrill ("chói tai"). Vietnamese stays
-    # VieNeu's Trúc Ly.
+    # raised a little (the earlier af_heart +4 sounded shrill, "chói tai"); and from every VieNeu
+    # female voice at +0/+1/+2: Ngọc Linh +2, which also speaks ~12% quicker (tts/vieneu_engine).
     voice_en: str = "af_bella"
     voice_en_pitch_semitones: float = 2.0
-    voice_vi: str = "Trúc Ly"
+    voice_vi: str = "Ngọc Linh"
+    voice_vi_pitch_semitones: float = 2.0
     # quoted English inside her Vietnamese is said by the English voice (tts/voices.py)
     english_in_vi_voice: bool = True
     # pronunciation scoring of practice sentences (a phoneme recogniser, ~1.3 GB of memory)
