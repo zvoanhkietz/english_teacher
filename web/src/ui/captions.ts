@@ -4,7 +4,7 @@ import { el, replaceChildren } from "./dom";
 import { stageLabel } from "./dragon";
 import { lineIcon } from "./icons";
 
-const KIND_LABEL: Readonly<Record<string, string>> = {
+export const KIND_LABEL: Readonly<Record<string, string>> = {
   grammar: "ngữ pháp",
   vocab: "từ vựng",
   phrasing: "diễn đạt",

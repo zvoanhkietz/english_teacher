@@ -932,3 +932,24 @@ describe("paging the notes on the admin page", () => {
     expect(pagerText()).toContain("Trang 1/2"); // another filter: from the first page
   });
 });
+
+describe("weekly digest summary", () => {
+  it("shows one point per line, also for an old summary written as one paragraph", async () => {
+    const { digestPoints } = await import("../../src/pages/admin-view");
+    expect(digestPoints("- Điểm thấp.\n- ASR nghe sai.\n\n- Ưu tiên kỹ thuật.")).toEqual([
+      "Điểm thấp.",
+      "ASR nghe sai.",
+      "Ưu tiên kỹ thuật.",
+    ]);
+    expect(
+      digestPoints(
+        "Điểm trung bình (1★:1, 2★:2). Nhận diện sai, v.v. nhiều. Cần ưu tiên kỹ thuật.",
+      ),
+    ).toEqual([
+      "Điểm trung bình (1★:1, 2★:2).",
+      "Nhận diện sai, v.v. nhiều.",
+      "Cần ưu tiên kỹ thuật.",
+    ]);
+    expect(digestPoints("")).toEqual([]);
+  });
+});

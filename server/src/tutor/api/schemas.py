@@ -33,6 +33,7 @@ from tutor.learner.effort import (
 from tutor.learner.exam_service import ExamsView
 from tutor.learner.game_service import GameView
 from tutor.learner.goal import GoalView
+from tutor.learner.lesson_marks import LessonMark
 from tutor.learner.missions import Mission, can_retry
 from tutor.learner.models import Lesson, Mistake, Profile, Turn
 from tutor.learner.notebook import Notebook
@@ -128,12 +129,24 @@ class LessonOut(_Api):
     summary_vi: str | None
     focus_vi: tuple[str, ...]
     parts: dict[str, int] = {}  # what the score is made of (fluency, accuracy, ...), 0..100
+    # for the history list (learner/lesson_marks.py); left out elsewhere
+    mission_title_vi: str | None = None
+    mission_type: str | None = None
+    exam: bool = False
+    xp: int | None = None
+    outcome: str | None = None
 
     @classmethod
-    def of(cls, x: Lesson) -> LessonOut:
+    def of(cls, x: Lesson, mark: LessonMark | None = None) -> LessonOut:
         ai = (x.report or {}).get("ai") or {}
         scored = ((x.report or {}).get("scores") or {}).get("parts") or {}
+        m = mark or LessonMark()
         return cls(
+            mission_title_vi=m.title_vi,
+            mission_type=m.mission_type,
+            exam=m.exam,
+            xp=m.xp,
+            outcome=m.outcome,
             parts={
                 str(name): round(max(0.0, min(100.0, float(value))))
                 for name, value in scored.items()

@@ -37,6 +37,12 @@ export const lessonSchema = z.object({
   focusVi: z.array(z.string()).default([]),
   /** What the score is made of (fluency, accuracy, …), each 0..100. */
   parts: z.record(z.string(), z.number()).catch({}).default({}),
+  /** The history list only: the mission it ran, how that went, the XP it moved. */
+  missionTitleVi: z.string().nullable().optional(),
+  missionType: z.string().nullable().optional(),
+  exam: z.boolean().optional(),
+  xp: z.number().nullable().optional(),
+  outcome: z.enum(["passed", "failed", "abandoned"]).nullable().catch(null).optional(),
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 

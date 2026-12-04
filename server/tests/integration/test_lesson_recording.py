@@ -339,3 +339,29 @@ async def test_what_claude_cost_is_kept_for_each_lesson(service):
     lessons, usd = await service.lessons.ai_cost_since("2000-01-01")
     assert lessons == 1 and usd == pytest.approx(4 * 0.002)  # four turns of Emma's
     assert lesson_id
+
+
+async def test_the_history_list_marks_each_lesson(tmp_path):
+    """The list carries how each lesson went (mission, outcome, XP): a lesson with none is plain."""
+    from tutor.api.schemas import LessonOut
+    from tutor.learner.lesson_marks import LessonMark
+
+    out = LessonOut.model_validate(
+        LessonOut.of(
+            _lesson_for_marks(), LessonMark("Kể chuyện", "story_build", False, -12, "failed")
+        ).model_dump()
+    )
+    assert (out.mission_title_vi, out.outcome, out.xp) == ("Kể chuyện", "failed", -12)
+    plain = LessonOut.of(_lesson_for_marks())
+    assert (plain.mission_title_vi, plain.xp, plain.outcome, plain.exam) == (
+        None,
+        None,
+        None,
+        False,
+    )
+
+
+def _lesson_for_marks():
+    from tutor.learner.models import Lesson
+
+    return Lesson(id="l1", profile_id="p", started_at="2026-12-04T00:00:00+00:00")

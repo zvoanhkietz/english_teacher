@@ -502,16 +502,48 @@
   border-bottom: 0;
 }
 
+.admin-table .learner-cell {
+  width: 230px;
+}
+
 .admin-table .learner-who {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 160px;
+  gap: 3px;
+  min-width: 0;
+}
+
+.admin-table .learner-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
 }
 
 .admin-table .learner-who .muted {
   font-size: 13px;
-  overflow-wrap: anywhere;
+}
+
+/* one line, cut with "…" (the whole address shows on hover) instead of broken mid-word */
+.admin-table .learner-mail {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-table .learner-count {
+  white-space: nowrap;
+}
+
+.admin-table .learner-count strong,
+.admin-table .learner-count .muted {
+  display: block;
+}
+
+.admin-table .learner-count .muted {
+  font-size: 13px;
 }
 
 .admin-table .num {
@@ -553,6 +585,11 @@
 .admin-table .learner-open {
   padding-right: 0;
   text-align: right;
+  white-space: nowrap;
+}
+
+.admin-table .learner-open button {
+  white-space: nowrap;
 }
 
 .admin-table .learner-issues {
@@ -606,6 +643,20 @@
   .admin-table .learner-open {
     padding-top: 8px;
     text-align: left;
+  }
+
+  /* "Số buổi: 54 buổi · 54 trong kỳ · 139 phút" on one line */
+  .admin-table .learner-count strong,
+  .admin-table .learner-count .muted {
+    display: inline;
+  }
+
+  .admin-table .learner-count .muted::before {
+    content: " · ";
+  }
+
+  .admin-table .learner-mail {
+    max-width: none;
   }
 }
 
@@ -841,4 +892,18 @@
   .live-dot {
     animation: none;
   }
+}
+
+/* the weekly summary: short points, lines no longer than one can read in a breath */
+.digest-points {
+  display: grid;
+  gap: 8px;
+  max-width: 78ch;
+  margin: 4px 0 16px;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.digest-points li::marker {
+  color: var(--teal);
 }

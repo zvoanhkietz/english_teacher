@@ -4,6 +4,7 @@ transaction, so a crash never leaves half a reward."""
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -173,6 +174,26 @@ class SqliteGameRepository:
     async def has_lesson_xp(self, lesson_id: str) -> bool:
         sql = "SELECT 1 FROM xp_events WHERE lesson_id = ? LIMIT 1"
         return bool(await self._db.call(lambda c: c.execute(sql, (lesson_id,)).fetchone()))
+
+    async def xp_of_lessons(
+        self, lesson_ids: Sequence[str]
+    ) -> dict[str, tuple[tuple[str, int], ...]]:
+        """(reason, XP applied) of each lesson, in the order written: one query for a page."""
+        if not lesson_ids:
+            return {}
+        marks = ", ".join("?" for _ in lesson_ids)
+        sql = (
+            "SELECT lesson_id, reason, delta_applied FROM xp_events"
+            f" WHERE lesson_id IN ({marks}) ORDER BY id"
+        )
+        rows = await self._db.call(lambda c: c.execute(sql, tuple(lesson_ids)).fetchall())
+        out: dict[str, tuple[tuple[str, int], ...]] = {}
+        for r in rows:
+            out[r["lesson_id"]] = (
+                *out.get(r["lesson_id"], ()),
+                (r["reason"], int(r["delta_applied"])),
+            )
+        return out
 
     async def find_ledger(
         self, profile_id: str, limit: int, lesson_id: str | None = None, offset: int = 0

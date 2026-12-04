@@ -959,7 +959,62 @@
 }
 
 .trend {
-  margin: 0 0 16px;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.trend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.trend-latest {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.trend-latest strong {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.trend-change {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.trend-head figcaption {
+  flex-basis: 100%;
+  font-size: 14px;
+}
+
+.trend-plot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+
+.axis-y {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.axis-x {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 32px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .line-chart {
@@ -970,6 +1025,7 @@
 .line-chart .grid {
   stroke: var(--line);
   stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 .line-chart .line {
@@ -980,9 +1036,10 @@
 }
 
 .line-chart .dot {
-  fill: var(--panel);
+  fill: none;
   stroke: var(--teal);
-  stroke-width: 2;
+  stroke-width: 9;
+  stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 
@@ -1574,54 +1631,220 @@
   min-width: 0;
 }
 
-/* ---------- notebook ---------- */
+/* ---------- notebook (redesigned 2026-12-04: tabs, right sentence first) ---------- */
 .notebook {
   display: grid;
   gap: var(--gap);
 }
 
+.nb-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  width: max-content;
+  max-width: 100%;
+}
+
+.nb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.nb-tab[aria-selected="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.nb-count {
+  min-width: 26px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--line);
+  font-size: 13px;
+  text-align: center;
+}
+
+.nb-tab[aria-selected="true"] .nb-count {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.nb-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.nb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kind-chip {
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kind-chip[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.word-search {
+  flex: 1 1 240px;
+  max-width: 420px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
 .note-list,
 .word-grid {
   display: grid;
-  gap: 8px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.note-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+}
+
 .note {
-  position: relative;
   display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--panel-2);
+  align-content: start;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
 }
 
 .note.repeated {
+  border-color: color-mix(in srgb, var(--coral) 45%, var(--line));
   background: var(--coral-soft);
 }
 
-.note-said {
-  color: var(--bad);
-  text-decoration: line-through;
-  font-size: 14px;
+.nb-panel[hidden],
+.note[hidden],
+.word[hidden] {
+  display: none;
 }
 
-.note-better {
+.note-check {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--good) 15%, transparent);
   color: var(--good);
 }
 
+.note .note-say {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.note .note-say .speak-btn {
+  margin-left: auto;
+}
+
+.note-better {
+  flex: 1;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.note-said {
+  color: var(--muted);
+  font-size: 14px;
+  font-style: italic;
+}
+
+.note-why {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.note-kind {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.note-kind.kind-grammar {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.note-kind.kind-vocab {
+  background: var(--sun-soft);
+  color: color-mix(in srgb, var(--sun, #f5a524) 70%, var(--ink));
+}
+
+.note-kind.kind-pron {
+  background: var(--coral-soft);
+  color: var(--coral);
+}
+
 .note-times {
-  position: absolute;
-  top: 10px;
-  right: 12px;
   padding: 2px 10px;
   border-radius: 999px;
   background: var(--coral);
   color: #fff;
-  font-size: 12px;
   font-weight: 800;
+}
+
+.note-ago::before {
+  content: "· ";
 }
 
 .word-grid {
@@ -1637,6 +1860,65 @@
 
 .word .muted {
   font-size: 14px;
+}
+
+.word .note-say {
+  display: flex;
+  align-items: flex-start;
+}
+
+.word .note-say strong {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.word-times {
+  margin-left: auto;
+  color: var(--coral);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+@media (max-width: 640px) {
+  .nb-tabs {
+    width: 100%;
+  }
+
+  .nb-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 9px 10px;
+    white-space: nowrap;
+  }
+
+  .nb-tab svg {
+    display: none;
+  }
+
+  /* one row that scrolls sideways, not a second line of chips */
+  .kind-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    scrollbar-width: none;
+  }
+
+  .kind-chip {
+    flex: none;
+  }
+
+  .nb-tools > .primary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .word-search {
+    max-width: none;
+  }
+
+  .word-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
 }
 
 /* ---------- roadmap jump buttons ---------- */

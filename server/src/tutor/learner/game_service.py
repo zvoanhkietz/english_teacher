@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -172,6 +172,11 @@ class GameService:
 
     async def has_lesson_xp(self, lesson_id: str) -> bool:
         return await self._repo.has_lesson_xp(lesson_id)
+
+    async def xp_of_lessons(
+        self, lesson_ids: Sequence[str]
+    ) -> dict[str, tuple[tuple[str, int], ...]]:
+        return await self._repo.xp_of_lessons(lesson_ids)
 
     async def reward_as_is(self, outcome: GradeOutcome) -> None:
         """Reward a lesson that could not be graded by Claude (measured score only)."""

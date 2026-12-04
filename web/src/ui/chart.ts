@@ -54,8 +54,10 @@ export function lineChart(points: readonly ChartPoint[], title: string): SVGSVGE
   }
   const geo = chartGeometry(points.map((p) => p.value));
   if (geo.points.length > 1) root.append(svg("path", { class: "line", d: geo.path }));
+  // a dot is a zero-length stroke with round caps: it stays round however the chart is
+  // stretched (a <circle> became an oval with preserveAspectRatio="none")
   for (const p of geo.points) {
-    root.append(svg("circle", { class: "dot", cx: String(p.x), cy: String(p.y), r: "4" }));
+    root.append(svg("path", { class: "dot", d: `M${p.x.toFixed(1)},${p.y.toFixed(1)} h0` }));
   }
   return root;
 }

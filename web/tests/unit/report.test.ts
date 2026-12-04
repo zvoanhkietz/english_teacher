@@ -269,7 +269,7 @@ describe("trend chart", () => {
       "Điểm",
     );
     expect(svg.querySelector("title")?.textContent).toBe("Điểm: a 40, b 140");
-    expect(svg.querySelectorAll("circle")).toHaveLength(2);
+    expect(svg.querySelectorAll(".dot")).toHaveLength(2);
   });
 
   it("history shows the trend once there are two graded lessons", () => {

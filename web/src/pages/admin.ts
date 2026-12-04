@@ -16,6 +16,7 @@ import {
   adminView,
   type CommitLink,
   DEFAULT_FILTERS,
+  digestPoints,
   findLearners,
   groupBreakdown,
   groupStatus,
@@ -434,15 +435,20 @@ function learnerLine(l: LearnerRow, on: AdminHandlers): HTMLElement {
       )
     : null;
   return el("tr", { "data-profile": l.profileId }, [
-    el("td", { class: "learner-who" }, [
-      el("strong", { text: l.name }),
-      liveBadge(l.live),
-      el("span", { class: "muted", text: l.account }),
-      el("span", { class: "muted", text: l.who }),
+    // the flex column lives inside the cell: a <td> made flex leaves the table and its line
+    el("td", { class: "learner-cell" }, [
+      el("div", { class: "learner-who" }, [
+        el("span", { class: "learner-name" }, [el("strong", { text: l.name }), liveBadge(l.live)]),
+        el("span", { class: "muted learner-mail", title: l.account, text: l.account }),
+        el("span", { class: "muted", text: l.who }),
+      ]),
     ]),
-    el("td", { "data-label": "Lần học gần nhất", text: l.last }),
-    el("td", { "data-label": "Số buổi", text: l.activity }),
-    el("td", { "data-label": "Đánh giá", text: l.stars }),
+    el("td", { "data-label": "Lần học gần nhất", class: "nowrap", text: l.last }),
+    el("td", { "data-label": "Số buổi", class: "learner-count" }, [
+      el("strong", { text: l.lessonsText }),
+      el("span", { class: "muted", text: l.periodText }),
+    ]),
+    el("td", { "data-label": "Đánh giá", class: "nowrap", text: l.stars }),
     el("td", { "data-label": "Kỹ năng yếu nhất" }, [
       el("span", { text: l.weakest }),
       ...(issues ? [issues] : []),
@@ -524,7 +530,11 @@ function digestSection(
   if (d) {
     body.push(
       el("p", { class: "muted", text: d.createdAt ? `Tạo ${dateText(d.createdAt, now)}` : "" }),
-      el("p", { text: d.summary_vi }),
+      el(
+        "ul",
+        { class: "digest-points", "data-testid": "digest-summary" },
+        digestPoints(d.summary_vi).map((t) => el("li", { text: t })),
+      ),
       table(
         "action-table",
         ["#", "Ưu tiên", "Loại", "Việc cần làm", "Vì sao", "Trạng thái"],

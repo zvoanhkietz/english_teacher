@@ -179,6 +179,9 @@ export interface LearnerRow {
   readonly last: string;
   /** "12 buổi (3 trong kỳ · 41 phút)" */
   readonly activity: string;
+  /** The same in two lines for the table: "12 buổi", "3 trong kỳ · 41 phút" */
+  readonly lessonsText: string;
+  readonly periodText: string;
   readonly stars: string;
   readonly weakest: string;
   readonly issues: readonly string[];
@@ -269,6 +272,8 @@ function learnerRow(card: LearnerCard, now: Date, costs: AiUsage | null): Learne
     who: `${card.kind === "child" ? "Trẻ em" : "Người lớn"} · ${card.cefr ?? "chưa xếp lớp"}`,
     last: card.lastLessonAt ? dateText(card.lastLessonAt, now) : "Chưa học buổi nào",
     activity: `${card.totalLessons} buổi (${card.lessons} trong kỳ · ${card.minutes} phút)`,
+    lessonsText: `${card.totalLessons} buổi`,
+    periodText: `${card.lessons} trong kỳ · ${card.minutes} phút`,
     stars: card.averageStars === null ? "Chưa đánh giá" : `${card.averageStars.toFixed(1)} ★`,
     weakest: card.weakest ? `${skill} (${card.weakest.band})` : "Chưa đo",
     issues: card.issues.slice(0, 3),
@@ -432,4 +437,18 @@ export function withActionStatus(data: Overview, index: number, status: Status):
   if (!data.digest) return data;
   const actions = data.digest.actions.map((a, n) => (n === index ? { ...a, status } : a));
   return { ...data, digest: { ...data.digest, actions } };
+}
+
+/** The weekly summary as points: one per line as the AI now writes it (2026-12-04), or an older
+ *  one-paragraph summary cut into its sentences (a new sentence starts with a capital). */
+export function digestPoints(summary: string): string[] {
+  const lines = summary
+    .split("\n")
+    .map((l) => l.replace(/^\s*[-•*]\s*/, "").trim())
+    .filter(Boolean);
+  if (lines.length !== 1) return lines;
+  return (lines[0] ?? "")
+    .split(/(?<=[.!?])\s+(?=\p{Lu})/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }

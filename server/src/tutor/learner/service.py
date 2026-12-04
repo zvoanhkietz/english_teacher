@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -39,6 +39,7 @@ from tutor.learner.grading import (
     MIN_LEARNER_TURNS,
     Grader,
 )
+from tutor.learner.lesson_marks import LessonMark, mark_of
 from tutor.learner.memory import MAX_FACTS, MAX_RECAPS, MAX_RECURRING, build_profile_text
 from tutor.learner.missions import DailyHints, Mission
 from tutor.learner.models import (
@@ -449,6 +450,15 @@ class LearnerService:
     ) -> tuple[tuple[Lesson, ...], int]:
         await self.get_profile(profile_id)
         return await self.lessons.find_by_profile(profile_id, page, limit)
+
+    async def lesson_marks(self, lessons: Sequence[Lesson]) -> dict[str, LessonMark]:
+        """For the history list: each lesson's mission, how it went and the XP it moved."""
+        xp = await self.game.xp_of_lessons([x.id for x in lessons]) if self.game else {}
+        marks: dict[str, LessonMark] = {}
+        for lesson in lessons:
+            mission = await self.roadmap.mission_of(lesson) if self.roadmap else None
+            marks[lesson.id] = mark_of(mission, xp.get(lesson.id, ()))
+        return marks
 
     async def lesson_detail(self, lesson_id: str) -> LessonDetail:
         lesson = await self.lessons.find_by_id(lesson_id)

@@ -108,8 +108,9 @@ async def lessons(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
 ) -> dict[str, Any]:
     items, total = await service.lessons_page(profile_id, page, limit)
+    marks = await service.lesson_marks(items)
     meta = {"total": total, "page": page, "limit": limit}
-    return ok(tuple(LessonOut.of(x) for x in items), meta)
+    return ok(tuple(LessonOut.of(x, marks.get(x.id)) for x in items), meta)
 
 
 @router.get("/lessons/{lesson_id}")

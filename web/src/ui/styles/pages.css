@@ -444,9 +444,229 @@
   margin-top: 16px;
 }
 
+/* ---------- history (redesigned 2026-12-04: days, what each lesson was) ---------- */
 .history {
   display: grid;
+  gap: var(--gap);
+}
+
+.hist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.tone-good {
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+  color: var(--good);
+}
+
+.tone-ok {
+  background: var(--sun-soft);
+  color: color-mix(in srgb, var(--sun) 70%, var(--ink));
+}
+
+.tone-low {
+  background: var(--coral-soft);
+  color: color-mix(in srgb, var(--coral) 85%, var(--ink));
+}
+
+.hist-list {
+  display: grid;
+  gap: 16px;
+}
+
+.hist-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.hist-chip {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hist-chip[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.hist-days {
+  display: grid;
+  gap: 18px;
+}
+
+.hist-day[hidden],
+.hist-row[hidden] {
+  display: none;
+}
+
+.hist-day-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hist-day-head .muted {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.hist-rows {
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.hist-row {
+  display: flex;
+  align-items: center;
   gap: 14px;
+  padding: 12px 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hist-row:first-child {
+  border-top: 0;
+}
+
+.hist-row:hover {
+  background: var(--panel-2);
+}
+
+.hist-row > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.hist-time {
+  flex: none;
+  width: 44px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-main {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hist-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.hist-tag {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--sky-soft);
+  color: var(--sky);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hist-tag.mission {
+  background: var(--violet-soft);
+  color: var(--violet);
+}
+
+.hist-outcome {
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.hist-meta {
+  font-size: 13px;
+}
+
+.hist-recap {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.hist-recap:empty {
+  display: none;
+}
+
+.hist-score {
+  flex: none;
+  min-width: 48px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.hist-score.none {
+  min-width: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* a lesson too short to grade: one quiet line */
+.hist-row.short {
+  padding-block: 8px;
+  opacity: 0.7;
+}
+
+@media (max-width: 640px) {
+  .hist-row {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .hist-time {
+    width: 40px;
+    font-size: 14px;
+  }
+
+  .hist-row > svg {
+    display: none;
+  }
+
+  /* the mission's name already tells it from free talk; the tag would take a line of its own */
+  .hist-tag.mission {
+    display: none;
+  }
 }
 
 .recap p {
