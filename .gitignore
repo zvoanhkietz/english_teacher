@@ -38,3 +38,4 @@ models/
 
 # os
 .DS_Store
+.pnpm-store/
