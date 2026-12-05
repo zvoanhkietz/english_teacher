@@ -290,7 +290,8 @@ class MlxWhisperStt:
             return plain
         alt = postprocess(context_raw, self._no_speech_drop, self._compression_drop)
         if not alt.is_empty and prefer_context(plain.text, alt.text, context):
-            log.info("stt.context_used", plain=plain.text, with_context=alt.text)
+            # lengths only: INFO lands in data/server.log; the words are in the lesson journal
+            log.info("stt.context_used", plain_chars=len(plain.text), context_chars=len(alt.text))
             return replace(alt, raw_text=plain.text)
         return plain
 

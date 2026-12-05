@@ -1,11 +1,32 @@
 """The server log can also go to a file (TUTOR_LOG_FILE): Docker's stdout dies with each deploy."""
 
+import ast
 import logging
+from pathlib import Path
 
 import pytest
 import structlog
 
+import tutor
 from tutor.logging_setup import configure_logging
+
+# keyword names that carry what someone said; the lesson journal (data/logs) is where speech goes
+SPEECH_KEYWORDS = {"text", "plain", "with_context", "said", "transcript", "heard", "utterance_text"}
+
+
+def test_no_info_or_warning_log_carries_what_someone_said():
+    """INFO and above reach data/server.log in Docker: speech text must not (learners are kids)."""
+    offenders = []
+    for path in Path(tutor.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                continue
+            if node.func.attr not in {"info", "warning", "error", "exception", "critical"}:
+                continue
+            said = {k.arg for k in node.keywords} & SPEECH_KEYWORDS
+            if said:
+                offenders.append(f"{path.name}:{node.lineno} {sorted(said)}")
+    assert offenders == []
 
 
 @pytest.fixture(autouse=True)
