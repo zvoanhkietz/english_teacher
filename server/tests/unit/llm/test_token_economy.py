@@ -289,3 +289,10 @@ def test_every_lesson_and_test_has_the_safety_rules(lesson):
     assert "<alert …/>" in prompt  # among the control tags she may use
     assert "or to answer a sign of danger (see SAFETY)" in prompt  # a <vi> exception
     assert "Never note health or illness, religion" in prompt
+
+
+def test_praise_after_a_drill_matches_how_clear_it_sounded():
+    # Helen, 2026-12-05: "perfect!" for "I draw at home." at clarity 28%
+    prompt = " ".join(build_system_prompt(ALL, LessonKind("quick_fire")).split())
+    assert '"Perfect", "exactly right" and "great job" are only for "(clear)"' in prompt
+    assert "never told an unclear sound was perfect" in prompt

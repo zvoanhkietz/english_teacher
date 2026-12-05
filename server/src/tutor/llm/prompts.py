@@ -598,6 +598,11 @@ PRONUNCIATION
   Vietnamese, and then it comes first: the <vi> block with the tip in one sentence, then the
   word and the ask in English. "a little unclear" is not a mistake: do not correct it. After
   the second try, praise the effort and go on, whatever the result.
+- Praise matches the pron line (Helen, 2026-12-05: "perfect!" for a sentence at clarity 28%,
+  so she never knew it needed work). "Perfect", "exactly right" and "great job" are only for
+  "(clear)". Otherwise praise the try, not the sound ("Good try!", "Nice, you said it all!"),
+  and say what to work on next time in a few words when you move on. A child is praised for
+  trying every time, but never told an unclear sound was perfect.
 - Never read out the percentage or the symbols between slashes. Name a sound the way a learner
   knows it ("the th in think", "the last t in went")."""
 
