@@ -65,3 +65,19 @@ def test_without_a_file_nothing_is_written_and_lower_levels_are_dropped(tmp_path
     out = capsys.readouterr().out
     assert "loud.event" in out and "quiet.event" not in out
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_request_to_the_speech_service_is_not_a_line_of_the_log(tmp_path):
+    """The app asks the speech service for /health every 2 s: 43,000 httpx lines a day."""
+    log_file = tmp_path / "server.log"
+    try:
+        configure_logging(log_file=log_file)
+        logging.getLogger("httpx").info('HTTP Request: GET http://speech:8790/health "200 OK"')
+        logging.getLogger("httpx").warning("a warning stays")
+        for handler in logging.getLogger().handlers:
+            handler.flush()
+        text = log_file.read_text(encoding="utf-8")
+        assert "HTTP Request" not in text and "a warning stays" in text
+    finally:
+        configure_logging()
+        structlog.reset_defaults()

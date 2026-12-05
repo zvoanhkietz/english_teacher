@@ -12,6 +12,9 @@ import structlog
 # TUTOR_LOG_FILE (Docker: data/server.log in the volume) keeps at most this much, in turns
 LOG_FILE_BYTES = 10 * 1024 * 1024
 LOG_FILE_BACKUPS = 5
+# libraries that log every request at INFO: the app asks the speech service for /health every
+# 2 s (43,000 lines a day pushed the lessons' events out of the rotated file); warnings remain
+QUIET_LIBRARIES = ("httpx", "httpcore")
 
 
 def configure_logging(level: str = "INFO", log_file: Path | None = None) -> None:
@@ -26,6 +29,8 @@ def configure_logging(level: str = "INFO", log_file: Path | None = None) -> None
             )
         )
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
+    for name in QUIET_LIBRARIES:
+        logging.getLogger(name).setLevel(logging.WARNING)
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
