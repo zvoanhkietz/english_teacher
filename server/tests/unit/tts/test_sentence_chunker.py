@@ -123,3 +123,56 @@ def test_the_main_request_is_cut_into_its_own_segment():
         ("Oh nice, a trip", False),
         ("Where to?", True),
     ]
+
+
+# Helen's lesson, 2026-12-05: the model wrote its question and then the same question in <ask>
+# (13 of 24 turns), so she heard every question twice and answered over the second one.
+def ask_turn(before: str, ask: str) -> list[tuple[str, bool]]:
+    out = chunk([Speech("en", before), Speech("en", ask, ask=True), Speech("en", "")])
+    return [(s.text.strip(), s.ask) for s in out]
+
+
+def test_question_repeated_in_ask_is_said_once():
+    assert ask_turn(
+        "Yes! I know you have a cat at home.\n\nIs your cat big or small?",
+        "Is your cat big or small?",
+    ) == [
+        ("Yes! I know you have a cat at home.", False),
+        ("Is your cat big or small?", True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "ask"),
+    [
+        ("Is your cat big or small?", "Is your cat big, or small?"),  # punctuation differs
+        ("Is it a elephant, or a bird?", "Is it an elephant, or a bird?"),  # one word fixed
+        ("Do you want to keep talking, or stop now?", "Keep talking, or stop now?"),  # shortened
+    ],
+)
+def test_near_copies_of_the_question_are_dropped(before: str, ask: str):
+    assert ask_turn(f"Great job, Helen! {before}", ask) == [
+        ("Great job, Helen!", False),
+        (ask, True),
+    ]
+
+
+def test_a_lone_repeated_question_keeps_only_the_ask():
+    assert ask_turn("Do you like cats?", "Do you like cats?") == [("Do you like cats?", True)]
+
+
+@pytest.mark.parametrize(
+    ("before", "ask"),
+    [
+        ("Say it again, Helen.", "Is your cat big, or small?"),
+        ("Listen: fun.", "Say: fun."),  # a model to copy is meant to be heard twice
+        ("Did you like it?", "What did you eat there?"),  # a different question
+    ],
+)
+def test_other_sentences_before_the_ask_are_kept(before: str, ask: str):
+    assert ask_turn(before, ask) == [(before, False), (ask, True)]
+
+
+def test_question_before_an_empty_ask_is_still_said():
+    out = chunk([Speech("en", "Do you like cats?"), Speech("en", " ", ask=True)])
+    assert texts(out) == ["Do you like cats?"]
