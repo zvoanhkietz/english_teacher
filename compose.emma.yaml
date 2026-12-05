@@ -20,8 +20,11 @@
 #   docker compose -f compose.emma.yaml up -d --build             # localhost only
 #   docker compose -f compose.emma.yaml --profile tunnel up -d    # + the domain (CF_DOMAIN_TOKEN)
 #   docker compose -f compose.emma.yaml down                      # stop; NEVER add -v (deletes data)
-# A second copy next to the running one, to try a branch (other volumes, other port):
+# A second copy next to the running one, to try a branch (other volumes, other port, and its own
+# images: they are named after the project, emma-app here, emma-next-app there):
 #   EMMA_PORT=8788 docker compose -p emma-next -f compose.emma.yaml up -d --build
+# Its .env must let the lesson socket in from that port: TUTOR_ALLOWED_ORIGINS with
+# "http://localhost:8788" in the list (tutor/config.py).
 name: emma
 
 services:
@@ -46,7 +49,6 @@ services:
     build:
       context: .
       dockerfile: deploy/web.Dockerfile
-    image: emma-web
     # no network: it only copies files. (And it must never answer to the name `web` on the
     # compose network: that name is Caddy's alias, where the domain is routed.)
     network_mode: none
@@ -58,7 +60,6 @@ services:
     build:
       context: .
       dockerfile: deploy/speech.Dockerfile
-    image: emma-speech
     env_file: .env                   # HF_TOKEN and the voice settings (TUTOR_VOICE_*, ...)
     environment:
       TUTOR_SPEECH_HOST: 0.0.0.0     # reachable from the app on the compose network; no port is published
@@ -91,7 +92,6 @@ services:
     build:
       context: .
       dockerfile: deploy/app.Dockerfile
-    image: emma-app
     network_mode: "service:caddy"
     # the app does not wait for the speech service to be ready: it starts in seconds, serves
     # everything but lessons meanwhile, and says "Emma is starting" to who asks for one
