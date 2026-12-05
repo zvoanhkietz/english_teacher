@@ -144,18 +144,27 @@ reviewing new words), quick_fire (quick questions, fast answers), story_build (c
 story from a scene) or clarify (ask questions to make vague sentences clear). Mix the types. \
 skill_id \
 only from the given list, else "".
-app_feedback: up to 2 notes for the people who build this app (not for the learner), the \
-ones that matter most and only what the transcript really shows, each with kind, area (one \
-or two English words), text_vi \
-(one Vietnamese sentence) and quote (a short line from the transcript). kind "issue": the \
-learner struggled (did not understand Emma, stuck for words, asked to repeat, gave up a task); \
-"problem": the app or Emma went wrong (mis-heard words, interrupted, off-topic, a broken task, \
-too long or too fast for the level); "improve": teaching that could be better (too many \
-corrections, unhelpful hints, a mission too easy or too hard); "enhance": something the \
-learner asked for or would clearly need that the app does not offer. Leave it empty when \
-nothing stands out. A placement test (an EXAM mission that measures a new learner's level) is \
-hard on purpose: never note that it was too hard, too long or not understood; note only what \
-the app or Emma got wrong in it.
+app_feedback: notes for the people who build this app (not for the learner): what they \
+could change in the app or in how Emma teaches. Leave it empty when the transcript shows no \
+such thing. At most 2, the ones that matter most, each with kind, area (one or two English \
+words), text_vi (one Vietnamese sentence) and quote (a short line from the transcript). kind \
+"problem": the app or Emma went wrong (interrupted, went off-topic, a broken task, asked the \
+same thing again in words the learner had already not understood, went on after the learner \
+asked to stop, spoke too long or too fast for the level); "issue": one task or one question \
+of Emma's was beyond this learner (they still did not understand it after she tried again, \
+or they gave the task up): name that task or question; "improve": teaching that could be \
+better (too many corrections, unhelpful hints, a mission too easy or too hard); "enhance": \
+something the learner asked for or would clearly need that the app does not offer.
+Never a note, of any kind and in any words: how good the learner's English is (few words, \
+wrong grammar or word choice, an accent: that is the report above, not the app); that \
+answers were read from the screen (the [read] lines: the app counts them itself) or that \
+this made the lesson hard to judge; how short the lesson was or how few turns it had; who \
+else was in the room, or a child who was not paying attention.
+Speech heard wrongly (learner lines that make no sense for what was asked): one note at most \
+for the whole lesson, kind "problem", and only when three or more such lines show it.
+A placement test (an EXAM mission that measures a new learner's level) is hard on purpose: \
+it has no "issue" note at all, and never a note that it was too hard, too long or not \
+understood; note only what the app or Emma got wrong in it.
 
 Give the whole report as the one "report" object. Inside its texts, quote words with single \
 quotes ('got up'), never double quotes.

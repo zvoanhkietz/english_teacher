@@ -170,7 +170,21 @@ def test_the_grader_is_asked_for_three_topics_and_two_notes():
     from tutor.learner.evaluator import EVAL_SYSTEM
 
     assert "next_topics: exactly 3 ideas" in EVAL_SYSTEM
-    assert "app_feedback: up to 2 notes" in EVAL_SYSTEM
+    assert "app_feedback: notes for the people who build this app" in EVAL_SYSTEM
+    assert "At most 2" in EVAL_SYSTEM
     # a placement test is hard on purpose: not a note for the admin (2026-12-04)
     assert "placement test" in EVAL_SYSTEM and "hard on purpose" in EVAL_SYSTEM
     assert '"report" object' in EVAL_SYSTEM
+
+
+def test_the_grader_notes_what_the_builders_can_change_not_what_the_learner_cannot_do():
+    """90 of 112 notes on the admin page came from the grader, more than a third of them about
+    the learner's English, answers read from the screen or the room (2026-12-05)."""
+    from tutor.learner.evaluator import EVAL_SYSTEM
+
+    notes = EVAL_SYSTEM.split("app_feedback:", 1)[1]
+    never = notes.split("Never a note", 1)[1].split("Speech heard wrongly", 1)[0]
+    for subject in ("how good the learner's English is", "[read]", "the room", "how short"):
+        assert subject in never
+    # words heard wrongly: one note a lesson, and only when it really shows
+    assert "one note at most" in notes.split("Speech heard wrongly", 1)[1]
