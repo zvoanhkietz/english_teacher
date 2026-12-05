@@ -3,7 +3,15 @@ head, said "that's eight questions" at six marked rounds, and the learner left a
 did not count (2026-12-05)."""
 
 from tutor.learner.challenges import Round
-from tutor.learner.mission_progress import rounds_line
+from tutor.learner.criteria import criteria_for
+from tutor.learner.metrics import talk_share
+from tutor.learner.mission_progress import (
+    CLOSING_WORDS,
+    Talk,
+    rounds_line,
+    talk_line,
+    talk_missing_vi,
+)
 
 RIGHT, WRONG = Round("quick", "q", 10), Round("quick", "q", 0, solved=False)
 
@@ -65,3 +73,98 @@ def test_before_the_last_spare_round_it_says_what_that_round_decides():
     )
     far = rounds_line((*low, WRONG), 8, 65)  # 50 now; 62 at best
     assert far is not None and far.endswith("After it the mission has not passed either way.")
+
+
+# A conversation mission asks for turns AND for a share of the talking. Emma only knew the
+# turns: she said "you've had six turns" and asked about stopping, the screen said the goal
+# was reached, and the mission had not passed: "bạn nói 34% thời gian (cần 35%)" (2026-12-05).
+A1_TALK = criteria_for("free_talk", 0)  # 6 turns, 35% of the talking, 2 Vietnamese turns
+
+
+def _talk(
+    turns: int, seconds_each: float, teacher_words_each: int, words: str = "I like my cat"
+) -> Talk:
+    talk = Talk()
+    for _ in range(turns):
+        talk = talk.heard(words, seconds_each, "en").answered("word " * teacher_words_each)
+    return talk
+
+
+def test_the_live_share_is_the_reports_sum_with_her_goodbye_counted():
+    talk = _talk(17, 5.0, 24)  # 85 s against 408 words: 34% in the report of a lesson so far
+    assert talk_share(85.0, 408) == 0.34
+    # the lesson still closes with her words: the share told now is the one the report will have
+    assert talk.share == talk_share(85.0, 408 + CLOSING_WORDS) == 0.33
+
+
+def test_enough_turns_with_too_little_talking_has_not_passed_yet():
+    line = talk_line(_talk(17, 5.0, 24), A1_TALK, 0)
+    assert line == (
+        "not passed yet: the learner talks too little (33% of the talking, 35% passes)."
+        " So far: 17 of 6 learner turns; with your goodbye counted, 33% of the talking is the"
+        " learner's, 35% passes"
+    )
+
+
+def test_too_few_turns_says_how_many_are_left():
+    line = talk_line(_talk(2, 6.0, 10), A1_TALK, 0)
+    assert line is not None and line.startswith("not passed yet: 4 more learner turns to go. So")
+    one = talk_line(_talk(5, 6.0, 10), A1_TALK, 0)
+    assert one is not None and one.startswith("not passed yet: 1 more learner turn to go. So")
+    start = talk_line(Talk(), A1_TALK, 0)
+    assert start is not None and start.startswith(
+        "not passed yet: 6 more learner turns to go; the learner talks too little (0% of"
+    )
+
+
+def test_with_the_numbers_reached_the_rest_is_judged_after_the_lesson():
+    line = talk_line(_talk(6, 6.0, 20), A1_TALK, 0)
+    assert line == (
+        "the numbers are reached (6 of 6 learner turns; with your goodbye counted, 38% of the"
+        " talking is the learner's, 35% passes); how well they talked is judged after the lesson"
+    )
+
+
+def test_answers_shorter_than_the_level_asks_are_named():
+    line = talk_line(_talk(6, 6.0, 20, words="Yes"), A1_TALK, 0)
+    assert line is not None and line.startswith(
+        "not passed yet: their answers are too short (1 words on average, 3 pass). So far: 6 of"
+    )
+
+
+def test_too_many_vietnamese_turns_cannot_be_made_up_for():
+    talk = _talk(6, 6.0, 20)
+    for _ in range(3):
+        talk = talk.heard("con không hiểu", 2.0, "vi").answered("ok")
+    line = talk_line(talk, A1_TALK, 0)
+    assert line is not None and line.startswith(
+        "this try can no longer pass: 3 learner turns in Vietnamese, at most 2 pass (9 of 6"
+    )
+
+
+def test_a_turn_the_learner_went_on_with_is_counted_once():
+    talk = Talk().heard("I like", 2.0, "en").taken_back().heard("I like my cat a lot", 5.0, "en")
+    assert (talk.turns, talk.seconds, talk.words) == (1, 5.0, 6)
+    answered = talk.answered("Nice!", "Hay quá!")
+    assert answered.teacher_words == 3
+    assert answered.taken_back() == answered  # she answered it: that turn stands
+    assert Talk().heard("  ", 3.0, "en") == Talk()  # nothing was heard
+    assert talk.answered("", " ") == talk  # she said nothing
+
+
+def test_the_screen_is_told_what_is_missing_in_the_words_of_the_verdict():
+    assert talk_missing_vi(_talk(17, 5.0, 24), A1_TALK, 0) == "bạn nói 33% thời gian (cần 35%)"
+    assert talk_missing_vi(_talk(2, 6.0, 10), A1_TALK, 0) == "nói 2/6 lượt"
+    assert talk_missing_vi(_talk(6, 6.0, 20), A1_TALK, 0) == ""
+    short = talk_missing_vi(_talk(6, 6.0, 20, words="Yes"), A1_TALK, 0)
+    assert short == "câu trả lời trung bình 1 từ (cần 3)"
+    # Emma and the screen never disagree about whether the numbers are reached
+    for talk in (
+        _talk(17, 5.0, 24),
+        _talk(2, 6.0, 10),
+        _talk(6, 6.0, 20),
+        _talk(6, 6.0, 20, "Yes"),
+    ):
+        line = talk_line(talk, A1_TALK, 0)
+        assert line is not None
+        assert ("numbers are reached" in line) == (talk_missing_vi(talk, A1_TALK, 0) == "")

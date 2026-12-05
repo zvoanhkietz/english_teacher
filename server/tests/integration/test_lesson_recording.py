@@ -328,6 +328,55 @@ async def test_emma_is_told_the_apps_count_of_the_rounds_on_every_turn(service):
     await orch.close()
 
 
+async def test_a_conversation_mission_tells_emma_and_the_screen_how_much_the_learner_talks(
+    service,
+):
+    """A learner left a conversation mission at "six turns", sure of having passed: 34% of the
+    talking was theirs and 35% passes; neither Emma nor the screen knew (2026-12-05)."""
+    from tutor.learner.missions import Mission
+    from tutor.learner.roadmap_service import RoadmapService
+    from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+
+    kiet = await service.create_profile("Kiet", "adult")
+    repo = SqliteRoadmapRepository(service.lessons._db)
+    service.roadmap = RoadmapService(repo, lambda: "2026-12-01T00:00:00+00:00", lambda: "mid")
+    await repo.add_mission(Mission("m1", kiet.id, "free_talk", "Weekend", "Cuối tuần", "t"))
+    long_turn = "That is lovely to hear, I really like that. " * 6 + "What did you do then?"
+    llm = FakeLlm(replies=["Hi! What did you do?", long_turn, GOODBYE])
+    tts, stt = FakeTts(), FakeStt(text="I played.")
+    engines = Engines(stt, FakeTurnDetector(), TtsRouter(tts, tts, FAKE_RATE), lambda: llm)
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30), recorder=service.recorder())
+    orch.on_json(LessonStart(type="lesson.start", profile_id=kiet.id, mission_id="m1"))
+    out = await drain(orch, lambda m: m.get("type") == "turn.end")
+    asked = next(m["turns"] for m in out if m.get("type") == "lesson.info")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.on_binary(*speech("u1"))
+    out = await drain(orch, lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=2))
+    orch.on_binary(*speech("u2"))
+    out += await drain(orch, lambda m: m.get("type") == "turn.end")
+    sent = [turn.text for turn in llm.received]
+    for said, turns in zip(sent, (0, 1, 2), strict=True):
+        assert "mission_progress: not passed yet" in said
+        assert f"So far: {turns} of {asked} learner turns" in said
+    assert "the learner talks too little" in sent[2]
+    shown = [m for m in out if m.get("type") == "talk.progress"]
+    assert shown and shown[-1]["reached"] is False
+    assert f"nói 2/{asked} lượt" in shown[-1]["missingVi"]
+    assert shown[-1]["needShare"] >= 35 and 0 < shown[-1]["share"] < shown[-1]["needShare"]
+    await orch.close()
+    # a chat without a mission is told nothing and shows nothing
+    orch, llm = make(service, ["Hi!", "Nice!"])
+    orch.on_json(LessonStart(type="lesson.start", profile_id=kiet.id))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.on_binary(*speech("u1"))
+    out = await drain(orch, lambda m: m.get("type") == "turn.end")
+    assert all("mission_progress" not in turn.text for turn in llm.received)
+    assert not [m for m in out if m.get("type") == "talk.progress"]
+    await orch.close()
+
+
 async def test_a_beginners_lesson_tells_emma_once_how_to_talk_to_them(service):
     beginner = await service.create_profile("Na", "adult")
     await service.update_profile(beginner.id, cefr="A1")

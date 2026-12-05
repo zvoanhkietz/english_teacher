@@ -831,6 +831,47 @@ describe("App inside the shell", () => {
     expect(layout.hintFab.hidden).toBe(false);
   });
 
+  it("a conversation mission shows the server's count and asks before it is left too early", async () => {
+    const { app, ws, open, layout } = setup();
+    await open();
+    app.setProfile("p1");
+    await app.startLesson({ id: "m1", type: "free_talk", titleVi: "Cuối tuần", goalVi: "" });
+    ws().server({
+      type: "lesson.info",
+      exam: false,
+      missionType: "free_talk",
+      turns: 1,
+      rounds: 0,
+    });
+    ws().server({
+      type: "stt.result",
+      utteranceId: "u1",
+      text: "I played.",
+      language: "en",
+      words: [],
+    });
+    ws().server({ type: "turn.end", turnId: 2, interrupted: false });
+    ws().server({
+      type: "talk.progress",
+      share: 34,
+      needShare: 35,
+      reached: false,
+      missingVi: "bạn nói 34% thời gian (cần 35%)",
+    });
+    // the one turn asked for is said, and still the mission would not pass
+    expect(layout.progressDetail.textContent).toBe("1/1 lượt · nói 34% (cần 35%)");
+    await app.toggleLesson();
+    expect(layout.root.querySelector(".end-confirm")?.textContent).toContain(
+      "Còn thiếu: bạn nói 34% thời gian (cần 35%).",
+    );
+    (layout.root.querySelector("[data-testid=keep-learning]") as HTMLButtonElement).click();
+    ws().server({ type: "talk.progress", share: 36, needShare: 35, reached: true, missingVi: "" });
+    expect(layout.progressDetail.textContent).toBe("Đã đạt chuẩn");
+    await app.toggleLesson();
+    expect(layout.root.querySelector(".end-confirm")).toBeNull();
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.end" });
+  });
+
   it("ignores the call's keyboard shortcuts while another page is open", async () => {
     const { app, layout, open } = setup();
     await open();

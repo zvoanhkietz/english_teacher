@@ -231,6 +231,24 @@ def test_the_apps_count_decides_when_a_mission_with_rounds_is_done():
     assert "mission_progress" not in build_system_prompt(frozenset(), LessonKind(None))
 
 
+def test_the_apps_count_decides_when_a_conversation_mission_is_done():
+    """She said "you've had six turns" and asked about stopping; the mission had not passed:
+    34% of the talking was the learner's and 35% passes (2026-12-05)."""
+    for kind in ("free_talk", "role_play"):
+        prompt = " ".join(build_system_prompt(frozenset(), LessonKind(kind)).split())
+        rule = prompt.split("mission_progress", 1)[1].split("When the goal is reached", 1)[0]
+        assert "how much of the talking was theirs" in prompt and "never your own count" in rule
+        assert "do not ask about stopping" in rule
+        # too little talking is first of all her own long turns
+        assert "one short sentence about what they said and one question" in rule
+        # stopping early: the warning gives the line's numbers, in Vietnamese
+        warning = rule.split("want to stop while the line starts with", 1)[1]
+        assert "names what the line says is missing" in warning and warning.count("<vi>") >= 2
+    # a mission played in rounds is not told of turns and shares, nor a chat of either
+    assert "talking was theirs" not in build_system_prompt(frozenset(), LessonKind("quick_fire"))
+    assert "mission_progress" not in build_system_prompt(frozenset(), LessonKind(None))
+
+
 def test_the_beginner_line_of_the_first_ctx_is_a_rule_and_her_thoughts_are_never_spoken():
     for lesson in (LessonKind(None), LessonKind("quick_fire")):
         prompt = " ".join(build_system_prompt(frozenset(), lesson).split())

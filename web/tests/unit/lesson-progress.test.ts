@@ -50,6 +50,33 @@ describe("lesson progress", () => {
     expect(missingText(c(300, 9), DEFAULT_GOAL)).toBe("");
   });
 
+  it("a conversation mission is reached when the server says so, not at its turns", () => {
+    // 17 turns of the 6 asked, but 34% of the talking where 35% passes: the screen said
+    // "Đã đạt chuẩn", the learner left, and the mission had not passed (2026-12-05)
+    const goal = goalFor(DEFAULT_GOAL, { turns: 6, rounds: 0 });
+    const short = {
+      share: 34,
+      needShare: 35,
+      reached: false,
+      missing: "bạn nói 34% thời gian (cần 35%)",
+    };
+    const talking = { ...c(340, 17), talk: short };
+    expect(qualified(c(340, 17), goal)).toBe(true); // an older server: turns are all it knows
+    expect(qualified(talking, goal)).toBe(false);
+    const vm = progressView(talking, goal, true);
+    expect(vm.detail).toBe("6/6 lượt · nói 34% (cần 35%)");
+    expect([vm.done, vm.percent < 100]).toEqual([false, true]);
+    expect(missingText(talking, goal)).toBe("Còn thiếu: bạn nói 34% thời gian (cần 35%)");
+    expect(earlyEndText("mission", missingText(talking, goal))).toBe(
+      "Kết thúc bây giờ thì nhiệm vụ bị tính là bỏ dở hoặc chưa đạt và mất XP. " +
+        "Còn thiếu: bạn nói 34% thời gian (cần 35%).",
+    );
+    const reached = { ...c(340, 17), talk: { ...short, share: 41, reached: true, missing: "" } };
+    expect(qualified(reached, goal)).toBe(true);
+    expect(progressView(reached, goal, true)).toMatchObject({ detail: "Đã đạt chuẩn", done: true });
+    expect(missingText(reached, goal)).toBe("");
+  });
+
   it("asks before ending early; staying is the default", () => {
     const host = document.createElement("div");
     document.body.append(host);

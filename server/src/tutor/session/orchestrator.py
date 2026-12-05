@@ -22,8 +22,8 @@ from tutor.audio.stt import SttResult as Transcript
 from tutor.audio.turn_detector import TurnDetector
 from tutor.errors import LlmError, ProtocolError, TutorError
 from tutor.learner.challenges import Round, attempted, model_sentence
-from tutor.learner.criteria import beginner_talk, criteria_for, is_scored
-from tutor.learner.mission_progress import rounds_line
+from tutor.learner.criteria import Criteria, beginner_talk, criteria_for, is_scored
+from tutor.learner.mission_progress import Talk, rounds_line, talk_line, talk_missing_vi
 from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
 from tutor.llm.avatar_looks import avatar_look
@@ -57,6 +57,7 @@ from tutor.protocol import (
     SpeechStarted,
     StateMsg,
     SttResult,
+    TalkProgress,
     TurnForceEnd,
     TurnHold,
     UiChat,
@@ -180,6 +181,14 @@ def _pass_score(info: LessonStartInfo) -> int | None:
     return criteria_for(info.mission_type, info.band).pass_score
 
 
+def _talk_goal(info: LessonStartInfo) -> Criteria | None:
+    """What an everyday conversation mission asks (turns, a share of the talking). None for
+    an exam (Emma is not told how it is going), a mission played in rounds, or no mission."""
+    if info.exam or info.band is None or info.goal_turns <= 0 or is_scored(info.mission_type):
+        return None
+    return criteria_for(info.mission_type, info.band)
+
+
 def _confidence(raw: str) -> float:
     try:
         return min(1.0, max(0.0, float(raw)))
@@ -235,6 +244,9 @@ class Orchestrator:
         self._goal_rounds = 0  # rounds its mission asks for (0: not played in rounds)
         self._pass_score: int | None = None  # the score that passes it (None: an exam, a talk)
         self._how: str | None = None  # how to talk to this learner (a beginner), told once
+        self._talk = Talk()  # the running lesson's talking, as its report will count it
+        self._talk_goal: Criteria | None = None  # what a conversation mission asks of it
+        self._band = 0  # the band the mission is pitched at
         self._starting = False  # a recorded lesson is being opened (async)
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
@@ -360,6 +372,7 @@ class Orchestrator:
         self._lesson_kind = LessonKind(info.mission_type, info.exam)
         self._rounds, self._goal_rounds = (), info.goal_rounds
         self._pass_score = _pass_score(info)
+        self._talk, self._talk_goal, self._band = Talk(), _talk_goal(info), info.band or 0
         self._how = None if info.exam else beginner_talk(info.cefr)  # an exam is not made easier
         if info.exam:  # the screen keeps the chat closed; opening it is reported and counted
             self._chat_open = self._saw_text = False
@@ -638,6 +651,7 @@ class Orchestrator:
                 self._journal.write("teacher.cancel", turn=tid)
                 if resend:
                     self._recorder.retract_learner_turn()
+                    self._talk_now(self._talk.taken_back())
                 if self._held and self._held[0] == tid:
                     self._held[1].drop()  # held words of a cancelled reply are never heard
                 if self._teacher and self._teacher[0] == tid:
@@ -912,7 +926,9 @@ class Orchestrator:
     ) -> UserTurn:
         """What she is sent: an event, or the learner's words (with how a practice sentence
         sounded, measured first so that she answers knowing it)."""
-        progress = rounds_line(self._rounds, self._goal_rounds, self._pass_score)
+        progress = rounds_line(self._rounds, self._goal_rounds, self._pass_score) or talk_line(
+            self._talk, self._talk_goal, self._band
+        )
         # the turn that briefs her (it carries the profile) also says how to talk to them
         how = self._how if effect.ctx.profile else None
         told = replace(effect.ctx, progress=progress, how=how)
@@ -921,6 +937,22 @@ class Orchestrator:
         measured = await self._measure(effect, practice)
         ctx = replace(told, pron=teacher_line(measured)) if measured else told
         return learner_turn(ctx, effect.learner_text, jpeg)
+
+    def _talk_now(self, talk: Talk) -> None:
+        """The talking changed: counted for Emma's next turn, and for a conversation mission
+        shown on the screen."""
+        self._talk, asked = talk, self._talk_goal
+        if asked is None:
+            return
+        missing = talk_missing_vi(talk, asked, self._band)
+        self.send(
+            TalkProgress(
+                share=round(talk.share * 100),
+                need_share=round(asked.talk_share * 100),
+                reached=not missing,
+                missing_vi=missing,
+            )
+        )
 
     def _round_kept(self, scored: Round) -> None:
         """A round the recorder kept: counted for Emma's next turn, and shown on the screen."""
@@ -1044,6 +1076,7 @@ class Orchestrator:
             self._saw_text,
         )
         self._recorder.learner_turn(effect.learner_text, stats)
+        self._talk_now(self._talk.heard(effect.learner_text, stats.seconds, stats.lang))
 
     def _record_reply(self, effect: fx.RunTeacherTurn, outcome: TurnOutcome) -> None:
         english = "".join(outcome.spoken_en).strip()
@@ -1066,6 +1099,7 @@ class Orchestrator:
                 text_vi=vietnamese,
                 vi_first=vi_first,
             )
+            self._talk_now(self._talk.answered(english, vietnamese))
 
     def _on_control(self, control: Control) -> None:
         if control.name == "pace":

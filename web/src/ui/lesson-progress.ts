@@ -14,11 +14,24 @@ export interface LessonGoal {
 
 export const DEFAULT_GOAL: LessonGoal = { seconds: 180, turns: 5, rounds: 3 };
 
+/**
+ * How a conversation mission stands, as the server counts it. Its turns alone do not pass it:
+ * a learner left at "6/6 lượt · Đã đạt chuẩn" and the mission had not passed, at 34% of the
+ * talking where 35% passes (2026-12-05).
+ */
+export interface TalkNow {
+  readonly share: number; // percent of the talking that was the learner's
+  readonly needShare: number; // the percent that passes
+  readonly reached: boolean; // turns, share and the other numbers are all there
+  readonly missing: string; // what is still missing, in the words of the verdict
+}
+
 export interface LessonCounts {
   readonly elapsedS: number;
   readonly turns: number;
   readonly rounds: number;
   readonly points: number; // challenge points so far
+  readonly talk?: TalkNow | null; // a conversation mission: the server's own count
 }
 
 export interface ProgressView {
@@ -38,6 +51,7 @@ export function clock(seconds: number): string {
 }
 
 export function qualified(c: LessonCounts, goal: LessonGoal): boolean {
+  if (c.talk) return c.talk.reached; // the server judges a conversation mission by more than turns
   return (c.elapsedS >= goal.seconds && c.turns >= goal.turns) || c.rounds >= goal.rounds;
 }
 
@@ -50,12 +64,15 @@ function share(have: number, need: number): number {
   return Number.isFinite(need) && need > 0 ? Math.min(1, have / need) : 0;
 }
 
-/** How far the talking is: the mean of what the goal asks for (time, turns). */
+const NOT_YET = 0.95; // a share that rounds up to the one that passes has still not passed
+
+/** How far the talking is: the mean of what the goal asks for (time, turns, share). */
 function talkShare(c: LessonCounts, goal: LessonGoal): number {
   if (roundsOnly(goal)) return 0;
   const parts: number[] = [];
   if (goal.seconds > 0) parts.push(share(c.elapsedS, goal.seconds));
   if (goal.turns > 0) parts.push(share(c.turns, goal.turns));
+  if (c.talk) parts.push(Math.min(share(c.talk.share, c.talk.needShare), NOT_YET));
   return parts.length > 0 ? parts.reduce((a, b) => a + b, 0) / parts.length : 1;
 }
 
@@ -78,7 +95,9 @@ export function progressView(
         ? "Đã đạt chuẩn"
         : roundsOnly(goal)
           ? `0/${goal.rounds} vòng`
-          : `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt nói`;
+          : c.talk
+            ? `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt · nói ${c.talk.share}% (cần ${c.talk.needShare}%)`
+            : `${Math.min(c.turns, goal.turns)}/${goal.turns} lượt nói`;
   return {
     hidden: false,
     time:
@@ -91,8 +110,12 @@ export function progressView(
   };
 }
 
+/** Before what a conversation mission lacks, in the question asked when it is ended early. */
+export const LACKS = "Còn thiếu: ";
+
 /** What is still missing, in a few words ("còn 1:20 và 2 lượt nói"). */
 export function missingText(c: LessonCounts, goal: LessonGoal): string {
+  if (c.talk) return c.talk.missing ? `${LACKS}${c.talk.missing}` : "";
   if (roundsOnly(goal)) {
     return c.rounds < goal.rounds ? `còn ${goal.rounds - c.rounds} vòng` : "";
   }
@@ -166,6 +189,7 @@ const EARLY_END: Readonly<Record<EndingWhat, { readonly title: string; readonly 
 
 /** The question asked when a lesson is ended before it counts. */
 export function earlyEndText(what: EndingWhat, missing: string): string {
+  if (missing.startsWith(LACKS)) return `${EARLY_END[what].cost}. ${missing}.`;
   const more = missing ? ` (${missing} nữa là đạt)` : "";
   return `${EARLY_END[what].cost}${more}.`;
 }

@@ -376,6 +376,17 @@ class PronResultMsg(_Msg):
     tip: PronTipOut | None = None
 
 
+class TalkProgress(_Msg):
+    """How a conversation mission stands (learner/mission_progress.py): shown next to the
+    clock, so the screen never says "reached" while the mission would not pass."""
+
+    type: Literal["talk.progress"] = "talk.progress"
+    share: int  # the learner's share of the talking so far, in percent
+    need_share: int  # the share that passes
+    reached: bool  # turns, share and the other numbers are all there
+    missing_vi: str = ""  # what is still missing, for the learner
+
+
 class RoundResult(_Msg):
     """One challenge round was scored: show it to the learner."""
 
@@ -466,6 +477,7 @@ ServerMsg = (
     | LessonSaved
     | LessonReportReady
     | RoundResult
+    | TalkProgress
     | PronResultMsg
     | Metrics
     | Ping

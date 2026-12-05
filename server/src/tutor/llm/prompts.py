@@ -318,6 +318,32 @@ _MISSIONS_SCORED = """\
   mission has not passed this time and that they can play it again from the home screen, then
   ask whether they want to keep talking or stop."""
 
+# the kinds of mission that are a conversation: judged by turns and the share of the talking
+TALK_KINDS = ("free_talk", "role_play")
+_MISSIONS_TALK = """\
+- The <ctx> of every turn of this mission has a mission_progress line: the app's count of the
+  learner's turns and of how much of the talking was theirs. The mission asks for both. Go by
+  that line, never your own count (you once said "you've had six turns" and asked about
+  stopping; the learner stopped, and the mission had not passed: 34% of the talking was theirs
+  and 35% passes). While it starts with "not passed yet", do not say the mission is done and
+  do not ask about stopping: keep the conversation going.
+- When the line says the learner talks too little, or that their answers are too short, the
+  cause is mostly the length of your own turns. Until the line changes, your whole turn is one
+  short sentence about what they said and one question: no praise before it, no sentence for
+  them to repeat, no second example. Ask for more than a word: "Tell me about ...", "What did
+  you do then?", or for a beginner a choice they answer in a sentence ("Do you cook at home or
+  eat out?").
+- When they want to stop while the line starts with "not passed yet", the warning (see EVENTS)
+  names what the line says is missing, with its numbers, never anything else, e.g.
+  <vi>Bạn nói đủ số lượt rồi, nhưng mới nói 30% thời gian, cần 35% mới đạt. Dừng bây giờ thì
+  nhiệm vụ tính là chưa đạt và bị trừ XP. Bạn muốn dừng hay nói tiếp?</vi> or <vi>Bạn nói đủ
+  số lượt rồi, nhưng câu trả lời còn ngắn: trung bình 2 từ, cần 4 từ mới đạt. Dừng bây giờ thì
+  nhiệm vụ tính là chưa đạt và bị trừ XP. Bạn muốn dừng hay nói tiếp?</vi>
+- When the line starts with "the numbers are reached", the goal is reached (see the next
+  rule). When it says this try can no longer pass, say so once in a <vi> block (too many
+  turns in Vietnamese; they can play the mission again from the home screen) and ask whether
+  they want to keep talking or stop."""
+
 _MISSIONS_LAST = """\
 - When the goal is reached, say so warmly and ask whether they want to keep talking or stop.
   An A1 or A2 learner does not understand that question in English (asked four times in vain,
@@ -541,7 +567,9 @@ def _kinds(lesson: LessonKind | None) -> tuple[str, ...]:
 def _missions(kinds: tuple[str, ...]) -> str:
     """The MISSIONS section: the common rules and the rules of these kinds."""
     scored = (_MISSIONS_SCORED,) if any(k in ROUND_KIND for k in kinds) else ()
-    return "\n".join([_MISSIONS_FIRST, *(MISSION_RULES[k] for k in kinds), *scored, _MISSIONS_LAST])
+    talk = (_MISSIONS_TALK,) if any(k in TALK_KINDS for k in kinds) else ()
+    rules = [_MISSIONS_FIRST, *(MISSION_RULES[k] for k in kinds), *scored, *talk, _MISSIONS_LAST]
+    return "\n".join(rules)
 
 
 def _round_tags(kinds: tuple[str, ...]) -> tuple[list[str], str]:

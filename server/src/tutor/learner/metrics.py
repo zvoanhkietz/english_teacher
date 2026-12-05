@@ -93,7 +93,7 @@ def compute_metrics(
         learner_turns=len(learner),
         learner_seconds=round(seconds, 1),
         teacher_seconds=round(teacher_s, 1),
-        talk_share=_ratio(seconds, seconds + teacher_s),
+        talk_share=talk_share(seconds, sum(_word_count(t) for t in teacher)),
         words=sum(words),
         wpm=round(sum(words) / seconds * 60, 1) if seconds > 0 else None,
         mean_turn_words=round(sum(words) / len(words), 1) if words else None,
@@ -166,6 +166,14 @@ def _words(text: str) -> list[str]:
 
 def _word_count(turn: Turn) -> int:
     return turn.words if turn.words is not None else len(turn.text.split())
+
+
+def talk_share(learner_s: float, teacher_words: int) -> float | None:
+    """The learner's share of the talking: their speaking time against Emma's, which is taken
+    from her words (how slowly her voice reads them to a beginner must not count against the
+    learner). The one sum for it: the lesson's report and the count Emma is told while the
+    lesson runs (learner/mission_progress.py) both use it."""
+    return _ratio(learner_s, learner_s + teacher_words / TEACHER_WORDS_PER_SECOND)
 
 
 def _ratio(part: float, whole: float) -> float | None:

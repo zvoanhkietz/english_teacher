@@ -34,6 +34,7 @@ import {
   progressView,
   qualified,
   renderProgress,
+  type TalkNow,
 } from "./lesson-progress";
 import {
   type LessonMission,
@@ -167,6 +168,7 @@ export class App {
   private ask: MissionAsk | null = null; // what this lesson's mission asks (the server says)
   /** A free talk ends by itself after this long (server learner/free_talk.py; 0: no limit). */
   private timeLimitS = 0;
+  private talk: TalkNow | null = null; // a conversation mission, as the server counts it
   /** Exam conditions: the chat stays closed and no hint can be asked for. */
   private exam = false;
   private lessonStartMs = 0;
@@ -300,6 +302,12 @@ export class App {
       this.ask = { turns: msg.turns, rounds: msg.rounds };
       this.timeLimitS = msg.timeLimitS;
       this.setExam(msg.exam);
+      this.render(this.store.current);
+      return;
+    }
+    if (msg.type === "talk.progress") {
+      const { share, needShare, reached, missingVi } = msg;
+      this.talk = { share, needShare, reached, missing: missingVi };
       this.render(this.store.current);
       return;
     }
@@ -452,6 +460,7 @@ export class App {
       turns: this.learnerTurns,
       rounds: this.rounds,
       points: this.roundPoints,
+      talk: this.talk,
     };
   }
 
@@ -506,6 +515,7 @@ export class App {
     this.learnerSpoke = false;
     this.rounds = 0;
     this.roundPoints = 0;
+    this.talk = null;
     this.stopTicking?.();
     const every =
       this.deps.everySecond ??
@@ -824,6 +834,7 @@ export class App {
     this.store.dispatch({ type: "lesson", active: false });
     this.ask = null;
     this.timeLimitS = 0;
+    this.talk = null;
     this.aheadId = null;
     this.waitFrom = null;
     this.sentAt = null;

@@ -29,6 +29,14 @@ const serverJson = z.discriminatedUnion("type", [
     /** A free talk ends by itself after this long (0: no limit). */
     timeLimitS: z.number().default(0),
   }),
+  // how a conversation mission stands: turns alone do not pass it (learner's share of the talking)
+  z.object({
+    type: z.literal("talk.progress"),
+    share: z.number(),
+    needShare: z.number(),
+    reached: z.boolean(),
+    missingVi: z.string().default(""),
+  }),
   z.object({ type: z.literal("state"), state: phase }),
   // what Emma is waiting for: an answer to "are you ready?", a sign that they are still there,
   // or nothing more (she is leaving); null: nothing special

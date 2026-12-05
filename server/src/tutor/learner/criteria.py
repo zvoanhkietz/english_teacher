@@ -199,14 +199,35 @@ def _judge_scored(
     )
 
 
+def talk_missing(c: Criteria, turns: int, share: float, vi_turns: int) -> list[str]:
+    """What a conversation lacks in its numbers, for the learner. The verdict after the lesson
+    and the count shown while it runs (learner/mission_progress.py) both say it in these
+    words."""
+    missing = []
+    if turns < c.turns:
+        missing.append(f"nói {turns}/{c.turns} lượt")
+    if share < c.talk_share:
+        missing.append(
+            f"bạn nói {round(share * 100)}% thời gian (cần {round(c.talk_share * 100)}%)"
+        )
+    if vi_turns > c.max_vi_turns:
+        missing.append(f"{vi_turns} lượt tiếng Việt (tối đa {c.max_vi_turns})")
+    return missing
+
+
+def short_answers(mean_turn_words: float | None, band: int) -> list[str]:
+    """Answers shorter on average than the band asks, for the learner (or nothing)."""
+    need_words = TALK_TURN_WORDS[max(0, min(HIGHEST_BAND, band))]
+    if (mean_turn_words or 0.0) >= need_words:
+        return []
+    return [f"câu trả lời trung bình {mean_turn_words or 0:g} từ (cần {need_words})"]
+
+
 def _talk_quality(f: MissionFacts, band: int) -> list[str]:
     """What a conversation lacked besides its length (only once Claude has graded it)."""
     if not f.graded:
         return []
-    missing = []
-    need_words = TALK_TURN_WORDS[max(0, min(HIGHEST_BAND, band))]
-    if (f.mean_turn_words or 0.0) < need_words:
-        missing.append(f"câu trả lời trung bình {f.mean_turn_words or 0:g} từ (cần {need_words})")
+    missing = short_answers(f.mean_turn_words, band)
     if f.interaction is None:
         missing.append("chưa đủ để chấm khả năng tương tác")
     elif f.interaction < band:
@@ -222,16 +243,7 @@ def _judge_talk(
     if f.learner_turns < c.turns * ABANDONED_TURNS_SHARE:
         why = f"Mới nói {f.learner_turns}/{c.turns} lượt"
         return MissionResult(False, f.overall or 0, 0, abandoned=True, why_vi=why)
-    share = f.talk_share or 0.0
-    missing = []
-    if f.learner_turns < c.turns:
-        missing.append(f"nói {f.learner_turns}/{c.turns} lượt")
-    if share < c.talk_share:
-        missing.append(
-            f"bạn nói {round(share * 100)}% thời gian (cần {round(c.talk_share * 100)}%)"
-        )
-    if f.vi_turns > c.max_vi_turns:
-        missing.append(f"{f.vi_turns} lượt tiếng Việt (tối đa {c.max_vi_turns})")
+    missing = talk_missing(c, f.learner_turns, f.talk_share or 0.0, f.vi_turns)
     carried = not missing  # they talked enough, in English: what is left is how well
     if f.graded:
         missing.extend(_talk_quality(f, band))
