@@ -1826,8 +1826,12 @@
 }
 
 /* ---------- notebook (redesigned 2026-12-04: tabs, right sentence first) ---------- */
+/* minmax(0, 1fr): a column of a grid is as wide as its widest content by default, so the row of
+   kind chips (one line that scrolls by itself on a phone) pushed the whole page 502 px wide and
+   the page scrolled sideways (measured 2026-12-05, 320-390 px wide) */
 .notebook {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
 }
 
@@ -1844,6 +1848,7 @@
 .nb-tab {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 8px;
   padding: 9px 18px;
   border: 0;
@@ -1877,6 +1882,8 @@
 
 .nb-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 14px;
 }
 
@@ -1978,6 +1985,14 @@
 
 .note .note-say .speak-btn {
   margin-left: auto;
+}
+
+/* a long unbroken phrase wraps inside its card instead of widening it */
+.note-better,
+.note-said,
+.note-why {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .note-better {
