@@ -292,6 +292,42 @@ async def test_the_word_being_guessed_helps_speech_recognition_until_the_round_e
     await orch.close()
 
 
+async def test_emma_is_told_the_apps_count_of_the_rounds_on_every_turn(service):
+    from tutor.learner.criteria import criteria_for
+    from tutor.learner.missions import Mission
+    from tutor.learner.roadmap_service import RoadmapService
+    from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository
+
+    kiet = await service.create_profile("Kiet", "adult")
+    repo = SqliteRoadmapRepository(service.lessons._db)
+    service.roadmap = RoadmapService(repo, lambda: "2026-12-01T00:00:00+00:00", lambda: "mid")
+    await repo.add_mission(Mission("m1", kiet.id, "quick_fire", "Quick", "Nhanh", "t"))
+    llm = FakeLlm(
+        replies=[
+            "Do you like tea?",
+            'Right! <round kind="quick" item="Do you like tea?" correct="yes"/> Do you cook?',
+            GOODBYE,
+        ]
+    )
+    tts, stt = FakeTts(), FakeStt(text="Yes, I do.")
+    engines = Engines(stt, FakeTurnDetector(), TtsRouter(tts, tts, FAKE_RATE), lambda: llm)
+    orch = Orchestrator(engines, TurnRules(silence_nudge_s=30), recorder=service.recorder())
+    orch.on_json(LessonStart(type="lesson.start", profile_id=kiet.id, mission_id="m1"))
+    out = await drain(orch, lambda m: m.get("type") == "turn.end")
+    asked = next(m["rounds"] for m in out if m.get("type") == "lesson.info")
+    assert asked >= criteria_for("quick_fire", 0).rounds
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.on_binary(*speech("u1"))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=2))
+    orch.on_binary(*speech("u2"))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    sent = [turn.text for turn in llm.received]
+    assert f"mission_progress: 0 of {asked} rounds marked" in sent[1]
+    assert f"mission_progress: 1 of {asked} rounds marked" in sent[2]
+    await orch.close()
+
+
 async def test_in_an_exam_the_screen_is_told_and_hint_requests_are_ignored():
     from tutor.learner.sqlite_competency import SqliteCompetencyRepository
     from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository

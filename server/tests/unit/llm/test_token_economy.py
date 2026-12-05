@@ -217,6 +217,20 @@ def test_a_beginner_is_asked_in_vietnamese_whether_to_go_on_and_a_stop_ends_the_
     assert "ask nothing" in stop and '"Stop here"' in stop
 
 
+def test_the_apps_count_decides_when_a_mission_with_rounds_is_done():
+    """She said "that's eight questions" at six marked rounds; the learner stopped, sure of
+    having passed, and the lesson did not count (2026-12-05)."""
+    prompt = " ".join(build_system_prompt(frozenset(), LessonKind("quick_fire")).split())
+    rule = prompt.split("mission_progress", 1)[1]
+    assert "never your own count" in rule
+    assert "not passed yet" in rule and "<vi>" in rule.split("not passed yet", 1)[1][:400]
+    # stopping early: the warning gives the app's numbers
+    stop = prompt.split("But when they want to stop during a mission", 1)[1]
+    assert "the app's count" in stop.split("Only when they answer", 1)[0]
+    # a chat has no rounds and is not told of the line
+    assert "mission_progress" not in build_system_prompt(frozenset(), LessonKind(None))
+
+
 def test_she_writes_for_a_lively_voice_without_bare_sounds():
     # the voice read "Hmm", "Ooh" as odd words; punctuation is what makes it rise and pause
     prompt = build_system_prompt(ALL, LessonKind("story_build"))

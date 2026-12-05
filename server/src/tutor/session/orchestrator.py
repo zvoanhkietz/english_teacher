@@ -21,7 +21,9 @@ from tutor.audio.stt import EMPTY, SttEngine
 from tutor.audio.stt import SttResult as Transcript
 from tutor.audio.turn_detector import TurnDetector
 from tutor.errors import LlmError, ProtocolError, TutorError
-from tutor.learner.challenges import attempted, model_sentence
+from tutor.learner.challenges import Round, attempted, model_sentence
+from tutor.learner.criteria import criteria_for, is_scored
+from tutor.learner.mission_progress import rounds_line
 from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
 from tutor.llm.avatar_looks import avatar_look
@@ -170,6 +172,14 @@ def pron_message(result: PronResult) -> PronResultMsg:
     )
 
 
+def _pass_score(info: LessonStartInfo) -> int | None:
+    """The score that passes the lesson's mission, when it is an everyday mission played in
+    rounds (an exam brings its own demands, and Emma is not told how it is going)."""
+    if info.exam or info.band is None or not is_scored(info.mission_type):
+        return None
+    return criteria_for(info.mission_type, info.band).pass_score
+
+
 def _confidence(raw: str) -> float:
     try:
         return min(1.0, max(0.0, float(raw)))
@@ -220,7 +230,10 @@ class Orchestrator:
         self._recorder.on_graded(
             lambda lesson_id: self.send(LessonReportReady(lesson_id=lesson_id))
         )
-        self._recorder.on_round(lambda r: self.send(RoundResult(**asdict(r))))
+        self._recorder.on_round(self._round_kept)
+        self._rounds: tuple[Round, ...] = ()  # the running lesson's rounds, as the app has them
+        self._goal_rounds = 0  # rounds its mission asks for (0: not played in rounds)
+        self._pass_score: int | None = None  # the score that passes it (None: an exam, a talk)
         self._starting = False  # a recorded lesson is being opened (async)
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
@@ -344,6 +357,8 @@ class Orchestrator:
         self._shadowing = info.mission_type == "shadowing"
         self._exam = info.exam
         self._lesson_kind = LessonKind(info.mission_type, info.exam)
+        self._rounds, self._goal_rounds = (), info.goal_rounds
+        self._pass_score = _pass_score(info)
         if info.exam:  # the screen keeps the chat closed; opening it is reported and counted
             self._chat_open = self._saw_text = False
         if info.lesson_id is not None:
@@ -895,11 +910,18 @@ class Orchestrator:
     ) -> UserTurn:
         """What she is sent: an event, or the learner's words (with how a practice sentence
         sounded, measured first so that she answers knowing it)."""
+        progress = rounds_line(self._rounds, self._goal_rounds, self._pass_score)
+        told = replace(effect.ctx, progress=progress)
         if effect.learner_text is None:
-            return event_turn(effect.ctx, effect.event or "silence", effect.event_seconds, jpeg)
+            return event_turn(told, effect.event or "silence", effect.event_seconds, jpeg)
         measured = await self._measure(effect, practice)
-        ctx = replace(effect.ctx, pron=teacher_line(measured)) if measured else effect.ctx
+        ctx = replace(told, pron=teacher_line(measured)) if measured else told
         return learner_turn(ctx, effect.learner_text, jpeg)
+
+    def _round_kept(self, scored: Round) -> None:
+        """A round the recorder kept: counted for Emma's next turn, and shown on the screen."""
+        self._rounds = (*self._rounds, scored)
+        self.send(RoundResult(**asdict(scored)))
 
     def _log_reply(
         self, effect: fx.RunTeacherTurn, turn: TeacherTurn, outcome: TurnOutcome

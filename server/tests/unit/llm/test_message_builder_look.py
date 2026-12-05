@@ -16,3 +16,9 @@ def test_the_pron_line_tells_her_how_the_practice_sentence_sounded():
     assert "pron:" not in render_ctx(TurnContext(turn=3, elapsed_s=65))
     # a practice sentence can never open a tag
     assert "<b>" not in render_ctx(TurnContext(turn=3, elapsed_s=65, pron='asked "<b>"'))
+
+
+def test_the_progress_line_gives_her_the_apps_count_of_the_rounds():
+    text = render_ctx(TurnContext(turn=9, elapsed_s=300, progress="6 of 8 rounds marked"))
+    assert "mission_progress: 6 of 8 rounds marked" in text
+    assert "mission_progress" not in render_ctx(TurnContext(turn=9, elapsed_s=300))

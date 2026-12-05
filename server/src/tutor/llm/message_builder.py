@@ -30,6 +30,8 @@ class TurnContext:
     image_attached: bool = False
     # her fixed opening words, already heard by the learner (session/reducer.py ready check)
     opened: str | None = None
+    # the app's count of the mission's rounds and its score (learner/mission_progress.py)
+    progress: str | None = None
 
 
 def escape(text: str) -> str:
@@ -86,6 +88,8 @@ def render_ctx(ctx: TurnContext) -> str:
         lines.append(f"learner_profile: {escape(ctx.profile)}")
     if ctx.mission:
         lines.append(f"mission: {escape(ctx.mission)}")
+    if ctx.progress:
+        lines.append(f"mission_progress: {escape(ctx.progress)}")
     return "<ctx>\n" + "\n".join(lines) + "\n</ctx>"
 
 
