@@ -204,6 +204,19 @@ def test_stopping_an_unfinished_mission_is_warned_about_first():
         assert "Only when they answer that they still want to" in prompt
 
 
+def test_a_beginner_is_asked_in_vietnamese_whether_to_go_on_and_a_stop_ends_the_lesson():
+    """Asked in English, an A1 learner did not understand "keep chatting or stop" four times,
+    and "Stop here" got another question (2026-12-04, notes 107 and 109)."""
+    prompt = " ".join(build_system_prompt(frozenset(), LessonKind("quick_fire")).split())
+    last = prompt.split("When the goal is reached", 1)[1].split("Without a mission line", 1)[0]
+    assert "A1 or A2" in last and "<vi>" in last and "dừng" in last
+    assert "no English line" in last
+    # the output format names this third case of Vietnamese
+    assert "whether to go on after a mission" in prompt.split("TEACHING", 1)[0]
+    stop = prompt.split("When the learner says they want to stop now", 1)[1].split("But when", 1)[0]
+    assert "ask nothing" in stop and '"Stop here"' in stop
+
+
 def test_she_writes_for_a_lively_voice_without_bare_sounds():
     # the voice read "Hmm", "Ooh" as odd words; punctuation is what makes it rise and pause
     prompt = build_system_prompt(ALL, LessonKind("story_build"))

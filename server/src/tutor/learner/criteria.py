@@ -248,8 +248,33 @@ def _judge_talk(
     return MissionResult(passed, score, threshold, why_vi=why, complete=complete)
 
 
+# What a beginner's mission asks on top of its numbers. A1 learners met open questions ("What
+# time do you wake up?") and stories of five numbers and could answer neither; the level rules
+# of the prompt did not reach the missions (admin notes of 2026-12-04/05).
+BEGINNER_BAND = 0
+BEGINNER_HOW: dict[str, str] = {
+    "listen_story": (
+        " Beginner: the story has at most two numbers (a time, a price, an age), each in a"
+        " short sentence of its own, and no dates. Each question gives two answers to choose"
+        ' from ("Is the bag red or blue?").'
+    ),
+    "quick_fire": (
+        ' Beginner: no open questions ("What...?", "What time...?", "Where...?"). The first two'
+        ' are answered with yes or no ("Do you like cats?"); every one after them gives two'
+        ' answers to choose from ("Is it hot or cold today?"). Choosing one of the two, or a'
+        ' yes or no that fits, is a right answer: correct="yes".'
+    ),
+}
+
+
 def describe_for_teacher(mission_type: str | None, band: int) -> str:
-    """The numbers of this mission at this band, for Emma (English)."""
+    """This mission at this band, for Emma (English): its numbers, and for a beginner how
+    easy its questions are."""
+    numbers = _numbers_for_teacher(mission_type, band)
+    return numbers + (BEGINNER_HOW.get(mission_type or "", "") if band <= BEGINNER_BAND else "")
+
+
+def _numbers_for_teacher(mission_type: str | None, band: int) -> str:
     c = criteria_for(mission_type, band)
     if mission_type == "shadowing":
         return f"{c.rounds} sentences, each at most {c.sentence_words} words."

@@ -89,6 +89,17 @@ def test_a_conversation_passes_when_the_learner_carries_it():
     assert judge("free_talk", 1, talk(learner_turns=3)).abandoned
 
 
+def test_a_beginner_mission_tells_emma_how_easy_its_questions_are():
+    """A1 learners met open questions and stories of five numbers (2026-12-04/05)."""
+    story = cr.describe_for_teacher("listen_story", 0)
+    assert "at most two numbers" in story and "two answers to choose from" in story
+    quick = cr.describe_for_teacher("quick_fire", 0)
+    assert "yes or no" in quick and "two answers to choose from" in quick
+    assert 'correct="yes"' in quick  # choosing one of the two is a right answer
+    for kind in ("listen_story", "quick_fire"):
+        assert "Beginner" not in cr.describe_for_teacher(kind, 1)
+
+
 def test_the_numbers_are_told_to_emma_and_to_the_learner():
     assert "about 110 words" in cr.describe_for_teacher("listen_story", 2)
     assert "normal speed" in cr.describe_for_teacher("listen_story", 2)
