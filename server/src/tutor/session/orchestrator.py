@@ -262,6 +262,7 @@ class Orchestrator:
         self._cue_audio: dict[tuple[str, str], tuple[TtsChunk, ...]] = {}  # synthesized once
         # how long the next lesson may last (a free talk: learner/free_talk.py), set by the gate
         self._next_limit: float | None = None
+        self._ends_at: float | None = None  # when the app ends this lesson (monotonic)
         self._lesson_no = 0  # counts lessons: a time limit belongs to the one it was set for
         self._away_since: float | None = None  # the device dropped then (session/parking.py)
 
@@ -356,6 +357,7 @@ class Orchestrator:
 
     def _begin_lesson(self, now: float, avatar: str | None, info: LessonStartInfo) -> None:
         limit, self._next_limit = self._next_limit, None
+        self._ends_at = now + limit if limit else None
         self._lesson_no += 1
         self._journal.start_lesson()
         self._journal.write(
@@ -956,6 +958,13 @@ class Orchestrator:
             ev.TeacherTurnFinished(effect.turn_id, outcome.interrupted, said, outcome.had_audio)
         )
 
+    def _time_left(self) -> float | None:
+        """How long the lesson still has (seconds), told to her each turn: without it she once
+        promised "no limit" just before the app ended the lesson."""
+        if self._ends_at is None:
+            return None
+        return max(0.0, self._ends_at - time.monotonic())
+
     async def _user_turn(
         self, effect: fx.RunTeacherTurn, jpeg: bytes | None, practice: str
     ) -> UserTurn:
@@ -966,7 +975,7 @@ class Orchestrator:
         )
         # the turn that briefs her (it carries the profile) also says how to talk to them
         how = self._how if effect.ctx.profile else None
-        told = replace(effect.ctx, progress=progress, how=how)
+        told = replace(effect.ctx, progress=progress, how=how, time_left_s=self._time_left())
         if effect.learner_text is None:
             return event_turn(told, effect.event or "silence", effect.event_seconds, jpeg)
         measured = await self._measure(effect, practice)

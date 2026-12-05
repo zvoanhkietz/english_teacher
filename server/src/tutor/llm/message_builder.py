@@ -43,6 +43,8 @@ class TurnContext:
     # how to talk to this learner, when their level asks for more than the prompt's level
     # rules (learner/criteria.py beginner_talk); first turn only
     how: str | None = None
+    # how long the lesson still has before the app ends it (None: no limit)
+    time_left_s: float | None = None
 
 
 def escape(text: str) -> str:
@@ -57,6 +59,8 @@ def format_elapsed(seconds: float) -> str:
 
 def render_ctx(ctx: TurnContext) -> str:
     lines = [f"turn: {ctx.turn} | elapsed: {format_elapsed(ctx.elapsed_s)}"]
+    if ctx.time_left_s is not None:
+        lines[0] += f" | time_left: {format_elapsed(ctx.time_left_s)}"
     if ctx.learner_lang:
         prob = f" ({ctx.learner_lang_prob:.2f})" if ctx.learner_lang_prob is not None else ""
         lines[0] += f" | learner_lang: {ctx.learner_lang}{prob}"

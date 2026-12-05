@@ -105,6 +105,26 @@ async def test_she_asks_if_they_are_ready_and_claude_hears_of_it_with_their_answ
     await orch.close()
 
 
+async def test_a_timed_lesson_tells_her_each_turn_how_long_is_left(tmp_path):
+    """2026-12-05: a mission done, she said "there's no limit" 20 s before its 10 minutes
+    were up. She is told the time left; a lesson without a limit says nothing of time."""
+    for limit, expected in ((600.0, "| time_left: 09:5"), (None, None)):
+        llm = FakeLlm(replies=["Great, let's begin!"])
+        orch, _journal, _recorder = make(tmp_path / str(limit), PATIENT, llm)
+        orch.limit_next_lesson(limit)
+        orch.on_json(LessonStart(type="lesson.start", profile_id="p1"))
+        await drain(orch, lambda m: m.get("type") == "turn.end")
+        orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+        orch.on_binary(*speech("u1"))
+        await drain(orch, lambda m: m.get("type") == "turn.end")
+        first = llm.received[0].text
+        if expected is None:
+            assert "time_left" not in first
+        else:
+            assert expected in first.splitlines()[1]  # on the turn line, after elapsed
+        await orch.close()
+
+
 async def test_help_in_vietnamese_is_said_and_recorded_before_the_english_line(tmp_path):
     reply = '<vi>"Cổ" tiếng Anh là "neck".</vi> <ask>Say: It has a long neck.</ask>'
     llm = FakeLlm(replies=[reply, "Good! What else is big?"])
