@@ -1,0 +1,108 @@
+# Emma entirely in Docker, on a machine with an NVIDIA GPU (the Windows box, Docker Desktop on WSL2):
+#   http://localhost:8787 -> caddy (:80) -> app (127.0.0.1:8787, inside caddy's network)
+#   tx.sefinv.app -> Cloudflare Access -> cloudflared -> http://web:80 (= caddy)   [profile: tunnel]
+# The app only listens on 127.0.0.1 and only answers Host localhost (tutor/config.py), so it lives
+# in Caddy's network namespace: Caddy reaches it there and rewrites Host. No code change needed.
+# That way round on purpose: the app restarts often (deploys, crashes) and rejoins Caddy's network
+# each time; Caddy, which almost never restarts, keeps it. (The other way round, one restart of
+# the app left Caddy in a dead network and localhost:8787 stopped answering.)
+#
+#   docker compose -f compose.emma.yaml up -d --build             # localhost only
+#   docker compose -f compose.emma.yaml --profile tunnel up -d    # + the domain (CF_DOMAIN_TOKEN)
+#   docker compose -f compose.emma.yaml down                      # stop; NEVER add -v (deletes data)
+# scripts/windows/emma-deploy.ps1 rebuilds and restarts the app when main moves.
+name: emma
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    command: caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+      - source: offline
+        target: /srv/offline/offline.html
+    ports:
+      - "127.0.0.1:8787:80"          # this machine only
+    networks:
+      default:
+        aliases: [web]               # the Cloudflare dashboard routes the domain to http://web:80
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.emma
+    image: emma-app
+    network_mode: "service:caddy"
+    depends_on: [caddy]
+    env_file: .env
+    volumes:
+      - emma-data:/app/data          # tutor.db, Claude's working dir, lesson logs
+      - hf-cache:/hf                 # the models (several GB), fetched once
+      - claude-home:/root/.claude    # Claude Code's own state
+      - ./.git:/app/.git:ro          # the commit log (learner/code_links.py)
+    init: true                       # tini as PID 1: reaps Claude Code's children, passes signals
+    stop_grace_period: 30s           # time to close lessons and the database before a kill
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    # http2 (TCP), not QUIC: through Docker Desktop's network QUIC connections timed out together
+    command: tunnel --no-autoupdate --protocol http2 run
+    environment:
+      TUNNEL_TOKEN: ${CF_DOMAIN_TOKEN:-}
+    depends_on: [caddy]
+    restart: unless-stopped
+
+volumes:
+  emma-data:
+  hf-cache:
+  claude-home:
+
+configs:
+  offline:
+    file: ./deploy/offline.html
+  caddyfile:
+    content: |
+      {
+        admin off
+      }
+      :80 {
+        log {
+          format filter {
+            wrap json
+            fields {
+              request>headers delete
+              resp_headers delete
+            }
+          }
+        }
+        reverse_proxy 127.0.0.1:8787 {
+          header_up Host localhost:8787
+        }
+        handle_errors 502 503 504 {
+          @page {
+            method GET
+            header Accept *text/html*
+          }
+          handle @page {
+            root * /srv/offline
+            rewrite * /offline.html
+            header Cache-Control no-store
+            header Retry-After 20
+            file_server {
+              status 503
+            }
+          }
+          respond "Emma is not running" 503
+        }
+      }

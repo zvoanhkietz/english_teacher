@@ -17,6 +17,24 @@ make dev       # như trên nhưng giao diện ở http://localhost:5173 (sửa 
 
 Cần file `.env` ở thư mục gốc có `CLAUDE_CODE_OAUTH_TOKEN` (token Claude cá nhân, xem `.env.example`). Chỉ app đọc file này; test và công cụ dev dùng đăng nhập Claude Code trong Keychain.
 
+## Chạy bằng Docker trên Windows (card NVIDIA)
+
+Máy Windows có card NVIDIA chạy Emma hoàn toàn trong Docker Desktop (chế độ WSL2): `compose.emma.yaml` dựng app (`Dockerfile.emma`) và Caddy, mở `http://localhost:8787` trên chính máy đó. Mac vẫn chạy native bằng `make start` như trên; Docker trên Mac không có GPU nên không dùng cách này. **Chỉ một máy phục vụ học viên tại một thời điểm**: mỗi máy một database.
+
+```powershell
+docker compose -f compose.emma.yaml up -d --build               # build và chạy
+docker compose -f compose.emma.yaml logs -f app                 # xem log
+docker compose -f compose.emma.yaml down                        # tắt (đừng thêm -v: xoá dữ liệu)
+docker compose -f compose.emma.yaml --profile tunnel up -d      # thêm tên miền (CF_DOMAIN_TOKEN trong .env)
+```
+
+- **GPU:** nhận giọng nói (MLX, gói `mlx[cuda13]` chỉ cài trên Linux x86_64) và giọng Anh Kokoro chạy trên card; chấm phát âm và Smart Turn chạy CPU. Đo trên RTX 3070 8 GB (05/12/2026): Whisper ~0,33 s/câu, Emma chiếm ~4,9 GB VRAM.
+- **Model** nằm trong volume `emma_hf-cache`, tải một lần. Sau đó `deploy/docker-entrypoint.sh` chạy không hỏi Hugging Face, như `make start`; nó tải lại khi cấu hình model (`config.py`, `scripts/download_models.py`, các biến `TUTOR_*`) đổi. `TUTOR_HF_ONLINE=1` để luôn hỏi Hugging Face.
+- **Dữ liệu** nằm trong volume `emma_emma-data` (`tutor.db`, thư mục làm việc của Claude, nhật ký buổi học). Chuyển `tutor.db` từ Mac sang: `scripts\windows\import-mac-data.ps1 -From C:\emma\emma-move.7z` (giữ database cũ thành `tutor.db.before-import`, in số hồ sơ để so với Mac).
+- **Múi giờ** của container là `Asia/Ho_Chi_Minh` (`TZ` trong `.env` để đổi): huy hiệu học sớm, học đêm, cuối tuần tính theo giờ của học viên.
+- **Tự cập nhật khi `main` đổi:** chạy trong một bản clone riêng chỉ để deploy (`git clone -c core.autocrlf=false https://github.com/zvoanhkietz/english_teacher.git C:\emma\english`), rồi đăng ký tác vụ một lần bằng PowerShell quyền Administrator: `scripts\windows\install-deploy-task.ps1` (`-Uninstall` để gỡ). Cứ 3 phút `scripts\windows\emma-deploy.ps1` kiểm `origin/main`. Có commit mới thì nó chờ tới khi `/health` báo `"lessons": 0`, rồi pull, build, chạy lại app và Caddy. Bản mới không lên thì nó quay về commit cũ và bỏ qua commit hỏng cho tới khi `main` đổi tiếp. Emma đang chạy mà không trả lời `/health` hai lần liên tiếp thì nó khởi động lại app. Nhật ký ở `C:\emma\deploy.log`; chạy tay với `-DryRun` để xem nó sẽ làm gì. Muốn tắt Emma một lúc mà tác vụ không tự bật lại: tạo file `C:\emma\deploy.paused`, xoá đi để chạy lại như thường.
+- **Test** chạy trong container Linux (trên Windows, `mlx` không có phần chạy): `docker run --rm --gpus all -e TZ=Asia/Ho_Chi_Minh -v "${PWD}:/repo" -v emma-test-venv:/venv -e UV_PROJECT_ENVIRONMENT=/venv -w /repo/server ghcr.io/astral-sh/uv:0.9-python3.12-bookworm sh -c "uv sync --frozen && uv run pytest"`.
+
 ## Các màn hình
 
 | Màn hình | Có gì |
