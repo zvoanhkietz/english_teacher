@@ -158,7 +158,10 @@ def test_beginners_get_concrete_rules_for_her_english():
         prompt = build_system_prompt(ALL, lesson)
         assert "eight words at most" in prompt and "twelve words at most" in prompt
         assert "unless they said the word first" in prompt  # no "code" for a beginner
-        assert "give two choices" in prompt
+        # 2026-12-05: a choice of two lost children; easy is a step back, then up again
+        assert "choice of two is harder than a yes/no" in " ".join(prompt.split())
+        assert "ask a harder kind again" in prompt
+        assert "give two choices" not in prompt
 
 
 def test_intermediate_learners_get_harder_questions_and_other_corrections():

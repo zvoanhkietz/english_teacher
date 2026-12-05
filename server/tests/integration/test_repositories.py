@@ -100,6 +100,15 @@ async def test_memory_queries_recaps_recurring_mistakes_and_facts(repos):
     assert await lessons.find_facts("p1", 10) == ("Works with AWS.", "Daughter Helen is 8.")
 
 
+async def test_a_mistake_said_twice_in_one_lesson_is_not_recurring(repos):
+    profiles, lessons = repos
+    await profiles.create(KIET)
+    await finished(lessons, "l1", "2026-12-01T10:00:00+00:00")
+    for better in ("I went home.", "I went home!"):
+        await lessons.append_mistake(Mistake("l1", "p1", "grammar", better, "now", "I go home"))
+    assert await lessons.find_recurring_mistakes("p1", 5) == ()
+
+
 async def test_only_the_newest_facts_are_kept(repos):
     profiles, lessons = repos
     await profiles.create(KIET)

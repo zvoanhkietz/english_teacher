@@ -40,7 +40,13 @@ from tutor.learner.grading import (
     Grader,
 )
 from tutor.learner.lesson_marks import LessonMark, mark_of
-from tutor.learner.memory import MAX_FACTS, MAX_RECAPS, MAX_RECURRING, build_profile_text
+from tutor.learner.memory import (
+    MAX_FACTS,
+    MAX_RECAPS,
+    MAX_RECURRING,
+    build_profile_text,
+    skills_line,
+)
 from tutor.learner.missions import DailyHints, Mission
 from tutor.learner.models import (
     Lesson,
@@ -591,7 +597,14 @@ class LearnerService:
             await self.lessons.find_recurring_mistakes(profile.id, MAX_RECURRING),
             await self.lessons.find_facts(profile.id, MAX_FACTS),
             progress=await self._progress_line(profile.id),
+            skills=await self._skills_line(profile.id),
         )
+
+    async def _skills_line(self, profile_id: str) -> str:
+        if self.competency is None:
+            return ""
+        today = self.clock().astimezone().date()
+        return skills_line(await self.competency.states(profile_id), today)
 
     async def _progress_line(self, profile_id: str) -> str:
         if self.game is None:

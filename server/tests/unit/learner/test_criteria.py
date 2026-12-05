@@ -109,6 +109,17 @@ def test_a_beginner_is_talked_to_in_questions_they_can_answer_in_every_lesson():
     line = cr.beginner_talk("A1")
     assert line is not None and "yes or no" in line and "two answers to choose from" in line
     assert "not about the tasks of their job" in line
+    assert 'Never "Why...?" or "How...?"' in line
+
+
+def test_a_beginner_is_asked_in_steps_that_go_down_after_a_miss_and_up_after_two_good_answers():
+    """2026-12-05: children missed "black or white?" choices, while an A1 adult who spoke whole
+    sentences stayed on yes/no questions and asked to be pushed."""
+    line = cr.beginner_talk("A1")
+    assert line is not None
+    assert line.index("say after you") < line.index("yes or no") < line.index("choose from")
+    assert "a step lower" in line and "two good answers in a row: one step higher" in line
+    assert "skills says their listening" in line  # where to start comes from the skills line
     assert cr.beginner_talk("a1") == line
     for level in ("A2", "B1", "C1", None, ""):
         assert cr.beginner_talk(level) is None

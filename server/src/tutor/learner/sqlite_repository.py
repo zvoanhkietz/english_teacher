@@ -332,7 +332,8 @@ class SqliteLessonRepository:
         sql = (
             # with a single MAX(), SQLite takes the other columns from that (newest) row
             "SELECT said, better, COUNT(*) AS count, MAX(id) AS newest FROM mistakes"
-            " WHERE profile_id = ? GROUP BY key HAVING COUNT(*) >= 2"
+            # in two lessons or more: Emma practises these, not a slip said twice in one go
+            " WHERE profile_id = ? GROUP BY key HAVING COUNT(DISTINCT lesson_id) >= 2"
             " ORDER BY count DESC, newest DESC LIMIT ?"
         )
         rows = await self._db.call(lambda c: c.execute(sql, (profile_id, n)).fetchall())

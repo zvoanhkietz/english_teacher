@@ -7,6 +7,10 @@ out the rest.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import date
+
+from tutor.learner import competency as cp
 from tutor.learner.models import Profile, RecurringMistake
 
 MAX_PROFILE_CHARS = 1200
@@ -30,6 +34,7 @@ def build_profile_text(
     facts: tuple[str, ...] = (),
     max_chars: int = MAX_PROFILE_CHARS,
     progress: str = "",
+    skills: str = "",
 ) -> str:
     head = [f"name: {clip(profile.name, 40)}", profile.kind]
     if profile.occupation.strip():
@@ -37,6 +42,8 @@ def build_profile_text(
     if profile.cefr:
         head.append(f"level: {profile.cefr}")
     lines = [" | ".join(head)]
+    if skills:
+        lines.append(f"skills: {skills}")
     if profile.interests.strip():
         lines.append(f"interests: {clip(profile.interests, _FIELD_CHARS * 2)}")
     if facts:
@@ -55,6 +62,32 @@ def build_profile_text(
     if progress:
         lines.append(f"progress in the app: {progress}")
     return clip_lines(lines, max_chars)
+
+
+# what decides how she talks to them first, then the rest
+SKILL_ORDER: tuple[str, ...] = (
+    *("listening", "interaction", "fluency"),
+    *("grammar", "vocabulary", "pronunciation"),
+)
+
+
+def skills_line(states: Mapping[str, cp.SkillState], today: date) -> str:
+    """Each measured skill as low/mid/high inside its CEFR level, e.g. "listening low A1"
+    (empty while none is measured): within one level learners differ a lot (2026-12-05: A1
+    listening from 0.14 to 0.95)."""
+    parts = []
+    for skill in SKILL_ORDER:
+        state = states.get(skill)
+        if state is None or not cp.is_measured(state):
+            continue
+        value = cp.decayed(state, today)
+        parts.append(f"{skill} {_place(value)} {cp.band(value)}")
+    return ", ".join(parts)
+
+
+def _place(value: float) -> str:
+    within = value - cp.band_index(value)
+    return "low" if within < 1 / 3 else "mid" if within < 2 / 3 else "high"
 
 
 def clip_lines(lines: list[str], max_chars: int) -> str:

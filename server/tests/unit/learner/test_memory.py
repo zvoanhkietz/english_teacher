@@ -1,4 +1,7 @@
-from tutor.learner.memory import MAX_PROFILE_CHARS, build_profile_text, clip
+from datetime import date
+
+from tutor.learner.competency import SkillState
+from tutor.learner.memory import MAX_PROFILE_CHARS, build_profile_text, clip, skills_line
 from tutor.learner.models import Profile, RecurringMistake
 from tutor.llm.message_builder import TurnContext, render_ctx
 
@@ -62,3 +65,36 @@ def test_the_system_prompt_explains_memory_and_notes():
     note = next(e for e in events if isinstance(e, Control))
     assert note.name == "note" and note.get("text") == "Daughter Helen is 8."
     assert "Helen" not in "".join(getattr(e, "text", "") for e in events)  # never spoken
+
+
+TODAY = date(2026, 12, 5)
+
+
+def measured(ability: float, confidence: float = 0.7) -> SkillState:
+    return SkillState(
+        ability=ability,
+        peak=ability,
+        confidence=confidence,
+        evidence_count=6,
+        last_evidence_on=TODAY,
+    )
+
+
+def test_the_skills_line_places_each_measured_skill_inside_its_level():
+    states = {
+        "vocabulary": measured(0.99),
+        "listening": measured(0.14),
+        "fluency": measured(2.08),
+        "interaction": measured(0.5),
+        "grammar": measured(0.4, confidence=0.1),  # not measured yet: left out
+    }
+    assert skills_line(states, TODAY) == (
+        "listening low A1, interaction mid A1, fluency low B1, vocabulary high A1"
+    )
+    assert skills_line({}, TODAY) == ""
+
+
+def test_the_skills_come_right_after_who_they_are():
+    text = build_profile_text(KIET, skills="listening low A1")
+    assert text.splitlines()[1] == "skills: listening low A1"
+    assert "skills:" not in build_profile_text(KIET)

@@ -300,10 +300,19 @@ BEGINNER_HOW: dict[str, str] = {
 # How every lesson of an A1 learner is talked, a chat included: in a free chat a beginner still
 # met "What do you eat for breakfast?" and questions about writing code (admin notes #94, #98).
 BEGINNER_LEVEL = "A1"
+# Steps of question, easiest first; down after a miss, up after two good answers: lessons of
+# 2026-12-05 showed both sides. Children and weak listeners missed "black or white?" choices
+# (answered "Yes, I do"), while an A1 adult who spoke whole sentences was kept on yes/no
+# questions and asked to be pushed ("Emma can correct me during talking session?").
 BEGINNER_TALK = (
-    "a beginner: ask only questions answered with yes or no, or that give two answers to"
-    ' choose from ("Is your room big or small?"), never "What...?", "Why...?" or "How...?".'
-    " After a question they did not answer, ask an easier one of these, not the same again."
+    "a beginner. Ask in steps, easiest first: 1 a short sentence for them to say after you;"
+    ' 2 yes or no ("Do you like cats?"); 3 two answers to choose from ("Cats or dogs?");'
+    ' 4 "What/Who/Where...?" answered in one or two words ("What colour is it?");'
+    ' 5 "Tell me one thing about...". Never "Why...?" or "How...?". Start at step 2, or at'
+    " step 3 when skills says their listening is high A1 or above. After a question they did"
+    ' not answer (silence, Vietnamese, "again?", or "yes" to a choice): the next one a step'
+    " lower, shorter and in other words, never the same again. After two good answers in a"
+    " row: one step higher, up to 5; a learner who copes must not stay on easy questions."
     " Talk about home, family, food and their day, not about the tasks of their job: they do"
     " not have those words yet."
 )
