@@ -13,6 +13,7 @@ import structlog
 from tutor.audio.pcm import Audio, pcm16_bytes
 from tutor.threading_utils import SingleThreadModel
 from tutor.tts.base import TtsChunk, WordTiming, speed_of, stream_from_thread, tone_semitones
+from tutor.tts.level import louder
 from tutor.tts.stretch import stretch
 
 log = structlog.get_logger(__name__)
@@ -97,11 +98,16 @@ class KokoroEngine:
     sample_rate = SAMPLE_RATE
 
     def __init__(
-        self, voice: str, pitch_semitones: float = 0.0, max_stretch: float = MAX_STRETCH
+        self,
+        voice: str,
+        pitch_semitones: float = 0.0,
+        max_stretch: float = MAX_STRETCH,
+        gain_db: float = 0.0,
     ) -> None:
         self._voice = voice
         self._semitones = pitch_semitones
         self._max_stretch = max_stretch
+        self._gain_db = gain_db  # Kokoro speaks quietly: made louder as sent (tts/level.py)
         self._model = SingleThreadModel("tts-en", lambda: _load(voice))
         self._count = 0
 
@@ -119,7 +125,7 @@ class KokoroEngine:
                 if stop.is_set():
                     return
                 raised = raise_pitch(np.asarray(result.audio, dtype=np.float32), ratio)
-                audio = stretch(raised, longer, SAMPLE_RATE)
+                audio = louder(stretch(raised, longer, SAMPLE_RATE), self._gain_db)
                 scale = len(audio) / len(raised) / ratio if len(raised) else 1 / ratio
                 timings = word_timings(result.tokens, offset, time_scale=scale)
                 yield TtsChunk(pcm16_bytes(audio), timings)

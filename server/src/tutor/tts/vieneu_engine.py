@@ -14,6 +14,7 @@ import soxr
 from tutor.audio.pcm import pcm16_bytes
 from tutor.threading_utils import SingleThreadModel
 from tutor.tts.base import TtsChunk, stream_from_thread
+from tutor.tts.level import louder
 
 SOURCE_RATE = 48000
 SAMPLE_RATE = 24000
@@ -30,9 +31,10 @@ class VieneuEngine:
 
     sample_rate = SAMPLE_RATE
 
-    def __init__(self, voice: str, pitch_semitones: float = 0.0) -> None:
+    def __init__(self, voice: str, pitch_semitones: float = 0.0, gain_db: float = 0.0) -> None:
         self._voice = voice
         self._source_rate = source_rate(pitch_semitones)
+        self._gain_db = gain_db  # level with the English voice (tts/level.py)
         self._model = SingleThreadModel("tts-vi", lambda: _load(voice))
 
     def wait_loaded(self) -> None:
@@ -46,10 +48,10 @@ class VieneuEngine:
                     return
                 out = resampler.resample_chunk(np.asarray(frame, dtype=np.float32))
                 if len(out):
-                    yield TtsChunk(pcm16_bytes(out))
+                    yield TtsChunk(pcm16_bytes(louder(out, self._gain_db)))
             tail = resampler.resample_chunk(np.zeros(0, dtype=np.float32), last=True)
             if len(tail):
-                yield TtsChunk(pcm16_bytes(tail))
+                yield TtsChunk(pcm16_bytes(louder(tail, self._gain_db)))
 
         return stream_from_thread(self._model, produce)
 

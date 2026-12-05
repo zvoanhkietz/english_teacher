@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     voice_en_max_stretch: float = Field(default=1.3, ge=1.0, le=1.6)
     voice_vi: str = "Ngọc Linh"
     voice_vi_pitch_semitones: float = 2.0
+    # how much louder each voice is sent (dB; tts/level.py): learners on phones found her quiet
+    # at full volume; English was 5 dB softer than Vietnamese (measured 2026-12-05)
+    voice_en_gain_db: float = Field(default=6.0, ge=-12.0, le=12.0)
+    voice_vi_gain_db: float = Field(default=2.0, ge=-12.0, le=12.0)
     # quoted English inside her Vietnamese is said by the English voice (tts/voices.py)
     english_in_vi_voice: bool = True
     # pronunciation scoring of practice sentences (a phoneme recogniser, ~1.3 GB of memory)

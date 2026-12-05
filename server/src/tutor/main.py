@@ -136,9 +136,14 @@ def build_real_engines(settings: Settings) -> Engines:
     stt = MlxWhisperStt(settings.stt_repo, settings.no_speech_drop, settings.compression_ratio_drop)
     turn = SmartTurnDetector(settings.smart_turn_repo, settings.smart_turn_file)
     en = KokoroEngine(
-        settings.voice_en, settings.voice_en_pitch_semitones, settings.voice_en_max_stretch
+        settings.voice_en,
+        settings.voice_en_pitch_semitones,
+        settings.voice_en_max_stretch,
+        settings.voice_en_gain_db,
     )
-    vi = VieneuEngine(settings.voice_vi, settings.voice_vi_pitch_semitones)
+    vi = VieneuEngine(
+        settings.voice_vi, settings.voice_vi_pitch_semitones, settings.voice_vi_gain_db
+    )
     pron = _pron_scorer(settings)
     for engine in (stt, turn, en, vi, pron):  # loaders run in parallel on their own threads
         if engine is not None:
