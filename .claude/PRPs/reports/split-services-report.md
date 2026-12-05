@@ -142,7 +142,7 @@ Sửa nhiều nhất: `compose.emma.yaml`, `scripts/windows/emma-deploy.ps1`, `s
 
 ## Bước tiếp theo
 
-- [ ] Task 13: chạy nhánh trên Windows (`EMMA_PORT=8788`, project `emma-next`) và đi hết bảng kiểm trong kế hoạch
+- [ ] Phần trên Windows, từng bước kèm lệnh: `.claude/PRPs/plans/split-services-windows.plan.md`
 - [ ] Trên Windows: `emma-deploy.ps1 -DryRun` bằng PowerShell 5.1
 - [ ] Học thử một buổi hai tiến trình trên Mac: `make speech` và `TUTOR_SPEECH_URL=http://127.0.0.1:8790 make start`
 - [ ] Commit, rồi làm "Lần chuyển đầu trên Windows" khi bảng kiểm đạt
