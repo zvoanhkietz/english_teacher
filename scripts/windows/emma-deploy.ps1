@@ -8,7 +8,10 @@
     1. nothing to do when the commit deployed last is origin/main and Emma answers /health
        (Emma running but silent twice in a row: the app is restarted)
     2. waits (exits, tries next time) while a lesson is going on: /health reports "lessons";
-       asked again after the build, just before the restart
+       asked again after the build, just before the restart. Commits pushed meanwhile are not
+       deployed one by one: once nobody is in a lesson, the newest is.
+       A commit message holding [force-deploy] (any commit since the one running) deploys at
+       once, lessons or not: their devices reconnect when Emma is back.
     3. pull --ff-only, build, restart the app, wait for /health, remember the commit
     4. build or start fails: back to the previous commit, rebuilt and restarted; the failed
        commit is skipped until main moves past it
@@ -43,6 +46,7 @@ $SilentPath = Join-Path $StateDir 'deploy.silent'
 $PausedPath = Join-Path $StateDir 'deploy.paused'
 $MaxLogBytes = 5MB
 $RetryFailedAfterMinutes = 60  # a commit that failed while Emma is down is tried again this late
+$ForceMarker = '[force-deploy]'  # in a commit message: deploy even while lessons go on
 
 function Write-DeployLog([string]$Message) {
     $line = '{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Message
@@ -102,6 +106,14 @@ function Test-AppRunning {
 }
 
 function Short([string]$Sha) { if ($Sha.Length -ge 7) { $Sha.Substring(0, 7) } else { $Sha } }
+
+# the newest commit in base..new whose message holds the force marker, or '' when none does
+function Find-ForcedBy([string]$Base, [string]$New) {
+    if ($Base -eq $New) { return '' }
+    $hits = Get-ToolOutput 'git' @('log', '--format=%H', '--fixed-strings', "--grep=$ForceMarker", "$Base..$New")
+    if (-not $hits) { return '' }
+    return ($hits -split "`n")[0].Trim()
+}
 
 # build; unless -Force, give up (return 'busy') when a lesson started meanwhile; restart the app
 # (it rejoins Caddy's network on its own); wait for /health
@@ -189,14 +201,18 @@ function Invoke-Deploy {
         Write-DeployLog "checkout has local changes; not deploying:`n$dirty"
         return 1
     }
+    $base = $deployed
+    if ($base -notmatch '^[0-9a-f]{40}$') { $base = $old }
+    $forcedBy = Find-ForcedBy $base $new
     $lessons = Get-LessonCount (Get-Health)
-    if ($lessons -gt 0) {
+    if ($lessons -gt 0 -and -not $forcedBy) {
         Write-DeployLog "$lessons lesson(s) going on; deploying $(Short $new) later"
         return 0
     }
 
     $what = "deploying $(Short $old) -> $(Short $new)"
     if ($old -eq $new) { $what = "starting $(Short $new) (not running, or not deployed yet)" }
+    if ($forcedBy) { $what += " (forced by $(Short $forcedBy), $lessons lesson(s) going on)" }
     if ($DryRun) {
         Write-Host "[dry run] would be $what"
         return 0
@@ -209,7 +225,7 @@ function Invoke-Deploy {
             return 1
         }
     }
-    $result = Start-Emma (Short $new)
+    $result = Start-Emma (Short $new) -Force:([bool]$forcedBy)
     if ($result -eq 'busy') { return 0 }  # HEAD is $new, deploy.ok is not: the next run restarts
     if ($result -eq 'ok') {
         Set-Content -Path $OkPath -Value $new -Encoding ASCII
