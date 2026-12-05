@@ -511,7 +511,8 @@ def _teacher_said_goodbye(state: SessionState, e: ev.TeacherSaidGoodbye) -> Resu
 
 
 def _utterance(state: SessionState, e: ev.UtteranceReceived) -> Result:
-    if state.ending:
+    # ending, or still being checked when the device dropped: nobody is there to answer
+    if state.ending or state.disconnected:
         return state, (fx.DropAudio((e.utterance_id,)),)
     if e.duration_s < state.rules.min_utterance_s:
         return state, (fx.DropAudio((e.utterance_id,)),)
@@ -885,6 +886,7 @@ def _connection_lost(state: SessionState, e: ev.ConnectionLost) -> Result:
         cued=False,
         teacher_busy=False,
         answering=(),
+        speech_open=False,  # words begun before the drop never end: they must not hold her
     )
     state, phase_fx = _phase(state, "listening")
     timers = tuple(fx.CancelTimer(name) for name in _PAUSED_TIMERS)
@@ -895,10 +897,19 @@ def _connection_back(state: SessionState, e: ev.ConnectionBack) -> Result:
     """They are back: she welcomes them in a few words and goes on where they were."""
     if not state.disconnected:
         return state, ()
-    state = replace(state, disconnected=False, silence_nudges=0)
-    if state.ending:
-        return state, ()
-    return _start_teacher_turn(state, e.now, event="reconnected", event_seconds=e.away_s)
+    # a reply that began just before the drop is not heard twice beside the welcome back
+    cancel: tuple[fx.Effect, ...] = (
+        (fx.CancelTeacherTurn(state.turn_id),) if state.teacher_busy else ()
+    )
+    state = replace(state, disconnected=False, silence_nudges=0, teacher_busy=False)
+    if state.awaiting_ready and state.greeted:
+        # Claude is asked nothing until somebody answers "are you ready?": ask it again
+        state, turn = _start_teacher_turn(
+            state, e.now, event="ready", fixed=as_spoken(state.greeted), why="ready"
+        )
+        return state, (*cancel, *turn)
+    state, turn = _start_teacher_turn(state, e.now, event="reconnected", event_seconds=e.away_s)
+    return state, (*cancel, *turn)
 
 
 _ALWAYS_HANDLED = (ev.LessonStarted, ev.FrameReceived, ev.FaceObserved)

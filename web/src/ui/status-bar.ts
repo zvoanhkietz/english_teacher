@@ -62,7 +62,8 @@ export function renderStatus(ui: StatusElements, state: UiState): void {
     icon(state.lessonActive ? "stop" : "mic"),
     el("span", { class: "label", text: state.lessonActive ? "Kết thúc" : "Bắt đầu học" }),
   ]);
-  ui.startButton.disabled = state.connection !== "connected";
+  // a lesson cut by a drop can still be ended here ("Kết thúc"); a new one needs the connection
+  ui.startButton.disabled = state.connection !== "connected" && !state.lessonInterrupted;
   ui.doneButton.hidden = !(state.lessonActive && state.pending);
   ui.doneButton.disabled = ui.doneButton.hidden;
   ui.headphones.checked = state.headphones;

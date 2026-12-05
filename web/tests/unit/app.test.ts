@@ -617,6 +617,31 @@ describe("App", () => {
     }
   });
 
+  it("ending a lesson cut by a drop ends it here; a socket closed for good ends it at once", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, layout, open, ws } = setup();
+      await open();
+      layout.startButton.click();
+      await vi.advanceTimersByTimeAsync(0);
+      ws().onclose?.({ code: 1006 });
+      layout.startButton.click(); // "end", while nothing reaches the server
+      (layout.root.querySelector("[data-testid=end-anyway]") as HTMLButtonElement | null)?.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.store.current.lessonActive).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    const again = setup();
+    await again.open();
+    again.layout.startButton.click();
+    await flush();
+    again.ws().onclose?.({ code: 4403 }); // refused for good: nothing will come back
+    await flush();
+    expect(again.app.store.current.lessonActive).toBe(false);
+    expect(again.app.store.current.error?.code).toBe("lesson_dropped");
+  });
+
   it("gives the dropped lesson up after the server's wait, if no connection came back", async () => {
     vi.useFakeTimers();
     try {

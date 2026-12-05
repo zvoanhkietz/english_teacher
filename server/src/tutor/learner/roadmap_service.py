@@ -70,6 +70,8 @@ def _exam_status(kind: str, outcome: GradeOutcome) -> MissionStatus:
     result = outcome.mission.result
     if result.passed:
         return "done"
+    if result.void:
+        return "suggested"  # not a try (the connection dropped): it can be taken again
     if kind in (FINAL, BREAKTHROUGH) and result.abandoned:
         return "suggested"  # not a try: it can be taken again
     slip = is_slip(result, outcome.lesson.duration_s, outcome.metrics.learner_turns)

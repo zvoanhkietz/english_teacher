@@ -42,6 +42,7 @@ from tutor.protocol import (
     LessonEnd,
     LessonInfo,
     LessonReportReady,
+    LessonResumed,
     LessonSaved,
     LessonStart,
     Metrics,
@@ -587,15 +588,16 @@ class Orchestrator:
         self.dispatch(ev.ConnectionLost(now=self._away_since))
 
     def resume_after_reconnect(self) -> int:
-        """The same learner's new socket took this lesson back: what was queued for the old
-        one is dropped, and she welcomes them back. Returns how long they were away (s)."""
+        """The same learner's new socket took this lesson back (its outbox already emptied of
+        what was meant for the old one, and `ready` sent): the app is told, then she welcomes
+        them back. Returns how long they were away (s)."""
         now = time.monotonic()
         away = round(now - (self._away_since or now))
         self._away_since = None
-        self.drop_queued_output()
         self._playback = Playback()
         self._journal.write("socket.back", seconds=away)
         self._recorder.event("reconnected")
+        self.send(LessonResumed(ok=True, away_s=away))
         self.dispatch(ev.ConnectionBack(now=now, away_s=float(away)))
         return away
 

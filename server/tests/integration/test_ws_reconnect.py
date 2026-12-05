@@ -13,6 +13,7 @@ from tutor.session.orchestrator import Engines
 from tutor.tts.router import TtsRouter
 
 ORIGIN = {"origin": "http://localhost:5173"}
+BROKE = 4000  # the app's "this socket is dead" (ws/client.ts); a real drop sends no close
 
 
 def make_client(grace_s):
@@ -83,37 +84,75 @@ def lessons(client, profile_id, auth):
     return client.get(f"/api/profiles/{profile_id}/lessons", headers=auth).json()["data"]
 
 
+def saved(client, profile_id, auth, count=1):
+    for _ in range(60):
+        if len(lessons(client, profile_id, auth)) >= count:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def resume(client, ws):
+    """A resumed socket's first messages: ready, its state, then lesson.resumed."""
+    hello(client, ws, resume=True)
+    resumed, seen = until(ws, "lesson.resumed")
+    return resumed, [m["type"] for m in seen]
+
+
 def test_the_same_lesson_goes_on_after_a_drop(waiting):
     client, llm = waiting
     kiet, auth = profile(client)
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         start_lesson(client, ws, kiet)
+        ws.close(code=BROKE)
     assert client.get("/health").json()["lessons"] == 1  # it waits, and still counts
     assert lessons(client, kiet, auth) == []  # not closed, not saved yet
     asked = len(llm.received)
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
-        hello(client, ws, resume=True)
-        resumed, _ = until(ws, "lesson.resumed")
+        resumed, first = resume(client, ws)
         assert resumed["ok"] is True and resumed["awayS"] >= 0
+        assert first[0] == "ready"  # the app learns this connection's settings again
         until(ws, "turn.end")  # she speaks again: welcomed back
     assert len(llm.received) == asked + 1  # the same Claude session, one more turn
     assert 'type="reconnected"' in llm.received[-1].text
 
 
-def test_a_fresh_page_closes_the_waiting_lesson_and_starts_clean(waiting):
+def test_a_tab_closed_on_purpose_ends_its_lesson_at_once(waiting):
     client, _ = waiting
     kiet, auth = profile(client)
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
         start_lesson(client, ws, kiet)
+        ws.close(code=1001)  # a page closed or reloaded
+    assert saved(client, kiet, auth)
+    assert client.get("/health").json()["lessons"] == 0
+
+
+def test_a_new_lesson_of_the_account_closes_the_one_waiting(waiting):
+    client, _ = waiting
+    kiet, auth = profile(client)
     with client.websocket_connect("/ws", headers=ORIGIN) as ws:
-        hello(client, ws, resume=False)
+        start_lesson(client, ws, kiet)
+        ws.close(code=BROKE)
+    with client.websocket_connect("/ws", headers=ORIGIN) as ws:
+        hello(client, ws, resume=False)  # another page of the account: the lesson still waits
         until(ws, "ready")
-        for _ in range(50):
-            if lessons(client, kiet, auth):
-                break
-            time.sleep(0.05)
-        assert len(lessons(client, kiet, auth)) == 1
-        assert client.get("/health").json()["lessons"] == 0
+        assert client.get("/health").json()["lessons"] == 1
+        ws.send_text(json.dumps({"type": "lesson.start", "profileId": kiet}))
+        until(ws, "turn.end")  # a new lesson; the waiting one closed, saved
+        assert saved(client, kiet, auth)
+
+
+def test_a_resume_takes_the_lesson_off_a_half_open_socket(waiting):
+    client, llm = waiting
+    kiet, _ = profile(client)
+    with client.websocket_connect("/ws", headers=ORIGIN) as old:
+        start_lesson(client, old, kiet)
+        # the phone switched networks: the server still holds the old socket open
+        with client.websocket_connect("/ws", headers=ORIGIN) as new:
+            resumed, _ = resume(client, new)
+            assert resumed["ok"] is True
+            until(new, "turn.end")
+    assert 'type="reconnected"' in llm.received[-1].text
 
 
 def test_too_late_the_device_is_told_the_lesson_is_over():
@@ -122,9 +161,9 @@ def test_too_late_the_device_is_told_the_lesson_is_over():
         kiet, auth = profile(client)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
             start_lesson(client, ws, kiet)
+            ws.close(code=BROKE)
         time.sleep(0.5)
         with client.websocket_connect("/ws", headers=ORIGIN) as ws:
-            hello(client, ws, resume=True)
-            resumed, _ = until(ws, "lesson.resumed")
+            resumed, _ = resume(client, ws)
             assert resumed["ok"] is False
         assert len(lessons(client, kiet, auth)) == 1

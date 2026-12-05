@@ -133,10 +133,12 @@ DROPPED_WHY = "Mất kết nối giữa buổi: buổi này không tính, bạn 
 
 def void_if_dropped(result: MissionResult, dropped: bool) -> MissionResult:
     """A lesson whose device dropped and never came back (session/parking.py) is not a try,
-    unless it was passed before the drop: nothing is lost for what the network did."""
+    unless it was passed before the drop: nothing is lost for what the network did. It is
+    also "abandoned": the course (no exam attempt), the roadmap (can be taken again) and the
+    practice days (not one) already read that as "not really tried"; void keeps the XP whole."""
     if not dropped or result.passed:
         return result
-    return replace(result, void=True, abandoned=False, complete=False, why_vi=DROPPED_WHY)
+    return replace(result, void=True, abandoned=True, complete=False, why_vi=DROPPED_WHY)
 
 
 # a conversation mission is passed by talking WELL, not only enough: longer turns from A2 up, and

@@ -39,6 +39,10 @@ const SOCKET_ONLY: ReadonlySet<ClientJson["type"]> = new Set([
   "pong",
 ]);
 
+/** This device gave up a socket that went silent or stuck: to the server, a drop (main.py). */
+export const DEAD_CLOSE = 4000;
+/** The app let the connection go on purpose: a normal close. */
+export const NOT_NEEDED = 1000;
 /** Close codes the server uses for permanent refusals: never retry those. */
 const PERMANENT_CLOSE = new Set([4403]); // not allowed: trying again cannot help
 /** A phone just woken up can leave a request or a socket hanging forever: give up and retry. */
@@ -156,12 +160,16 @@ export class TutorSocket {
     void this.connect(this.headphones).catch(() => this.onClose(1006));
   }
 
-  /** Forget a socket without telling anyone (its late events are ignored). */
-  private drop(ws: WebSocket): void {
+  /**
+   * Forget a socket without telling anyone (its late events are ignored). `code` tells the
+   * server why: DEAD_CLOSE (silent or stuck: a drop, its lesson waits for the next socket) or
+   * NOT_NEEDED (let go on purpose: a lesson on it ends).
+   */
+  private drop(ws: WebSocket, code: number = DEAD_CLOSE): void {
     this.deps.direct?.close(); // it belongs to this connection
     ws.onopen = ws.onmessage = ws.onclose = null;
     try {
-      ws.close();
+      ws.close(code);
     } catch {
       // already closed
     }
@@ -189,7 +197,7 @@ export class TutorSocket {
   close(): void {
     this.stopped = true;
     this.generation += 1;
-    if (this.ws) this.drop(this.ws);
+    if (this.ws) this.drop(this.ws, NOT_NEEDED);
   }
 
   private now(): number {

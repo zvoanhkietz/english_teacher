@@ -53,6 +53,23 @@ Là học viên học trên điện thoại, khi mạng chập chờn tôi muố
    hết hạn tại chỗ + test vitest.
 8. Giới hạn 4 buổi cùng lúc trên máy Windows (`compose.emma.yaml`).
 
+## Sau review (agent code-reviewer, 05/12/2026)
+
+| # | Vấn đề | Xử lý |
+|---|---|---|
+| H1 | Bài thi rớt mạng bị khoá học/lộ trình coi là thi trượt (phí thi lại) | Kết quả "rớt" giữ cả `void` lẫn `abandoned`; `_exam_status` và `course_service` kiểm `void` trước; test `test_exam_status.py` |
+| H4, M6 | Đóng tab/tải lại trang để né phạt; tab khác giết buổi đang chờ | **Chỉ giữ buổi khi kết nối đứt** (mã đóng khác 1000/1001: 1006, thiết bị im lặng, 4000 do app tự bỏ socket chết). Đóng tab/tải lại (1001) kết thúc buổi như cũ. Buổi đang chờ chỉ đóng khi tài khoản bắt đầu buổi mới, và đóng "bình thường" (không phải "rớt") |
+| H2 | Đổi Wi‑Fi→4G: socket cũ còn treo phía server, `resume` bị từ chối | `_take_back`: thả socket cũ của tài khoản, chờ buổi được giữ (≤5 s) rồi lấy; test socket nửa mở |
+| H3 | `speech_open` kẹt làm lượt chào lại bị giữ im | Xoá khi `ConnectionLost` |
+| M1 | `Ready` bị xoá khỏi hàng đợi khi nối lại | Dọn hàng đợi lúc lấy lại; thứ tự `ready` → `state` → `lesson.resumed` → lượt của Emma |
+| M2 | Câu nói đến muộn chạy lượt Claude khi không ai nghe; hai lượt chồng nhau | `_utterance` bỏ khi `disconnected`; nối lại thì huỷ lượt đang chạy |
+| M3 | Rớt trước khi trả lời "sẵn sàng chưa?" thì hỏi Claude | Hỏi lại câu cố định |
+| M5 | Tắt server có thể mất buổi đang đóng do hết hạn; lỗi bị nuốt | `close_all` chờ cả lần đóng do hết hạn; ghi log lỗi; một buổi lỗi không chặn buổi khác |
+| L1–L3 | Không bấm "Kết thúc" được khi mất kết nối; 4403 chờ 100 s; micro bật khi chưa nối lại; rớt lúc chào tạm biệt | Đã sửa |
+| M4 | Thời gian chờ (≤ 90 s) tính vào thời lượng buổi và hạn mức tán gẫu | **Để lại**: giới hạn đã biết của giai đoạn 1 |
+
+Còn có thể lách: bật chế độ máy bay khi sắp trượt nhiệm vụ (giống rớt mạng thật, không phân biệt được). Chấp nhận ở giai đoạn 1.
+
 ## Ngoài phạm vi
 
 - Giai đoạn 2: nối lại sau khi server khởi động lại.

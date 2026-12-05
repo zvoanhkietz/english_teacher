@@ -314,8 +314,8 @@ class CourseService:
             course = await self._wallet.find_active(lesson.profile_id)
             if course is None or mission.target_skill != course.id:
                 return  # an exam of a course that is over: it changes nothing now
-            if result.abandoned:
-                return  # not a try (too short, or too little measured)
+            if result.abandoned or result.void:
+                return  # not a try (too short, too little measured, or the connection dropped)
             if not await self._wallet.add_event(course.id, "exam", 0, self._at(), lesson.id):
                 return  # an exam is counted once
             await self._wallet.record_attempt(course.id, result.score, local_day(lesson.started_at))

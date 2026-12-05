@@ -271,6 +271,7 @@ def create_app(
     app.state.token = secrets.token_urlsafe(24)
     app.state.live = LiveLessons(settings.max_live_lessons)
     app.state.parked = ParkedLessons[Orchestrator](settings.reconnect_grace_s)
+    app.state.serving = {}  # account -> its open sockets (main._serving)
     turn_token = settings.turn_key_token.get_secret_value() if settings.turn_key_token else ""
     app.state.turn = (
         CloudflareTurn(settings.turn_key_id, turn_token, settings.turn_ttl_s)
@@ -342,11 +343,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         await _safe_close(socket, CLOSE_FORBIDDEN)
         return
     parked: ParkedLessons[Orchestrator] = app.state.parked
-    resumed: Orchestrator | None = None
-    if hello.resume:
-        resumed = parked.take(account.key)  # its lesson, still waiting for it
-    else:
-        await parked.finish(account.key)  # a fresh page: the lesson left waiting closes now
+    resumed = await _take_back(app, account.key) if hello.resume else None
     if resumed is not None:
         orch = resumed
         orch.drop_queued_output()  # what was written for the old socket never reaches this one
@@ -389,7 +386,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         )
         if resumed is not None:
             orch.send(StateMsg(state=orch.state.phase))
-            orch.send(LessonResumed(ok=True, away_s=orch.resume_after_reconnect()))
+            orch.resume_after_reconnect()  # lesson.resumed, then she welcomes them back
         else:
             orch.send(StateMsg(state="idle"))
             if hello.resume:  # its lesson waited too long, or ended meanwhile
@@ -397,6 +394,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
         app.state.live.join(account.key, orch)
         gate = LessonGate(app, account)
         inbox = Inbox(orch, gate)
+        _serving(app, account.key)[id(orch)] = lambda: _let_go_for_a_new_socket(orch, inbox)
         if hello.direct and settings.direct_link:
 
             def invite(relay: bool = settings.turn_when == "always") -> None:
@@ -413,6 +411,7 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
             invite()
             inbox.reinvite = invite
         host = asyncio.current_task()
+        inbox.host = host
         if host is not None:
             side.append(asyncio.create_task(_let_go_when_silent(socket, orch, inbox, host)))
         try:
@@ -425,25 +424,68 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
                 raise
             host.uncancel()  # cancelled by _let_go_when_silent: an ordinary end
     finally:
+        _serving(app, account.key).pop(id(orch), None)
         writer.cancel()
         for task in side:
             task.cancel()
         if inbox is not None and inbox.link is not None:
             await inbox.link.close()
-        if orch.in_lesson and parked.grace_s > 0:
-            _park(app, account.key, orch)  # its device may come back to it
+        broke = inbox is None or inbox.close_code not in CLEAN_CLOSE
+        if orch.in_lesson and parked.grace_s > 0 and broke:
+            await _park(app, account.key, orch)  # its device may come back to it
         else:
             app.state.live.leave(orch)
             await orch.close()
 
 
-def _park(app: FastAPI, account: str, orch: Orchestrator) -> None:
-    """The socket dropped mid-lesson: the lesson waits for the same account's next socket. It
+# a page closed or reloaded (1001), or a socket the app let go itself (1000): its lesson ends;
+# any other end (no close frame: 1006, the app's own "this one is dead": 4000) is a drop
+CLEAN_CLOSE = frozenset({1000, 1001})
+# a resume finds its lesson still on the old, half-open socket: how long it waits for it
+TAKE_OVER_WAIT_S = 5.0
+
+
+async def _take_back(app: FastAPI, account: str) -> Orchestrator | None:
+    """The lesson this account's device asks back (hello.resume). It waits parked; or its old
+    socket is still open on this side (a phone that switched networks: the server has not
+    noticed yet): that socket is let go now, and its lesson taken as soon as it is parked."""
+    parked: ParkedLessons[Orchestrator] = app.state.parked
+    lesson = parked.take(account)
+    if lesson is not None:
+        return lesson
+    if not any(let_go() for let_go in list(_serving(app, account).values())):
+        return None
+    log.info("ws.took_over", why="resume from a new socket")
+    return await parked.take_when_parked(account, TAKE_OVER_WAIT_S)
+
+
+def _serving(app: FastAPI, account: str) -> dict[int, Callable[[], bool]]:
+    """This account's open sockets, by their lesson: each can be let go for a new socket."""
+    serving: dict[str, dict[int, Callable[[], bool]]] = app.state.serving
+    return serving.setdefault(account, {})
+
+
+def _let_go_for_a_new_socket(orch: Orchestrator, inbox: Inbox) -> bool:
+    """Stop reading this socket so its lesson is parked for the device's new one. False when
+    there is no lesson on it to hand over."""
+    if not orch.in_lesson or not inbox.reading or inbox.host is None:
+        return False
+    inbox.let_go = True  # an ordinary end of this socket, not an error
+    inbox.host.cancel()
+    return True
+
+
+async def _park(app: FastAPI, account: str, orch: Orchestrator) -> None:
+    """The socket broke mid-lesson: the lesson waits for the same account's next socket. It
     still counts as a lesson going on (/health, the lesson limit), so no deploy cuts it."""
     orch.pause_for_reconnect()
+    if not orch.in_lesson:  # it was saying goodbye: the lesson closed with the drop
+        app.state.live.leave(orch)
+        await orch.close()
+        return
 
-    async def close() -> None:
-        if orch.in_lesson:
+    async def close(dropped: bool) -> None:
+        if dropped and orch.in_lesson:
             orch.note_dropped()
         app.state.live.leave(orch)
         await orch.close()
@@ -463,6 +505,8 @@ class LessonGate:
         """Why this lesson may not start (None: it may). A free talk that may start gets its
         time limit set on the orchestrator."""
         settings: Settings = self._app.state.settings
+        # a lesson of this account still waiting for a dropped device: they chose a new one
+        await self._app.state.parked.finish(self._account.key)
         profile = None
         if start.profile_id is not None:
             profile = await self._app.state.learner.profiles.find_by_id(start.profile_id)
@@ -523,6 +567,9 @@ class Inbox:
         self.heard = Heard()  # by either road (keep_alive.py)
         self.let_go = False  # set when it went silent and the connection is being dropped
         self.reading = False  # its reader is waiting for messages (only then may it be cut)
+        self.host: asyncio.Task[None] | None = None  # the task serving this socket
+        # how the socket closed (None: it broke, or was let go): a clean close ends the lesson
+        self.close_code: int | None = None
 
     async def handle(self, text: str | None, data: bytes | None, via: str = "socket") -> None:
         self.heard.hear()
@@ -627,9 +674,13 @@ async def _reader(
     while True:
         try:
             message = await socket.receive()
-        except (WebSocketDisconnect, RuntimeError):
+        except WebSocketDisconnect as exc:
+            inbox.close_code = exc.code
+            return
+        except RuntimeError:
             return
         if message["type"] == "websocket.disconnect":
+            inbox.close_code = message.get("code")
             return
         await inbox.handle(message.get("text"), message.get("bytes"))
 

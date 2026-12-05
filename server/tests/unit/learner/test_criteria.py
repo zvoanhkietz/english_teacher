@@ -183,7 +183,8 @@ def test_a_conversation_carried_but_not_well_enough_is_completed():
 def test_a_lesson_cut_off_by_the_connection_is_not_a_try():
     abandoned = cr.MissionResult(False, 20, 60, abandoned=True, why_vi="Mới chơi 1/6 vòng")
     dropped = cr.void_if_dropped(abandoned, dropped=True)
-    assert dropped.void and not dropped.abandoned and not dropped.passed
+    # void: no XP either way; abandoned: no exam attempt, can be taken again, not a practice day
+    assert dropped.void and dropped.abandoned and not dropped.passed
     assert "Mất kết nối" in dropped.why_vi
     failed = cr.MissionResult(False, 40, 60)
     assert cr.void_if_dropped(failed, dropped=True).void

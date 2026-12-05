@@ -485,7 +485,11 @@ export class App {
     if (this.store.current.lessonActive) {
       const counts = this.counts();
       const goal = this.lessonGoal();
-      const end = () => this.socket.sendJson({ type: "lesson.end" });
+      const end = () => {
+        // cut off: the server cannot hear "end"; it closes the waiting lesson by itself
+        if (this.store.current.lessonInterrupted) void this.onLessonFinished();
+        else this.socket.sendJson({ type: "lesson.end" });
+      };
       // only lessons of a profile earn or lose XP
       if (this.profileId && !qualified(counts, goal)) {
         const what = this.exam ? "exam" : this.mission ? "mission" : "free";
@@ -883,7 +887,9 @@ export class App {
     this.queue?.reset();
     this.upload.reset(); // what was on its way is lost with the connection
     void this.mic?.pause();
-    if (this.store.current.lessonActive && this.giveUp === null) {
+    if (this.store.current.lessonActive && !willRetry) {
+      void this.dropLesson(); // closed for good (not allowed): nothing will come back for it
+    } else if (this.store.current.lessonActive && this.giveUp === null) {
       // the lesson waits on the server; the next socket asks for it back (hello.resume)
       this.giveUp = setTimeout(() => {
         this.giveUp = null;
@@ -966,7 +972,7 @@ export class App {
       if (!this.store.current.lessonActive) return;
       this.diag(document.hidden ? "page.hidden" : "page.visible");
       if (document.hidden) void this.mic?.pause();
-      else void this.mic?.start();
+      else if (!this.store.current.lessonInterrupted) void this.mic?.start(); // else: on resume
     });
   }
 

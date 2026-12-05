@@ -9,7 +9,13 @@ import {
 } from "../../src/ui/captions";
 import { buildLayout } from "../../src/ui/layout";
 import { renderStatus, statusShown, statusText } from "../../src/ui/status-bar";
-import { SILENT_MS, type SocketHandlers, TutorSocket } from "../../src/ws/client";
+import {
+  DEAD_CLOSE,
+  NOT_NEEDED,
+  SILENT_MS,
+  type SocketHandlers,
+  TutorSocket,
+} from "../../src/ws/client";
 import type { DirectChannel } from "../../src/ws/direct-link";
 
 class FakeWs {
@@ -23,7 +29,10 @@ class FakeWs {
   send(data: unknown): void {
     this.sent.push(data);
   }
-  close(): void {
+  /** The codes this socket was closed with by the app (what the server is told). */
+  closedWith: (number | undefined)[] = [];
+  close(code?: number): void {
+    this.closedWith.push(code);
     this.onclose?.({ code: 1000 });
   }
   open(): void {
@@ -169,6 +178,7 @@ describe("TutorSocket", () => {
     const calls = vi.mocked(handlers.onClose).mock.calls.length;
     socket.close(); // not needed any more: quiet, no "connection lost"
     expect(handlers.onClose).toHaveBeenCalledTimes(calls);
+    expect(sockets.at(-1)?.closedWith.at(-1)).toBe(NOT_NEEDED); // a normal close, on purpose
     expect(socket.isConnecting).toBe(false);
   });
 
@@ -230,6 +240,7 @@ describe("TutorSocket", () => {
     expect(handlers.onClose).not.toHaveBeenCalled();
     scheduled.shift()?.();
     expect(handlers.onClose).toHaveBeenLastCalledWith(1006, true);
+    expect(ws.closedWith.at(-1)).toBe(DEAD_CLOSE); // the server is told: a drop, not a goodbye
     scheduled.pop()?.(); // the retry
     await Promise.resolve();
     await Promise.resolve();
