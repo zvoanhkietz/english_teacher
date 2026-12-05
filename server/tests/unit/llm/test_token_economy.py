@@ -265,3 +265,11 @@ def test_she_writes_for_a_lively_voice_without_bare_sounds():
     prompt = build_system_prompt(ALL, LessonKind("story_build"))
     assert "Begin with\n  a word, not a sound" in prompt
     assert '"Mm-hmm"' in prompt and "a dash for a quick turn" in prompt
+
+
+def test_she_never_promises_unlimited_time_and_says_how_long_is_left():
+    # 2026-12-05: "there's no limit" 20 seconds before the mission's 10 minutes were up
+    for lesson in (None, LessonKind(), LessonKind("quick_fire"), LessonKind("free_talk")):
+        prompt = " ".join(build_system_prompt(ALL, lesson).split())
+        assert "Never say there is no time limit" in prompt
+        assert "Without time_left the lesson has no limit" in prompt

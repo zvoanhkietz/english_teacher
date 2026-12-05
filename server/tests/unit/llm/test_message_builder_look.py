@@ -30,3 +30,9 @@ def test_a_beginner_line_tells_her_how_to_talk_to_this_learner():
     assert "for_this_learner" not in render_ctx(
         TurnContext(turn=1, elapsed_s=0, profile="name: Na")
     )
+
+
+def test_the_time_left_goes_on_the_turn_line():
+    line = render_ctx(TurnContext(turn=7, elapsed_s=554, time_left_s=46.4)).splitlines()[1]
+    assert line == "turn: 7 | elapsed: 09:14 | time_left: 00:46"
+    assert "time_left" not in render_ctx(TurnContext(turn=7, elapsed_s=554))
