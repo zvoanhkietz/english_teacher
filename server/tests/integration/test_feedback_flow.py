@@ -438,3 +438,33 @@ def test_a_sign_of_danger_reaches_the_admin_at_once_and_once_per_kind(client, to
     assert {(i["source"], i["kind"], i["profileName"], i["quote"]) for i in safety} == {
         ("emma", "problem", "Lan", "")
     }
+
+
+def test_an_admin_starts_a_profile_at_a_level_and_skips_the_placement_test(client, token):
+    """To try how Emma teaches at a level (2026-12-05): an admin's new profile placed at B2."""
+    admin = as_user(token, ADMIN)
+    body = {"name": "Thử B2", "startCefr": "B2", "skipPlacement": True}
+    made = client.post("/api/profiles", json=body, headers=admin)
+    assert made.status_code == 201
+    profile = made.json()["data"]
+    assert profile["cefr"] == "B2"
+    states = client.portal.call(client.app.state.learner.competency.states, profile["id"])
+    assert {s.secured_band for s in states.values()} == {3} and len(states) == 6
+    assert all(3.0 <= s.ability < 4.0 for s in states.values())
+    found = client.portal.call(client.app.state.learner.profiles.find_by_id, profile["id"])
+    exams = client.portal.call(client.app.state.learner.exams.view, found)
+    assert exams.placement_open is False  # straight to the lessons once a course is taken
+    guessed = {"name": "Thử A2", "startCefr": "A2"}  # the test still decides, from A2
+    guess = client.post("/api/profiles", json=guessed, headers=admin).json()["data"]
+    assert guess["cefr"] == "A2"
+    found = client.portal.call(client.app.state.learner.profiles.find_by_id, guess["id"])
+    assert client.portal.call(client.app.state.learner.exams.view, found).placement_open is True
+
+
+def test_only_an_admin_sets_a_starting_level(client, token):
+    lan = as_user(token, "lan@example.com")
+    body = {"name": "Lan", "startCefr": "B2", "skipPlacement": True}
+    assert client.post("/api/profiles", json=body, headers=lan).status_code == 403
+    admin = as_user(token, ADMIN)
+    no_level = {"name": "X", "skipPlacement": True}
+    assert client.post("/api/profiles", json=no_level, headers=admin).status_code in (400, 422)

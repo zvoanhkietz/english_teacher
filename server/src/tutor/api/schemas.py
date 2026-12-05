@@ -56,6 +56,7 @@ class _Api(BaseModel):
 
 
 GoalLevel = Literal["A2", "B1", "B2", "C1"]
+StartLevel = Literal["A1", "A2", "B1", "B2", "C1"]
 
 
 class ProfileIn(_Api):
@@ -68,6 +69,10 @@ class ProfileIn(_Api):
     goal_cefr: GoalLevel | None = None
     goal_months: int = Field(default=4, ge=1, le=12)
     commit_days: int = Field(default=5, ge=3, le=7)
+    # admin only (a profile to try Emma at a level): the level it starts at, and whether the
+    # placement test is skipped (then every skill is placed at that level)
+    start_cefr: StartLevel | None = None
+    skip_placement: bool = False
 
 
 class ProfilePatch(_Api):

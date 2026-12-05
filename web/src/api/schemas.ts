@@ -528,4 +528,8 @@ export interface ProfileInput {
   readonly goalCefr?: string | null;
   readonly goalMonths?: number;
   readonly commitDays?: number;
+  /** Admin only: the level the profile starts at (to try how Emma teaches at it) ... */
+  readonly startCefr?: string;
+  /** ... and whether the placement test is skipped (every skill placed at that level). */
+  readonly skipPlacement?: boolean;
 }

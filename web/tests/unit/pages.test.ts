@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { LOCAL_ME } from "../../src/api/account-schema";
 import type { Home, Lesson, LessonDetail, Profile } from "../../src/api/schemas";
 import { avatarHue, dateText, durationText, initial } from "../../src/pages/format";
 import { historyView, renderHistory } from "../../src/pages/history";
 import { greetingFor, homeView, renderHome } from "../../src/pages/home";
 import { lessonDetailView, renderLessonDetail, shortSummary } from "../../src/pages/lesson-detail";
 import { profilesView, readProfileForm, renderProfiles } from "../../src/pages/profiles";
+import { setAccount } from "../../src/state/account";
 import { el } from "../../src/ui/dom";
 import { activeLink, buildShell, renderShell } from "../../src/ui/shell";
 
@@ -97,6 +99,42 @@ describe("who is learning", () => {
     (root.querySelector('[data-testid="add-profile"]') as HTMLButtonElement).click();
     expect(onOpenForm).toHaveBeenCalled();
     expect(root.querySelector("form")).toBeNull();
+  });
+
+  it("lets an admin start a profile at a level and skip the placement test", () => {
+    const base = { name: "Thử B2", kind: "adult", occupation: "", interests: "", goal: "10" };
+    const read = readProfileForm({ ...base, startCefr: "B2", skipPlacement: true });
+    expect(read).toMatchObject({ ok: true, input: { startCefr: "B2", skipPlacement: true } });
+    const none = readProfileForm({ ...base, startCefr: "" });
+    expect(none.ok && "startCefr" in none.input).toBe(false); // the placement test decides
+    const odd = readProfileForm({ ...base, startCefr: "Z9", skipPlacement: true });
+    expect(odd.ok && "startCefr" in odd.input).toBe(false);
+  });
+
+  it("shows the starting level only to an admin", () => {
+    const draw = (isAdmin: boolean) => {
+      setAccount({ email: "a@x.vn", local: false, logoutUrl: null, isAdmin });
+      const root = document.createElement("div");
+      const vm = profilesView([], { formOpen: true, error: null });
+      renderProfiles(root, vm, {
+        onPick: noop,
+        onCreate: noop,
+        onOpenForm: noop,
+        onCancelForm: noop,
+        onRetry: noop,
+      });
+      return root;
+    };
+    const admin = draw(true);
+    const level = admin.querySelector('[data-testid="start-cefr"]') as HTMLSelectElement;
+    expect(level).not.toBeNull();
+    const skip = admin.querySelector('[data-testid="skip-placement"]') as HTMLInputElement;
+    expect(skip.closest("label")?.hidden).toBe(true); // only once a level is chosen
+    level.value = "B1";
+    level.dispatchEvent(new Event("change"));
+    expect(skip.closest("label")?.hidden).toBe(false);
+    expect(draw(false).querySelector('[data-testid="start-cefr"]')).toBeNull();
+    setAccount(LOCAL_ME);
   });
 
   it("checks the form before sending it", () => {

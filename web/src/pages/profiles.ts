@@ -69,6 +69,9 @@ export function readProfileForm(raw: {
   readonly goalCefr?: string;
   readonly goalMonths?: string;
   readonly commitDays?: string;
+  /** Admin only: "" (the placement test decides) or a level to start at. */
+  readonly startCefr?: string;
+  readonly skipPlacement?: boolean;
 }): { ok: true; input: ProfileInput } | { ok: false; message: string } {
   const name = raw.name.trim();
   if (!name) return { ok: false, message: "Bạn nhập tên giúp mình nhé." };
@@ -85,8 +88,49 @@ export function readProfileForm(raw: {
       goalCefr: GOAL_LEVELS.some((g) => g.code === raw.goalCefr) ? (raw.goalCefr ?? null) : null,
       goalMonths: GOAL_MONTHS.includes(Number(raw.goalMonths)) ? Number(raw.goalMonths) : 4,
       commitDays: clampCommitDays(Number(raw.commitDays ?? DEFAULT_COMMIT_DAYS)),
+      ...startOf(raw.startCefr, raw.skipPlacement === true),
     },
   };
+}
+
+/** Levels an admin can start a profile at, to try how Emma teaches there. */
+export const START_LEVELS = ["A1", "A2", "B1", "B2", "C1"] as const;
+
+function startOf(level: string | undefined, skip: boolean): Partial<ProfileInput> {
+  if (!START_LEVELS.some((l) => l === level)) return {};
+  return { startCefr: level, skipPlacement: skip };
+}
+
+/** Admin only: "Bắt đầu ở trình độ [..]" and "Bỏ qua bài xếp lớp". */
+function startFields(): { row: HTMLElement; level: HTMLSelectElement; skip: HTMLInputElement } {
+  const level = el("select", { name: "startCefr", "data-testid": "start-cefr" }, [
+    el("option", { value: "", text: "Để bài xếp lớp quyết định" }),
+    ...START_LEVELS.map((l) => el("option", { value: l, text: l })),
+  ]);
+  const skip = el("input", {
+    type: "checkbox",
+    name: "skipPlacement",
+    "data-testid": "skip-placement",
+  });
+  skip.checked = true;
+  const skipRow = el("label", { class: "field check" }, [
+    skip,
+    el("span", { text: "Bỏ qua bài xếp lớp" }),
+  ]);
+  skipRow.hidden = true;
+  level.addEventListener("change", () => {
+    skipRow.hidden = level.value === "";
+  });
+  const row = el("div", { class: "field admin-start" }, [
+    el("span", { class: "field-label", text: "Trình độ bắt đầu (admin)" }),
+    level,
+    skipRow,
+    el("span", {
+      class: "field-hint",
+      text: "Để thử Emma dạy ở một trình độ. Bỏ qua bài xếp lớp: mọi kỹ năng bắt đầu ở trình độ này.",
+    }),
+  ]);
+  return { row, level, skip };
 }
 
 /** Levels a learner can aim for, with what each means. */
@@ -228,6 +272,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
   goal.value = "10";
   const target = goalFields("B1", 4);
   const commit = commitField(DEFAULT_COMMIT_DAYS);
+  const start = account().isAdmin ? startFields() : null;
   const problem = el("p", { class: "form-error", role: "alert" });
   problem.hidden = true;
   const submit = el("button", { class: "primary", type: "submit", text: "Tạo hồ sơ" });
@@ -245,6 +290,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
     target.row,
     field("Mỗi ngày", goal),
     commit.row,
+    ...(start ? [start.row] : []),
     problem,
     el("div", { class: "form-actions" }, buttons),
   ]);
@@ -259,6 +305,8 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
       goalCefr: target.level.value,
       goalMonths: target.months.value,
       commitDays: commit.select.value,
+      startCefr: start?.level.value,
+      skipPlacement: start?.skip.checked,
     });
     problem.hidden = result.ok;
     if (result.ok) on.onCreate(result.input);
