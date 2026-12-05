@@ -1,4 +1,4 @@
-.PHONY: setup dev start test test-models lint typecheck fake
+.PHONY: setup dev start speech test test-models lint typecheck fake
 
 setup:            ## install Python + web deps and pre-download models
 	cd server && uv sync
@@ -10,6 +10,9 @@ dev:              ## server + Vite dev UI, opens Chrome
 
 start:            ## build UI and serve everything from :8787
 	./scripts/dev.sh start
+
+speech:           ## the models alone, as a service on :8790 (the app uses it when TUTOR_SPEECH_URL=http://127.0.0.1:8790)
+	cd server && uv run --frozen python -m tutor.speech.main
 
 fake:             ## server with fake engines (no models, no Claude) for UI work
 	cd server && TUTOR_FAKE=1 uv run python -c "from tutor.config import Settings; from tutor.main import create_app; import uvicorn; uvicorn.run(create_app(Settings(_env_file=None, fake=True)), host='127.0.0.1', port=8787)"

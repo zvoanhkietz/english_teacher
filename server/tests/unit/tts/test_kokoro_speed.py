@@ -4,7 +4,7 @@ reading: the audio is made longer, and only what is left after that becomes a pa
 
 import pytest
 
-from tutor.tts.kokoro_engine import (
+from tutor.speech.engines.kokoro import (
     MAX_STRETCH,
     MIN_SPEED,
     kokoro_speed,

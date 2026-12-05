@@ -9,8 +9,8 @@ import {
   busyTitle,
   ConnectionBanner,
   isBusy,
-  OFFLINE_TEXT,
   LESSON_WAITS_TEXT,
+  OFFLINE_TEXT,
   paintBanner,
   showNotice,
 } from "../../src/ui/connection";
@@ -149,6 +149,15 @@ describe("a lesson that cannot start", () => {
     expect(busyText("server_busy", null)).toContain("Emma đang bận");
     expect(busyText("lesson_busy", " Đang học ở iPhone. ")).toBe("Đang học ở iPhone.");
     expect(busyTitle("lesson_busy")).toBe("Đang học ở thiết bị khác");
+  });
+
+  it("also while Emma's ears and voice are restarting: try again in half a minute", () => {
+    expect(isBusy("speech_starting")).toBe(true);
+    expect(busyTitle("speech_starting")).toBe("Emma đang khởi động lại");
+    expect(busyText("speech_starting", null)).toContain("nửa phút");
+    expect(busyText("speech_starting", "Emma đang khởi động lại, bạn thử lại sau nhé.")).toBe(
+      "Emma đang khởi động lại, bạn thử lại sau nhé.",
+    );
   });
 
   it("also when the learner may not start yet: no course, no placement, no chat time left", () => {

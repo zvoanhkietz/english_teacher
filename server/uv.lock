@@ -2739,34 +2739,39 @@ dependencies = [
     { name = "claude-agent-sdk" },
     { name = "en-core-web-sm" },
     { name = "fastapi" },
-    { name = "huggingface-hub" },
-    { name = "kokoro" },
-    { name = "misaki", extra = ["en"] },
-    { name = "mlx", extra = ["cuda13"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "mlx-whisper" },
+    { name = "httpx" },
+    { name = "misaki" },
+    { name = "num2words" },
     { name = "numpy" },
-    { name = "onnxruntime" },
     { name = "pip" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "soundfile" },
     { name = "soxr" },
+    { name = "spacy" },
     { name = "structlog" },
-    { name = "transformers" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "vieneu" },
     { name = "wordfreq" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
     { name = "ruff" },
+]
+speech = [
+    { name = "huggingface-hub" },
+    { name = "kokoro" },
+    { name = "misaki", extra = ["en"] },
+    { name = "mlx", extra = ["cuda13"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "mlx-whisper" },
+    { name = "onnxruntime" },
+    { name = "transformers" },
+    { name = "vieneu" },
 ]
 
 [package.metadata]
@@ -2775,34 +2780,39 @@ requires-dist = [
     { name = "claude-agent-sdk", specifier = ">=0.2" },
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "huggingface-hub", specifier = ">=0.26" },
-    { name = "kokoro", specifier = ">=0.9.4" },
-    { name = "misaki", extras = ["en"], specifier = ">=0.9.4" },
-    { name = "mlx", extras = ["cuda13"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=0.32.5" },
-    { name = "mlx-whisper", specifier = ">=0.4.3" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "misaki", specifier = ">=0.9.4" },
+    { name = "num2words", specifier = ">=0.5" },
     { name = "numpy", specifier = ">=1.26,<2.3" },
-    { name = "onnxruntime", specifier = ">=1.20" },
     { name = "pip" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "soxr", specifier = ">=0.5" },
+    { name = "spacy", specifier = ">=3.8" },
     { name = "structlog", specifier = ">=24.4" },
-    { name = "transformers", specifier = ">=4.46" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
-    { name = "vieneu", specifier = ">=3.8" },
     { name = "wordfreq", specifier = ">=3.1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28" },
     { name = "mypy", specifier = ">=1.13" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "pytest-cov", specifier = ">=6.0" },
     { name = "ruff", specifier = ">=0.8" },
+]
+speech = [
+    { name = "huggingface-hub", specifier = ">=0.26" },
+    { name = "kokoro", specifier = ">=0.9.4" },
+    { name = "misaki", extras = ["en"], specifier = ">=0.9.4" },
+    { name = "mlx", extras = ["cuda13"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = ">=0.32.5" },
+    { name = "mlx-whisper", specifier = ">=0.4.3" },
+    { name = "onnxruntime", specifier = ">=1.20" },
+    { name = "transformers", specifier = ">=4.46" },
+    { name = "vieneu", specifier = ">=3.8" },
 ]
 
 [[package]]

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from tutor.audio.whisper_single_pass import has_vietnamese_diacritics
+from tutor.audio.transcript import has_vietnamese_diacritics
 
 # "…", “…”, or '…' (a quote not inside a word, so I've / don't stay intact)
 _QUOTED = re.compile(r"\"([^\"]+)\"|“([^”]+)”|(?<!\w)'(.+?)'(?!\w)")

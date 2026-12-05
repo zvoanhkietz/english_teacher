@@ -17,6 +17,8 @@ LESSON_BUSY_VI = (
     "Các trang khác vẫn dùng bình thường."
 )
 SERVER_BUSY_VI = "Emma đang bận dạy học viên khác. Bạn thử lại sau ít phút nhé."
+# the speech service (her ears and her voice) is restarting, e.g. just deployed: main.py LessonGate
+SPEECH_STARTING_VI = "Emma đang khởi động lại, bạn thử lại sau khoảng nửa phút nhé."
 
 
 @dataclass

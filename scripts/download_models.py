@@ -9,11 +9,11 @@ import sys
 
 from huggingface_hub import hf_hub_download, snapshot_download
 
-from tutor.config import Settings
+from tutor.speech.settings import SpeechSettings
 
 
 def main() -> int:
-    s = Settings(_env_file=None)
+    s = SpeechSettings(_env_file=None)
     print(f"whisper: {snapshot_download(s.stt_repo)}")
     print(f"smart-turn: {hf_hub_download(s.smart_turn_repo, s.smart_turn_file)}")
     kokoro_files = ["*.json", "*.pth", f"voices/{s.voice_en}.pt"]

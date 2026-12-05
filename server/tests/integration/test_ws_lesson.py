@@ -96,7 +96,7 @@ def utterance(uid="u1", seconds=1.5):
 
 
 def test_health(client):
-    assert client.get("/health").json() == {"status": "ok", "lessons": 0}
+    assert client.get("/health").json() == {"status": "ok", "lessons": 0, "speech": "ok"}
 
 
 class _InLesson:
@@ -107,7 +107,7 @@ def test_health_counts_the_lessons_going_on_so_a_deploy_can_wait(client):
     conn = _InLesson()
     client.app.state.live.join("lan@example.com", conn)
     try:
-        assert client.get("/health").json() == {"status": "ok", "lessons": 1}
+        assert client.get("/health").json() == {"status": "ok", "lessons": 1, "speech": "ok"}
     finally:
         client.app.state.live.leave(conn)
     assert client.get("/health").json()["lessons"] == 0

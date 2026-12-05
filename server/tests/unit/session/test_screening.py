@@ -3,7 +3,7 @@ import wave
 import numpy as np
 
 from tutor.audio.stt import drop_reason, postprocess
-from tutor.audio.whisper_single_pass import RawTranscript, RawWord
+from tutor.audio.transcript import RawTranscript, RawWord
 from tutor.session.screening import is_backchannel, is_echo, is_unclear, save_wav
 
 

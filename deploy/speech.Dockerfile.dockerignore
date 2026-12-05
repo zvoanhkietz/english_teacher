@@ -1,0 +1,28 @@
+# What the speech image is made of. First everything is left out, then each line `!path` gives a
+# folder or a file back, and a plain `path` after that takes one out again. Paths only, no
+# patterns (but the last line): scripts/windows/emma-deploy.ps1 reads these lines to tell whether
+# a commit changed the speech service, and server/tests/unit/test_service_boundaries.py checks
+# that the service imports nothing that is not listed here.
+# The files outside server/src/tutor/speech are shared with the app: changing one restarts both.
+*
+!server/pyproject.toml
+!server/uv.lock
+!server/src/tutor/__init__.py
+!server/src/tutor/errors.py
+!server/src/tutor/logging_setup.py
+!server/src/tutor/threading_utils.py
+!server/src/tutor/audio/__init__.py
+!server/src/tutor/audio/pcm.py
+!server/src/tutor/audio/pron_engine.py
+!server/src/tutor/audio/pronunciation.py
+!server/src/tutor/audio/stt.py
+!server/src/tutor/audio/transcript.py
+!server/src/tutor/audio/turn_detector.py
+!server/src/tutor/tts/__init__.py
+!server/src/tutor/tts/base.py
+!server/src/tutor/tts/level.py
+!server/src/tutor/tts/stretch.py
+!server/src/tutor/speech
+!scripts/download_models.py
+!deploy/speech-entrypoint.sh
+**/__pycache__

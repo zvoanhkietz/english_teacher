@@ -1,0 +1,16 @@
+# What the app image is made of (the same few rules as deploy/speech.Dockerfile.dockerignore:
+# `!path` gives a folder or a file, a plain `path` after it takes one out, no patterns but the
+# last line). Tests, the web app and documents are not in it: a commit that only changes those
+# does not restart the app (scripts/windows/emma-deploy.ps1).
+*
+!server/pyproject.toml
+!server/uv.lock
+!server/src
+# of tutor/speech the app only reads the contract and the settings (wire.py, settings.py): the
+# rest is the speech service's own, and changing it must not restart the app
+server/src/tutor/speech/engines
+server/src/tutor/speech/local.py
+server/src/tutor/speech/server.py
+server/src/tutor/speech/main.py
+server/src/tutor/speech/gpu_memory.py
+**/__pycache__

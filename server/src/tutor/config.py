@@ -6,14 +6,16 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from tutor.speech.settings import SpeechSettings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # The app only answers its own Mac: requests must name one of these hosts.
 ALLOWED_HOSTS = ("127.0.0.1", "localhost")
 
 
-class Settings(BaseSettings):
+class Settings(SpeechSettings):
     model_config = SettingsConfigDict(env_prefix="TUTOR_", extra="ignore", frozen=True)
 
     host: str = "127.0.0.1"
@@ -63,6 +65,12 @@ class Settings(BaseSettings):
     # 0: it ends at once, as before
     reconnect_grace_s: float = Field(default=90.0, ge=0, le=600)
     admin_emails: tuple[str, ...] = ()  # the accounts that may open the admin page
+    # the speech service (tutor/speech: Whisper, Smart Turn, the two voices, pronunciation) this
+    # app asks, e.g. "http://speech:8790" (compose.emma.yaml). Unset: the models are loaded in
+    # this very process, as on the Mac
+    speech_url: str | None = None
+    # how long one answer of the speech service is waited for (its first byte, for her voice)
+    speech_timeout_s: float = Field(default=20.0, gt=0, le=120)
 
     # Claude
     # Measured 2026-11-30 with the teacher prompt: claude-sonnet-5 without thinking = 0.68 s to
@@ -82,40 +90,12 @@ class Settings(BaseSettings):
     eval_min_turns: int = 5
     eval_min_seconds: float = 90.0
 
-    # speech
-    stt_repo: str = "mlx-community/whisper-large-v3-turbo"
-    smart_turn_repo: str = "pipecat-ai/smart-turn-v3"
-    smart_turn_file: str = "smart-turn-v3.2-cpu.onnx"
-    # Chosen by ear on 2026-12-04 from every Kokoro US voice at its own pitch and +2: af_bella
-    # raised a little (the earlier af_heart +4 sounded shrill, "chói tai"); and from every VieNeu
-    # female voice at +0/+1/+2: Ngọc Linh +2, which also speaks ~12% quicker (tts/vieneu_engine).
-    voice_en: str = "af_bella"
-    voice_en_pitch_semitones: float = 2.0
-    # how much longer her English may be made after it is read, for the slowness a beginner's
-    # pace asks for (tts/stretch.py); 1.0 turns it off and gives a pause after the sentence
-    voice_en_max_stretch: float = Field(default=1.3, ge=1.0, le=1.6)
-    voice_vi: str = "Ngọc Linh"
-    voice_vi_pitch_semitones: float = 2.0
-    # how much louder each voice is sent (dB; tts/level.py): learners on phones found her quiet
-    # at full volume; English was 5 dB softer than Vietnamese (measured 2026-12-05)
-    voice_en_gain_db: float = Field(default=6.0, ge=-12.0, le=12.0)
-    voice_vi_gain_db: float = Field(default=2.0, ge=-12.0, le=12.0)
+    # speech: the models, voices and Whisper's noise limits are in speech/settings.py
     # quoted English inside her Vietnamese is said by the English voice (tts/voices.py)
     english_in_vi_voice: bool = True
-    # pronunciation scoring of practice sentences (a phoneme recogniser, ~1.3 GB of memory)
-    pronunciation: bool = True
-    pron_repo: str = "facebook/wav2vec2-lv-60-espeak-cv-ft"
 
     # local lesson journal (text only, no audio/images) for reviewing and tuning lessons
     journal_dir: Path | None = PROJECT_ROOT / "data" / "logs"
-    # the server log also to this file (rotated, tutor/logging_setup.py); unset: stdout only.
-    # compose.emma.yaml sets it: a container's stdout is gone after each deploy
-    log_file: Path | None = None
-    # GPU memory (tutor/gpu_memory.py): cap on the buffers MLX keeps cached, in MB (unset: no
-    # cap, as on the Mac; compose.emma.yaml sets 256 for the 8 GB card), and how often the card's
-    # memory is logged while lessons go on (0: never)
-    mlx_cache_mb: int | None = Field(default=None, ge=0)
-    gpu_log_every_s: float = Field(default=60.0, ge=0)
     # learner utterances as WAV on this Mac, to debug turn-taking (set empty to disable)
     debug_audio_dir: Path | None = PROJECT_ROOT / "data" / "debug" / "utterances"
     tts_sample_rate: int = 24000
@@ -141,8 +121,6 @@ class Settings(BaseSettings):
     # and per day (learner/access.py). Off for the fake-engine browser tests.
     live_needs_course: bool = True
     min_utterance_s: float = 0.3
-    no_speech_drop: float = 0.6
-    compression_ratio_drop: float = 2.4
     short_turn_words: int = 3
     short_turn_wait_s: float = 1.5
     unfinished_wait_s: float = 2.5

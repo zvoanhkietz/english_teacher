@@ -23,11 +23,12 @@ from tutor.api.router import router as api_router
 from tutor.api.schemas import failed
 from tutor.api.speak import router as speak_router
 from tutor.api.web_files import WebFiles
-from tutor.audio.pron_engine import Wav2VecPronScorer
+from tutor.audio.pron_engine import PronScorer
+from tutor.audio.stt import SttEngine
+from tutor.audio.turn_detector import TurnDetector
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
 from tutor.direct_link import DirectLink, DownRoad, quiet_relay_timeouts
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
-from tutor.gpu_memory import limit_mlx_cache, log_while_teaching
 from tutor.keep_alive import CLOSE_SILENT, Heard, keep_alive
 from tutor.learner.access import NO_COURSE, AccessService, Admission
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
@@ -63,13 +64,16 @@ from tutor.protocol import (
     decode_binary,
     parse_client_json,
 )
+from tutor.remote_speech import RemotePron, RemoteStt, RemoteTts, RemoteTurn, SpeechClient
 from tutor.session.journal import FileJournal
-from tutor.session.live import LESSON_BUSY_VI, SERVER_BUSY_VI, LiveLessons
+from tutor.session.live import LESSON_BUSY_VI, SERVER_BUSY_VI, SPEECH_STARTING_VI, LiveLessons
 from tutor.session.orchestrator import Engines, Orchestrator
 from tutor.session.parking import ParkedLessons
 from tutor.session.screening import prune_debug_audio
 from tutor.session.state import TurnRules
 from tutor.store.db import Database
+from tutor.tts.base import TtsEngine
+from tutor.tts.router import TtsRouter
 from tutor.turn import CloudflareTurn, IceServer, NoTurn
 
 log = structlog.get_logger(__name__)
@@ -124,30 +128,41 @@ def prompt_features(settings: Settings) -> frozenset[Feature]:
 
 
 def build_real_engines(settings: Settings) -> Engines:
-    from tutor.audio.stt import MlxWhisperStt
-    from tutor.audio.turn_detector import SmartTurnDetector
+    """The models loaded in this very process (the Mac; no speech service to ask)."""
+    try:
+        from tutor.speech.local import build_local_engines
+
+        speech = build_local_engines(settings)
+    except ImportError as exc:
+        # the app's image holds no model library (deploy/app.Dockerfile): it must be told
+        # where the speech service is
+        raise RuntimeError(
+            "the models are not installed here: set TUTOR_SPEECH_URL to the speech service, "
+            "or install the `speech` dependency group"
+        ) from exc
+    return _engines(settings, speech.stt, speech.turn, speech.en, speech.vi, speech.pron)
+
+
+def build_remote_engines(settings: Settings, client: SpeechClient) -> Engines:
+    """The models live in the speech service (settings.speech_url): nothing is loaded here, so
+    this app starts in a second and restarts without her ears and voice being loaded again."""
+    pron = RemotePron(client) if settings.pronunciation else None
+    en, vi = RemoteTts(client, "en"), RemoteTts(client, "vi")
+    return _engines(settings, RemoteStt(client), RemoteTurn(client), en, vi, pron)
+
+
+def _engines(
+    settings: Settings,
+    stt: SttEngine,
+    turn: TurnDetector,
+    en: TtsEngine,
+    vi: TtsEngine,
+    pron: PronScorer | None,
+) -> Engines:
+    """What a lesson works with: the speech engines (here or in the speech service) and Claude."""
     from tutor.llm.claude_session import ClaudeConfig, ClaudeLlmSession
     from tutor.llm.prompts import LessonKind, build_system_prompt
-    from tutor.tts.kokoro_engine import KokoroEngine
-    from tutor.tts.router import TtsRouter
-    from tutor.tts.vieneu_engine import VieneuEngine
 
-    limit_mlx_cache(settings.mlx_cache_mb)  # before Whisper loads: its warm-up fills the cache
-    stt = MlxWhisperStt(settings.stt_repo, settings.no_speech_drop, settings.compression_ratio_drop)
-    turn = SmartTurnDetector(settings.smart_turn_repo, settings.smart_turn_file)
-    en = KokoroEngine(
-        settings.voice_en,
-        settings.voice_en_pitch_semitones,
-        settings.voice_en_max_stretch,
-        settings.voice_en_gain_db,
-    )
-    vi = VieneuEngine(
-        settings.voice_vi, settings.voice_vi_pitch_semitones, settings.voice_vi_gain_db
-    )
-    pron = _pron_scorer(settings)
-    for engine in (stt, turn, en, vi, pron):  # loaders run in parallel on their own threads
-        if engine is not None:
-            engine.wait_loaded()
     token = settings.claude_oauth_token.get_secret_value() if settings.claude_oauth_token else None
     features = prompt_features(settings)
 
@@ -167,12 +182,6 @@ def build_real_engines(settings: Settings) -> Engines:
     return Engines(stt, turn, tts, teacher, pron, llm_for=teacher)
 
 
-def _pron_scorer(settings: Settings) -> Wav2VecPronScorer | None:
-    if not settings.pronunciation:
-        return None
-    return Wav2VecPronScorer(settings.pron_repo)
-
-
 def build_fake_engines(settings: Settings) -> Engines:
     from tutor.fakes import (
         FAKE_RATE,
@@ -182,7 +191,6 @@ def build_fake_engines(settings: Settings) -> Engines:
         FakeTts,
         FakeTurnDetector,
     )
-    from tutor.tts.router import TtsRouter
 
     tts = TtsRouter(FakeTts(), FakeTts(), FAKE_RATE)
     pron = FakePronScorer() if settings.pronunciation else None
@@ -222,6 +230,14 @@ def create_app(
     analyst_factory: Callable[[Settings], AskJson | None] = build_analyst,
 ) -> FastAPI:
     factory = engines_factory or (build_fake_engines if settings.fake else build_real_engines)
+    # the speech service this app asks, when one is set and the engines are not given or fake
+    speech: SpeechClient | None = None
+    if engines_factory is None and not settings.fake and settings.speech_url:
+        speech = SpeechClient(settings.speech_url, settings.speech_timeout_s)
+        client = speech
+
+        def factory(s: Settings) -> Engines:
+            return build_remote_engines(s, client)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -254,19 +270,20 @@ def create_app(
         if pruned:
             log.info("app.debug_audio_pruned", files=pruned)
         app.state.learner = learner
-        log.info("app.loading_models", fake=settings.fake)
+        log.info("app.loading_models", fake=settings.fake, remote=speech is not None)
         app.state.engines = await asyncio.to_thread(factory, settings)
+        watch = None
+        if speech is not None:  # it may still be loading, or come and go: the app runs anyway
+            await speech.check()
+            watch = asyncio.create_task(speech.watch())
         log.info("app.ready", url=f"http://{settings.host}:{settings.port}")
-        gpu_log = None
-        if not settings.fake and settings.gpu_log_every_s:
-            gpu_log = asyncio.create_task(
-                log_while_teaching(app.state.live.lessons_now, settings.gpu_log_every_s)
-            )
         try:
             yield
         finally:
-            if gpu_log is not None:
-                gpu_log.cancel()
+            if watch is not None:
+                watch.cancel()
+            if speech is not None:
+                await speech.aclose()
             await app.state.parked.close_all()  # lessons waiting for their device are saved
             await learner.aclose()
             db.close()
@@ -277,6 +294,7 @@ def create_app(
     app.state.live = LiveLessons(settings.max_live_lessons)
     app.state.parked = ParkedLessons[Orchestrator](settings.reconnect_grace_s)
     app.state.serving = {}  # account -> its open sockets (main._serving)
+    app.state.speech = speech  # None: the models are in this process, ready once it serves
     turn_token = settings.turn_key_token.get_secret_value() if settings.turn_key_token else ""
     app.state.turn = (
         CloudflareTurn(settings.turn_key_id, turn_token, settings.turn_ttl_s)
@@ -291,8 +309,14 @@ def create_app(
 
     @app.get("/health")
     async def health() -> dict[str, str | int]:
-        # lessons: a deploy (scripts/windows/emma-deploy.ps1) waits for 0 before restarting
-        return {"status": "ok", "lessons": app.state.live.lessons_now()}
+        # lessons: a deploy (scripts/windows/emma-deploy.ps1) waits for 0 before restarting.
+        # speech: "ok", or "down" / "mismatch" while the speech service cannot be asked; the app
+        # itself is fine then (pages, dashboards), only a lesson cannot start
+        return {
+            "status": "ok",
+            "lessons": app.state.live.lessons_now(),
+            "speech": speech_state(app),
+        }
 
     @app.get("/token")
     async def token(request: Request) -> JSONResponse:
@@ -325,6 +349,11 @@ def create_app(
     if web_dist is not None and web_dist.exists():
         app.mount("/", WebFiles(directory=web_dist, html=True), name="web")
     return app
+
+
+def speech_state(app: FastAPI) -> str:
+    speech = app.state.speech
+    return "ok" if speech is None else str(speech.state)
 
 
 async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
@@ -510,6 +539,9 @@ class LessonGate:
         """Why this lesson may not start (None: it may). A free talk that may start gets its
         time limit set on the orchestrator."""
         settings: Settings = self._app.state.settings
+        if speech_state(self._app) != "ok":  # her ears and voice are restarting (a deploy)
+            log.info("ws.lesson_refused", reason="speech_starting")
+            return ErrorMsg(code="speech_starting", message_vi=SPEECH_STARTING_VI, recoverable=True)
         # a lesson of this account still waiting for a dropped device: they chose a new one
         await self._app.state.parked.finish(self._account.key)
         profile = None

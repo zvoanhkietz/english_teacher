@@ -7,7 +7,7 @@ import pytest
 
 from tutor.audio.pcm import concat, f32_from_bytes, pcm16_bytes, seconds
 from tutor.audio.stt import EMPTY, postprocess
-from tutor.audio.whisper_single_pass import (
+from tutor.audio.transcript import (
     RawTranscript,
     RawWord,
     has_vietnamese_diacritics,
@@ -31,9 +31,9 @@ from tutor.protocol import (
     parse_binary_header,
     parse_client_json,
 )
+from tutor.speech.engines.kokoro import word_timings
 from tutor.threading_utils import SingleThreadModel
 from tutor.tts.base import TtsChunk, stream_from_thread
-from tutor.tts.kokoro_engine import word_timings
 
 
 # ---------- pcm ----------

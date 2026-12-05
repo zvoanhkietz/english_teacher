@@ -16,7 +16,7 @@ import structlog
 
 from tutor.audio.pcm import Audio, pcm16_bytes
 from tutor.audio.stt import words_of
-from tutor.audio.whisper_single_pass import has_vietnamese_diacritics
+from tutor.audio.transcript import has_vietnamese_diacritics
 
 log = structlog.get_logger(__name__)
 

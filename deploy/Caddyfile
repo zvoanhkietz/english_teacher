@@ -1,0 +1,93 @@
+# Emma's front door (the `caddy` service of compose.emma.yaml). It almost never restarts, so what
+# it does itself keeps working while the app behind it is restarted:
+#   - the web app is served here, from the volume the `web` job publishes into (/srv/web);
+#   - everything else goes to the app (127.0.0.1:8787: the app lives in this network namespace).
+#     A request that arrives while the app restarts waits for it instead of failing;
+#   - the app down for longer: the resting page (deploy/offline.html), which reloads by itself.
+# No admin API and no reload: a change of this file recreates the container (emma-deploy.ps1).
+{
+	admin off
+}
+
+:80 {
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+
+	root * /srv/web
+
+	# The page itself is only handed out while the app answers: a learner who opens Emma while
+	# she is down gets the resting page, not a page that cannot sign in. The check waits a
+	# moment for an app that is restarting (a few seconds); longer than that is "down".
+	@document {
+		method GET HEAD
+		path / /index.html
+	}
+	handle @document {
+		reverse_proxy 127.0.0.1:8787 {
+			method GET
+			rewrite /health
+			header_up Host localhost:8787
+			lb_try_duration 10s
+			lb_try_interval 250ms
+
+			@up status 2xx
+			handle_response @up {
+				rewrite * /index.html
+				header Cache-Control no-cache
+				file_server
+			}
+			handle_response {
+				error "the app does not answer /health" 503
+			}
+		}
+	}
+
+	# The files of the web app. The same cache rules as the app gives them where it serves them
+	# itself (server/src/tutor/api/web_files.py): files under /assets carry their content's hash
+	# in their name and never change; the service worker and the manifest are always checked.
+	@webfile {
+		method GET HEAD
+		file
+	}
+	handle @webfile {
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@checked path *.html /sw.js /manifest.webmanifest
+		header @checked Cache-Control no-cache
+		file_server
+	}
+
+	# The API, the lesson socket, the admin pages. Only a connection the app did not take is
+	# tried again (nothing was sent yet), so a request is never done twice.
+	handle {
+		reverse_proxy 127.0.0.1:8787 {
+			header_up Host localhost:8787
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
+
+	handle_errors 502 503 504 {
+		@page {
+			method GET
+			header Accept *text/html*
+		}
+		handle @page {
+			root * /srv/offline
+			rewrite * /offline.html
+			header Cache-Control no-store
+			header Retry-After 20
+			file_server {
+				status 503
+			}
+		}
+		respond "Emma is not running" 503
+	}
+}

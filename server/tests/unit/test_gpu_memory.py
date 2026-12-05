@@ -1,4 +1,5 @@
-"""GPU memory: the MLX cache cap and the log of the card's memory during lessons (gpu_memory.py)."""
+"""GPU memory: the MLX cache cap and the log of the card's memory while the models are asked
+(speech/gpu_memory.py)."""
 
 import asyncio
 import sys
@@ -7,7 +8,7 @@ import types
 import pytest
 from structlog.testing import capture_logs
 
-from tutor import gpu_memory
+from tutor.speech import gpu_memory
 
 
 def fake_mlx(monkeypatch):

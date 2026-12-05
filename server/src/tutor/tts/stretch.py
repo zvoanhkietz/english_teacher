@@ -1,7 +1,7 @@
 """Speech made longer at the same pitch (WSOLA: waveform-similarity overlap-add).
 
 Kokoro cannot read slowly itself: below ~0.89x it drags long vowels into a metallic buzz
-(tts/kokoro_engine.py). So she reads at a speed that is clean, and the slowness a beginner
+(speech/engines/kokoro.py). So she reads at a speed that is clean, and the slowness a beginner
 needs is added here, to the finished audio: short frames of it are laid down a little further
 apart than they were cut, each one taken where it continues the last one best, so whole pitch
 periods repeat and the voice keeps its pitch and its sound. Nothing is done to the spectrum

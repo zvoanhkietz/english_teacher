@@ -1,8 +1,18 @@
-# Emma entirely in Docker, on a machine with an NVIDIA GPU (the Windows box, Docker Desktop on WSL2):
+# Emma entirely in Docker, on a machine with an NVIDIA GPU (the Windows box, Docker Desktop on WSL2).
+# Four things, so that a deploy only interrupts what changed (scripts/windows/emma-deploy.ps1):
+#   caddy   the front door: serves the web app from a volume, passes the rest to the app, and
+#           makes a request wait while the app restarts (deploy/Caddyfile). Almost never restarts.
+#   web     not a server: a job that copies the built web app into Caddy's volume and exits.
+#           A change of the web app restarts nothing.
+#   app     the API, the lessons, Claude, the database. No model: starts in a few seconds.
+#   speech  her ears and voice (Whisper, Smart Turn, the two voices, the pronunciation scorer) on
+#           the GPU. A minute to start, and it rarely changes.
+#
 #   http://localhost:8787 -> caddy (:80) -> app (127.0.0.1:8787, inside caddy's network)
+#                                           app -> http://speech:8790 (never published)
 #   tx.sefinv.app -> Cloudflare Access -> cloudflared -> http://web:80 (= caddy)   [profile: tunnel]
 # The app only listens on 127.0.0.1 and only answers Host localhost (tutor/config.py), so it lives
-# in Caddy's network namespace: Caddy reaches it there and rewrites Host. No code change needed.
+# in Caddy's network namespace: Caddy reaches it there and rewrites Host.
 # That way round on purpose: the app restarts often (deploys, crashes) and rejoins Caddy's network
 # each time; Caddy, which almost never restarts, keeps it. (The other way round, one restart of
 # the app left Caddy in a dead network and localhost:8787 stopped answering.)
@@ -10,7 +20,8 @@
 #   docker compose -f compose.emma.yaml up -d --build             # localhost only
 #   docker compose -f compose.emma.yaml --profile tunnel up -d    # + the domain (CF_DOMAIN_TOKEN)
 #   docker compose -f compose.emma.yaml down                      # stop; NEVER add -v (deletes data)
-# scripts/windows/emma-deploy.ps1 rebuilds and restarts the app when main moves.
+# A second copy next to the running one, to try a branch (other volumes, other port):
+#   EMMA_PORT=8788 docker compose -p emma-next -f compose.emma.yaml up -d --build
 name: emma
 
 services:
@@ -22,37 +33,51 @@ services:
         target: /etc/caddy/Caddyfile
       - source: offline
         target: /srv/offline/offline.html
+    volumes:
+      - web-dist:/srv/web:ro         # the web app, published by the `web` job
     ports:
-      - "127.0.0.1:8787:80"          # this machine only
+      - "127.0.0.1:${EMMA_PORT:-8787}:80"   # this machine only
     networks:
       default:
         aliases: [web]               # the Cloudflare dashboard routes the domain to http://web:80
     restart: unless-stopped
 
-  app:
+  web:
     build:
       context: .
-      dockerfile: Dockerfile.emma
-    image: emma-app
-    network_mode: "service:caddy"
-    depends_on: [caddy]
-    env_file: .env
-    environment:
-      TUTOR_LOG_FILE: /app/data/server.log   # outlives the container, unlike `docker logs`
-      # the 8 GB card was at 7.9 GB in one lesson: cap MLX's cache, let torch release segments
-      # (6.6 -> 5.7 GB over 20 turns, same speed; tutor/gpu_memory.py)
-      TUTOR_MLX_CACHE_MB: "256"
-      # lessons with Emma at the same time (one per account; the Mac keeps 2). 4 was judged safe
-      # on this card from the measurements of 2026-12-05; gpu.memory in the log tells how it fares
-      TUTOR_MAX_LIVE_LESSONS: "4"
-      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      dockerfile: deploy/web.Dockerfile
+    image: emma-web
+    # no network: it only copies files. (And it must never answer to the name `web` on the
+    # compose network: that name is Caddy's alias, where the domain is routed.)
+    network_mode: none
     volumes:
-      - emma-data:/app/data          # tutor.db, Claude's working dir, lesson logs
+      - web-dist:/srv/web
+    restart: "no"                    # runs once per `up`, then exits with 0
+
+  speech:
+    build:
+      context: .
+      dockerfile: deploy/speech.Dockerfile
+    image: emma-speech
+    env_file: .env                   # HF_TOKEN and the voice settings (TUTOR_VOICE_*, ...)
+    environment:
+      TUTOR_SPEECH_HOST: 0.0.0.0     # reachable from the app on the compose network; no port is published
+      TUTOR_LOG_FILE: /app/data/speech.log   # outlives the container, unlike `docker logs`
+      # the 8 GB card was at 7.9 GB in one lesson: cap MLX's cache, let torch release segments
+      # (6.6 -> 5.7 GB over 20 turns, same speed; tutor/speech/gpu_memory.py)
+      TUTOR_MLX_CACHE_MB: "256"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+      # .env is the app's too: what this service has no use for is emptied here
+      CLAUDE_CODE_OAUTH_TOKEN: ""
+      CF_API_TOKEN: ""
+      CF_DOMAIN_TOKEN: ""
+      TUTOR_TURN_KEY_ID: ""
+      TUTOR_TURN_KEY_TOKEN: ""
+    volumes:
+      - emma-data:/app/data          # its log, next to the app's
       - hf-cache:/hf                 # the models (several GB), fetched once
-      - claude-home:/root/.claude    # Claude Code's own state
-      - ./.git:/app/.git:ro          # the commit log (learner/code_links.py)
-    init: true                       # tini as PID 1: reaps Claude Code's children, passes signals
-    stop_grace_period: 30s           # time to close lessons and the database before a kill
+    init: true
+    stop_grace_period: 30s
     deploy:
       resources:
         reservations:
@@ -60,6 +85,36 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: deploy/app.Dockerfile
+    image: emma-app
+    network_mode: "service:caddy"
+    # the app does not wait for the speech service to be ready: it starts in seconds, serves
+    # everything but lessons meanwhile, and says "Emma is starting" to who asks for one
+    depends_on:
+      caddy:
+        condition: service_started
+      speech:
+        condition: service_started
+      web:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      TUTOR_SPEECH_URL: http://speech:8790
+      TUTOR_LOG_FILE: /app/data/server.log   # outlives the container, unlike `docker logs`
+      # lessons with Emma at the same time (one per account; the Mac keeps 2). 4 was judged safe
+      # on this card from the measurements of 2026-12-05; gpu.memory in speech.log tells how it fares
+      TUTOR_MAX_LIVE_LESSONS: "4"
+    volumes:
+      - emma-data:/app/data          # tutor.db, Claude's working dir, lesson logs
+      - claude-home:/root/.claude    # Claude Code's own state
+      - ./.git:/app/.git:ro          # the commit log (learner/code_links.py)
+    init: true                       # tini as PID 1: reaps Claude Code's children, passes signals
+    stop_grace_period: 30s           # time to close lessons and the database before a kill
     restart: unless-stopped
 
   cloudflared:
@@ -76,42 +131,10 @@ volumes:
   emma-data:
   hf-cache:
   claude-home:
+  web-dist:
 
 configs:
   offline:
     file: ./deploy/offline.html
   caddyfile:
-    content: |
-      {
-        admin off
-      }
-      :80 {
-        log {
-          format filter {
-            wrap json
-            fields {
-              request>headers delete
-              resp_headers delete
-            }
-          }
-        }
-        reverse_proxy 127.0.0.1:8787 {
-          header_up Host localhost:8787
-        }
-        handle_errors 502 503 504 {
-          @page {
-            method GET
-            header Accept *text/html*
-          }
-          handle @page {
-            root * /srv/offline
-            rewrite * /offline.html
-            header Cache-Control no-store
-            header Retry-After 20
-            file_server {
-              status 503
-            }
-          }
-          respond "Emma is not running" 503
-        }
-      }
+    file: ./deploy/Caddyfile

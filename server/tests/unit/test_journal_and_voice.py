@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from tutor.session.journal import FileJournal, NullJournal
-from tutor.tts.kokoro_engine import pitch_ratio, raise_pitch, word_timings
+from tutor.speech.engines.kokoro import pitch_ratio, raise_pitch, word_timings
 
 
 def test_file_journal_writes_one_json_line_per_event(tmp_path):

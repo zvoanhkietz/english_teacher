@@ -13,20 +13,17 @@ dependencies = [
     "numpy>=1.26,<2.3",
     "soxr>=0.5",
     "soundfile>=0.12",
-    "mlx-whisper>=0.4.3",
-    # Linux has no Metal: MLX needs its CUDA backend there (the Docker image on the Windows GPU box)
-    "mlx[cuda13]>=0.32.5 ; platform_system == 'Linux' and platform_machine == 'x86_64'",
-    "onnxruntime>=1.20",
-    "transformers>=4.46",
-    "kokoro>=0.9.4",
-    "misaki[en]>=0.9.4",
+    # the IPA of a word (learner/ipa.py): misaki without its [en] extra, which brings torch;
+    # what its English reader needs is named here instead
+    "misaki>=0.9.4",
+    "num2words>=0.5",
+    "spacy>=3.8",
     "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
     "pip",
-    "huggingface-hub>=0.26",
-    "vieneu>=3.8",
     "wordfreq>=3.1",
     "pyjwt[crypto]>=2.10",
     "aiortc>=1.14",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
@@ -34,10 +31,26 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6.0",
-    "httpx>=0.28",
     "ruff>=0.8",
     "mypy>=1.13",
 ]
+# The models (tutor/speech/engines): several GB of libraries that only the speech service needs.
+# Installed by default (the Mac loads the models in the app's own process); the app's image
+# leaves them out with `uv sync --no-group speech` (deploy/app.Dockerfile).
+speech = [
+    "mlx-whisper>=0.4.3",
+    # Linux has no Metal: MLX needs its CUDA backend there (the speech image on the Windows GPU box)
+    "mlx[cuda13]>=0.32.5 ; platform_system == 'Linux' and platform_machine == 'x86_64'",
+    "onnxruntime>=1.20",
+    "transformers>=4.46",
+    "kokoro>=0.9.4",
+    "misaki[en]>=0.9.4",
+    "huggingface-hub>=0.26",
+    "vieneu>=3.8",
+]
+
+[tool.uv]
+default-groups = ["dev", "speech"]
 
 [build-system]
 requires = ["hatchling"]
@@ -77,10 +90,9 @@ disallow_untyped_defs = false
 [tool.coverage.run]
 source = ["tutor"]
 omit = [
-    "*/tutor/audio/stt.py",
-    "*/tutor/audio/turn_detector.py",
-    "*/tutor/tts/kokoro_engine.py",
-    "*/tutor/tts/vieneu_engine.py",
+    # the model engines: run with real models only (tests/models, `make test-models`)
+    "*/tutor/speech/engines/*",
+    "*/tutor/speech/local.py",
     "*/tutor/llm/claude_session.py",
     "*/tutor/main.py",
 ]

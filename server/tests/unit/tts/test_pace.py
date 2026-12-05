@@ -52,7 +52,7 @@ def test_the_main_request_keeps_her_feeling_when_said_slower():
 
 def test_a_raised_vietnamese_voice_is_read_as_if_recorded_faster():
     # Ngọc Linh +2 (chosen by ear 2026-12-04): higher and ~12% quicker together, no artefacts
-    from tutor.tts.vieneu_engine import SOURCE_RATE, source_rate
+    from tutor.speech.engines.vieneu import SOURCE_RATE, source_rate
 
     assert source_rate(0.0) == SOURCE_RATE
     assert round(source_rate(2.0) / SOURCE_RATE, 3) == 1.122

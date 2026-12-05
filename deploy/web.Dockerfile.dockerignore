@@ -1,0 +1,14 @@
+# What the web image is made of (rules: deploy/speech.Dockerfile.dockerignore). What a checkout
+# builds or downloads for itself is left out: the image makes its own.
+*
+!web
+!deploy/web-publish.sh
+web/dist
+web/node_modules
+web/coverage
+web/test-results
+web/playwright-report
+web/public/vendor
+web/public/models
+web/public/live2d
+web/public/backgrounds/classroom.png
