@@ -55,6 +55,8 @@ GESTURES = (
     *("handup", "thumbdown", "side"),
 )
 
+ALERT_KINDS = ("harm", "abuse", "bullying", "danger")
+
 CONTROL_TAGS: dict[str, TagSpec] = {
     "mood": TagSpec(
         ("name",),
@@ -68,6 +70,8 @@ CONTROL_TAGS: dict[str, TagSpec] = {
     # the word the learner is guessing now (never spoken; helps speech recognition hear it)
     "word": TagSpec(("text",)),
     "note": TagSpec(("text",)),  # a lasting fact about the learner, kept for later lessons
+    # a sign of danger (prompts.py SAFETY): the admin is told at once (learner/feedback_service.py)
+    "alert": TagSpec(("kind",), (("kind", ALERT_KINDS),)),
     # one finished challenge round; the app computes its points (learner/challenges.py)
     "round": TagSpec(("kind",), (("kind", ("vocab", "quick", "question", "story", "clarify")),)),
     "look": TagSpec(),

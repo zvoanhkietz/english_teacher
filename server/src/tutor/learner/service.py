@@ -45,6 +45,7 @@ from tutor.learner.memory import (
     MAX_RECAPS,
     MAX_RECURRING,
     build_profile_text,
+    is_sensitive_note,
     skills_line,
 )
 from tutor.learner.missions import DailyHints, Mission
@@ -644,6 +645,7 @@ class _Active:
     pron_pending: PronAttempt | None = None
     last_said: str = ""  # the learner's latest turn (a story part is scored on it)
     ai_usage: Usage = field(default_factory=Usage)  # what Claude used for Emma's turns so far
+    alerted: set[str] = field(default_factory=set)  # kinds of safety alert already sent
 
     def next_seq(self) -> int:
         self.seq += 1
@@ -896,10 +898,26 @@ class ServiceRecorder:
         fact = " ".join(text.split())[:MAX_NOTE_CHARS]
         if active is None or not fact:
             return
+        if is_sensitive_note(fact):
+            log.info("memory.note_dropped", reason="sensitive")  # not the note: it is theirs
+            return
         lesson = active.lesson
         created = self._service.clock().isoformat()
         active.queue.put_nowait(
             lambda: self._service.lessons.add_fact(lesson.profile_id, lesson.id, fact, created)
+        )
+
+    def alert(self, kind: str, why_vi: str) -> None:
+        """A sign of danger: on the admin's list at once, not after the lesson's grading."""
+        active = self._active
+        feedback = self._service.feedback
+        if active is None or feedback is None or kind in active.alerted:
+            return
+        active.alerted.add(kind)
+        lesson = active.lesson
+        log.warning("safety.alert", kind=kind, lesson=lesson.id)  # no words: they are the learner's
+        active.queue.put_nowait(
+            lambda: feedback.safety_alert(lesson.id, lesson.profile_id, kind, why_vi)
         )
 
     def event(self, kind: str) -> None:

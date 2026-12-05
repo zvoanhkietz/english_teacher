@@ -411,3 +411,30 @@ def test_a_dismissed_suggestion_leaves_the_note_open(client, token):
     before = len(feedback.analyst.calls)
     client.portal.call(feedback.sync_code, git)
     assert len(feedback.analyst.calls) == before + 1
+
+
+def test_a_sign_of_danger_reaches_the_admin_at_once_and_once_per_kind(client, token):
+    """Emma's <alert> (llm/prompts.py SAFETY): on the admin's list during the lesson, marked as
+    hers, with her neutral line and never the learner's words."""
+    lan = as_user(token, "lan@example.com")
+    pid = client.post("/api/profiles", json={"name": "Lan"}, headers=lan).json()["data"]["id"]
+    recorder = client.app.state.learner.recorder()
+
+    async def lesson():
+        await recorder.begin(pid, None)
+        recorder.alert("bullying", "Bé kể bị bạn ở trường trêu chọc.")
+        recorder.alert("bullying", "again, same kind")
+        recorder.alert("harm", "")
+        await recorder.finish()
+
+    client.portal.call(lesson)
+    admin = as_user(token, ADMIN)
+    items = client.get("/api/admin/overview", headers=admin).json()["data"]["items"]
+    safety = sorted((i for i in items if i["area"] == "safety"), key=lambda i: i["textVi"])
+    assert [i["textVi"] for i in safety] == [
+        "[An toàn] bị bắt nạt: Bé kể bị bạn ở trường trêu chọc.",
+        "[An toàn] muốn tự làm hại mình: Emma đã dừng bài.",
+    ]
+    assert {(i["source"], i["kind"], i["profileName"], i["quote"]) for i in safety} == {
+        ("emma", "problem", "Lan", "")
+    }

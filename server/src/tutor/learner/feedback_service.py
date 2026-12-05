@@ -222,6 +222,16 @@ def group(items: tuple[FeedbackRow, ...]) -> tuple[Group, ...]:
     return tuple(sorted(groups, key=lambda g: (-g.open, -g.count, g.kind, g.area)))
 
 
+# a sign of danger Emma heard in a lesson (tutor_script.ALERT_KINDS), as the admin reads it
+SAFETY_AREA = "safety"
+SAFETY_LABELS = {
+    "harm": "muốn tự làm hại mình",
+    "abuse": "bị người khác làm hại",
+    "bullying": "bị bắt nạt",
+    "danger": "đang gặp nguy hiểm",
+}
+
+
 class FeedbackService:
     def __init__(
         self,
@@ -255,6 +265,14 @@ class FeedbackService:
             at = self._clock().isoformat()
             await self._usage.record(purpose, reply.usage, at, profile, lesson)
         return reply.data
+
+    async def safety_alert(self, lesson_id: str, profile_id: str, kind: str, why_vi: str) -> None:
+        """Emma heard a sign of danger (llm/prompts.py SAFETY): an item on the admin's list now,
+        marked so it stands out from the grader's notes. The learner's words stay in the lesson."""
+        label = SAFETY_LABELS.get(kind, kind)
+        text = f"[An toàn] {label}: " + (" ".join(why_vi.split())[:300] or "Emma đã dừng bài.")
+        item = NewFeedback(lesson_id, profile_id, "problem", SAFETY_AREA, text, "", "emma")
+        await self._repo.add((item,), self._clock().isoformat())
 
     def _since(self, days: int) -> str:
         return (self._clock() - timedelta(days=days)).isoformat()

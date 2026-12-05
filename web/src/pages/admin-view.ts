@@ -236,6 +236,12 @@ function solvedText(item: FeedbackItem, now: Date): string {
   return ["Đã sửa", when, what].filter(Boolean).join(" · ");
 }
 
+const SOURCE_LABEL: Record<FeedbackItem["source"], string> = {
+  grader: "từ bài chấm",
+  rating: "từ đánh giá thấp",
+  emma: "Emma báo ngay trong buổi học",
+};
+
 function itemRow(item: FeedbackItem, now: Date, base: string | null): ItemRow {
   const look = KIND_LOOK[item.kind];
   const open = item.status === "new" || item.status === "doing";
@@ -244,7 +250,7 @@ function itemRow(item: FeedbackItem, now: Date, base: string | null): ItemRow {
     kindLabel: look.label,
     tone: look.tone,
     when: item.at ? dateText(item.at, now) : "",
-    sourceLabel: item.source === "rating" ? "từ đánh giá thấp" : "từ bài chấm",
+    sourceLabel: SOURCE_LABEL[item.source],
     solvedText: solvedText(item, now),
     solvedBy: item.status === "done" ? commitLink(item.resolvedBy, base) : null,
     suggestion: open ? commitLink(item.suggestedBy, base) : null,

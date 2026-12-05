@@ -1159,6 +1159,8 @@ class Orchestrator:
             )
         elif control.name == "note":
             self._recorder.note(control.get("text"))
+        elif control.name == "alert":
+            self._recorder.alert(control.get("kind"), control.get("why_vi"))
         elif control.name == "round":
             self._expected = ()
             self._recorder.round(dict(control.attrs))

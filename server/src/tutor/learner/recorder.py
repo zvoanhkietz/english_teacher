@@ -90,6 +90,10 @@ class LessonRecorder(Protocol):
         """A lasting fact about the learner that the teacher wants to remember."""
         ...
 
+    def alert(self, kind: str, why_vi: str) -> None:
+        """A sign of danger in what the learner said (prompts.py SAFETY): tell the admin now."""
+        ...
+
     def event(self, kind: str) -> None: ...
 
     def level(self, cefr: str, confidence: float) -> None: ...
@@ -138,6 +142,9 @@ class NullRecorder:
         return None
 
     def note(self, text: str) -> None:
+        return None
+
+    def alert(self, kind: str, why_vi: str) -> None:
         return None
 
     def event(self, kind: str) -> None:

@@ -170,3 +170,11 @@ def test_the_main_request_is_marked():
     events = run(["Good. <as", "k>Where did he go?</ask> "])
     assert events[0] == Speech("en", "Good. ")
     assert events[1] == Speech("en", "Where did he go?", ask=True)
+
+
+def test_a_safety_alert_is_a_control_with_a_known_kind():
+    events = run(['Oh no. <alert kind="bullying" why_vi="Bé bị trêu."/>Tell me more?'])
+    assert Control("alert", (("kind", "bullying"), ("why_vi", "Bé bị trêu."))) in events
+    assert is_valid_control("alert", {"kind": "abuse"})
+    assert not is_valid_control("alert", {"kind": "gossip"})
+    assert not is_valid_control("alert", {})

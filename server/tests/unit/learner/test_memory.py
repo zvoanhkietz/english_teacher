@@ -1,7 +1,15 @@
 from datetime import date
 
+import pytest
+
 from tutor.learner.competency import SkillState
-from tutor.learner.memory import MAX_PROFILE_CHARS, build_profile_text, clip, skills_line
+from tutor.learner.memory import (
+    MAX_PROFILE_CHARS,
+    build_profile_text,
+    clip,
+    is_sensitive_note,
+    skills_line,
+)
 from tutor.learner.models import Profile, RecurringMistake
 from tutor.llm.message_builder import TurnContext, render_ctx
 
@@ -98,3 +106,34 @@ def test_the_skills_come_right_after_who_they_are():
     text = build_profile_text(KIET, skills="listening low A1")
     assert text.splitlines()[1] == "skills: listening low A1"
     assert "skills:" not in build_profile_text(KIET)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Minh is Buddhist and goes to the pagoda every Sunday with his mother.",
+        "Has a headache every day and takes medicine.",
+        "His father hits him when he is angry.",
+        "Is being bullied at school.",
+        "Parents are getting divorced.",
+        "Has a big debt from a loan.",
+        "Thinks about the election a lot.",
+    ],
+)
+def test_a_note_about_faith_health_politics_or_harm_is_sensitive(note):
+    assert is_sensitive_note(note)
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Daughter Helen is 8 and has five birds.",
+        "Software engineer who learns security to protect his company's servers.",
+        "Loves Spider-Man and Lego; has one sister.",
+        "Going to Da Lat with his family in January.",
+        "Plays Dota on his phone most nights.",
+        "Likes hip hop music and the beach.",
+    ],
+)
+def test_ordinary_facts_are_kept(note):
+    assert not is_sensitive_note(note)

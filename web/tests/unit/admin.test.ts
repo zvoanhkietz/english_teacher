@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type Digest,
   type FeedbackItem,
+  itemSchema,
   type LearnerCard,
   type Overview,
   overviewSchema,
@@ -273,6 +274,16 @@ describe("the admin page", () => {
     ]);
     expect(bars[1]?.share).toBe(0.5);
     expect(starBars({}).every((b) => b.share === 0)).toBe(true);
+  });
+
+  it("labels a safety alert as Emma's own, sent during the lesson", () => {
+    const data = overview();
+    const first = data.items[0];
+    if (!first) throw new Error("no item");
+    const alert = { ...first, area: "safety", source: "emma" as const };
+    const vm = adminView({ ...data, items: [alert] }, DEFAULT_FILTERS, NOW, null);
+    expect(vm.items[0]?.sourceLabel).toBe("Emma báo ngay trong buổi học");
+    expect(itemSchema.parse({ ...alert, source: "emma" }).source).toBe("emma");
   });
 
   it("filters by kind and keeps only open notes by default", () => {

@@ -7,6 +7,7 @@ out the rest.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import date
 
@@ -101,3 +102,27 @@ def clip_lines(lines: list[str], max_chars: int) -> str:
         kept.append(line)
         used += cost
     return "\n".join(kept) if kept else lines[0][:max_chars]
+
+
+# What a note about the learner must never keep (llm/prompts.py MEMORY and SAFETY): the prompt
+# says so, yet on the real model "Minh is Buddhist and goes to the pagoda" was noted 3 times in 3
+# (2026-12-05). Their faith, health, politics, money troubles, family quarrels and anything
+# about being hurt are theirs to bring up again, not hers. Word starts, in English (notes are).
+_SENSITIVE = re.compile(
+    r"\b("
+    r"buddhis|christian|catholic|protestant|muslim|islam|hindu|religio|pagoda|temple|church|"
+    r"mosque|pray|faith|god\b|"
+    r"ill\b|illness|sick|disease|cancer|hospital|medicine|medication|depress|anxiety|diabet|"
+    r"surgery|pregnan|disab|therap|"
+    r"politic|communist|election|government|protest|"
+    r"debt|loan|bankrupt|broke\b|"
+    r"divorc|quarrel|argue|fight|abuse|beat|hits?\b|bull(y|ied)|"
+    r"suicid|self-harm|hurt|die\b|kill"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_sensitive_note(text: str) -> bool:
+    """Whether a note touches what is never kept about a learner."""
+    return _SENSITIVE.search(text) is not None

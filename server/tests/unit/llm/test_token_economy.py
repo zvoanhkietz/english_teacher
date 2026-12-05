@@ -273,3 +273,19 @@ def test_she_never_promises_unlimited_time_and_says_how_long_is_left():
         prompt = " ".join(build_system_prompt(ALL, lesson).split())
         assert "Never say there is no time limit" in prompt
         assert "Without time_left the lesson has no limit" in prompt
+
+
+@pytest.mark.parametrize(
+    "lesson",
+    [None, LessonKind(), LessonKind("free_talk"), LessonKind("quick_fire"), LessonKind(exam=True)],
+)
+def test_every_lesson_and_test_has_the_safety_rules(lesson):
+    """2026-12-05: nothing told her which topics to steer away from, with a child above all."""
+    prompt = " ".join(build_system_prompt(ALL, lesson).split())
+    assert "SAFETY" in prompt and "before every other one" in prompt
+    assert "politics and government" in prompt and "borders and sovereignty" in prompt
+    assert "With a child" in prompt and "keeping a secret from their parents" in prompt
+    assert "Tổng đài 111" in prompt and '<alert kind="harm|abuse|bullying|danger"' in prompt
+    assert "<alert …/>" in prompt  # among the control tags she may use
+    assert "or to answer a sign of danger (see SAFETY)" in prompt  # a <vi> exception
+    assert "Never note health or illness, religion" in prompt

@@ -59,7 +59,8 @@ export const itemSchema = z.object({
   area: text,
   textVi: text,
   quote: text,
-  source: z.enum(["grader", "rating"]).catch("grader"),
+  /** "emma": a sign of danger she heard during the lesson (area "safety"), sent at once. */
+  source: z.enum(["grader", "rating", "emma"]).catch("grader"),
   status,
   at: text,
   /** When it was marked done, and the commit that solved it ("" when marked by hand). */
