@@ -29,6 +29,32 @@ export interface MicCallbacks {
   onSpeechEnd: (audio: Float32Array, info?: SpeechEndInfo) => void;
   /** What the learner said so far, as they pause: sent ahead (see early-preview.ts). */
   onPreview?: (audio: Float32Array) => void;
+  /**
+   * The microphone was taken away while in use (another tab or app took it, a headset was
+   * unplugged, the phone stopped it). Not called when this page stops it itself.
+   */
+  onTrackEnded?: () => void;
+}
+
+/** Asking for the microphone gives up after this long: a page left over from an earlier visit
+ * may hold it, and a request that never answers kept a lesson without a microphone (2026-12-05). */
+export const GET_MIC_TIMEOUT_MS = 8000;
+
+/** `promise`, or an error once `ms` have gone by. */
+export function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
@@ -104,7 +130,10 @@ export class MicVad {
     // So it runs on ours, made once the microphone is open and resumed like hers.
     let context: AudioContext | null = null;
     let forget = (): void => undefined;
+    let stopping = false; // this page stops the microphone itself: its tracks end, not lost
     const close = () => {
+      stopping = true;
+      if (track) track.onended = null;
       release();
       forget();
       void context?.close();
@@ -121,15 +150,26 @@ export class MicVad {
       ...VAD_LISTENING,
       ...VAD_TIMING,
       getStream: async () => {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
+        const stream = await within(
+          navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          }),
+          GET_MIC_TIMEOUT_MS,
+          "getUserMedia",
+        );
+        if (track) track.onended = null; // the one before is stopped on purpose: not a loss
         track = stream.getAudioTracks()[0] ?? null;
+        const mine = track;
+        if (mine) {
+          mine.onended = () => {
+            if (track === mine && !stopping) callbacks.onTrackEnded?.();
+          };
+        }
         echoCancellation = track?.getSettings().echoCancellation === true;
         if (!context && vadRef) {
           // the noise filter runs in it too, and needs this rate

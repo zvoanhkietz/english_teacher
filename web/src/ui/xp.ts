@@ -84,6 +84,8 @@ const REASONS: Readonly<Record<string, (d: string) => string>> = {
   weekly_missed: () => "Tuần trước chưa xong nhiệm vụ tuần",
   missed_days: (d) => `Tuần trước thiếu ${d || "vài"} ngày học đã cam kết`,
   migrated: () => "Chuyển sang thanh XP của rồng",
+  // XP given back by hand, its detail says why (a lesson lost to a fault of the app)
+  refund: (d) => (d ? `Hoàn XP: ${d}` : "Hoàn XP"),
   // its detail: the reserve the old bar held, moved into the new one (not earned again)
   breakthrough_passed: (d) =>
     d ? `Rồng lớn thêm một giai đoạn (mang sang ${d} XP dự trữ)` : "Rồng lớn thêm một giai đoạn",

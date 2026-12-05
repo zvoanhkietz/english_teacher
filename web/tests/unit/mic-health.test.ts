@@ -39,17 +39,19 @@ function watch(health: MicReport | null, expected = true) {
   const report = vi.fn();
   const revive = vi.fn();
   const recovered = vi.fn();
+  const missing = vi.fn();
   const w = new MicWatch({
     health: () => state.health,
     expected: () => state.expected,
     report,
     revive,
     recovered,
+    missing,
   });
   const seconds = (n: number) => {
     for (let i = 0; i < n; i += 1) w.tick();
   };
-  return { w, state, report, revive, recovered, seconds };
+  return { w, state, report, revive, recovered, missing, seconds };
 }
 
 describe("healthText with the microphone's parts", () => {
@@ -68,6 +70,21 @@ describe("healthText with the microphone's parts", () => {
 });
 
 describe("MicWatch", () => {
+  it("reports a lesson with no microphone at all, and asks for one, look after look", () => {
+    // 2026-12-05: a microphone stopped mid-lesson; the page then sent nothing for 4 minutes
+    const { state, report, missing, seconds } = watch(null);
+    seconds(FIRST_MIC_CHECK_S);
+    expect(report).toHaveBeenCalledWith("mic.none", "looks=1");
+    expect(missing).toHaveBeenLastCalledWith(1);
+    seconds(MIC_CHECK_S);
+    expect(missing).toHaveBeenLastCalledWith(2);
+    state.health = HEARD;
+    seconds(MIC_CHECK_S);
+    state.health = null;
+    seconds(MIC_CHECK_S);
+    expect(missing).toHaveBeenLastCalledWith(1); // counting started again
+  });
+
   it("looks soon after the lesson starts, then every few seconds", () => {
     const { report, revive, seconds } = watch(HEARD);
     seconds(FIRST_MIC_CHECK_S - 1);
@@ -165,11 +182,5 @@ describe("MicWatch", () => {
     });
     for (let i = 0; i < FIRST_MIC_CHECK_S; i += 1) w.tick();
     expect(silent).not.toHaveBeenCalled();
-  });
-
-  it("without a microphone there is nothing to say", () => {
-    const { report, seconds } = watch(null);
-    seconds(MIC_CHECK_S);
-    expect(report).not.toHaveBeenCalled();
   });
 });

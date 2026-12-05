@@ -4,7 +4,7 @@ import type { AudioOut } from "../../src/audio/speech-queue";
 import type { AvatarHandle } from "../../src/avatar/types";
 import type { CameraHandle } from "../../src/camera/camera";
 import { decodeBinary, encodeBinary, type SpeechAudio } from "../../src/protocol";
-import { App, MISSION_CARD_S } from "../../src/ui/app";
+import { App, END_WAIT_MS, MISSION_CARD_S } from "../../src/ui/app";
 import { buildLayout } from "../../src/ui/layout";
 import { CAMERA_MISSION_TYPES, needsCamera } from "../../src/ui/mission-card";
 
@@ -508,6 +508,39 @@ describe("App", () => {
     await flush();
     expect(app.store.current.lessonActive).toBe(false);
     expect(micApi.pause).toHaveBeenCalled();
+  });
+
+  it("ends the lesson here when the server does not answer the end (2026-12-05)", async () => {
+    const { app, layout, ws, open } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    vi.useFakeTimers();
+    layout.startButton.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ws().json().at(-1)).toEqual({ type: "lesson.end" });
+    await vi.advanceTimersByTimeAsync(END_WAIT_MS - 100);
+    expect(app.store.current.lessonActive).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(app.store.current.lessonActive).toBe(false); // back to the home screen
+    const diags = ws().json() as { type: string; what?: string }[];
+    expect(diags.some((m) => m.type === "diag" && m.what === "end.local")).toBe(true);
+  });
+
+  it("opens the microphone again when it is taken away mid-sentence", async () => {
+    const { app, layout, open, mic, micApi, micOptions } = setup();
+    await open();
+    layout.startButton.click();
+    await flush();
+    const opened = micOptions.length;
+    mic().onSpeechStart(); // they start to speak ...
+    const talking = () => (app as unknown as { learnerTalking: boolean }).learnerTalking;
+    expect(talking()).toBe(true);
+    mic().onTrackEnded?.(); // ... and the microphone is gone
+    await flush();
+    expect(talking()).toBe(false); // her answers are not cut as if they spoke over her
+    expect(micApi.destroy).toHaveBeenCalled();
+    expect(micOptions.length).toBe(opened + 1);
   });
 
   it("shows a Vietnamese error when the microphone is denied", async () => {

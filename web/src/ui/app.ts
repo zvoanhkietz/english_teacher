@@ -90,6 +90,17 @@ const CONNECT_FOR_LESSON_MS = 15_000;
 
 /** The error shown while the phone keeps the microphone's audio stopped. */
 const MIC_ASLEEP = "mic_asleep";
+/** The error shown while the microphone cannot be had back (another tab or app may hold it). */
+export const MIC_STUCK = "mic_stuck";
+/** Looks without a working microphone before the learner is told what to do (about 20 s). */
+export const MIC_STUCK_LOOKS = 3;
+const MIC_STUCK_VI =
+  "Emma chưa nghe được micro. Micro có thể đang bị một tab hoặc ứng dụng khác giữ: hãy đóng các " +
+  "tab Emma khác, hoặc tắt hẳn trình duyệt rồi mở lại. Mình vẫn đang thử mở lại micro; chạm vào " +
+  "màn hình một lần cũng giúp bật lại loa và micro.";
+/** "End" asked of the server: with no answer this long, the lesson ends here (2026-12-05: a
+ * learner whose page lost its microphone could not leave the lesson and closed the browser). */
+export const END_WAIT_MS = 5000;
 /** The chat panel has its final size this long after it was opened. */
 const CHAT_SETTLE_MS = 300;
 /** How long the mission card stays up at the start of a lesson. */
@@ -152,10 +163,11 @@ export class App {
     report: (what, detail) => this.diag(what, what === "mic" ? this.withLoad(detail) : detail),
     revive: (health, looks) => this.reviveMic(health, looks),
     recovered: () => {
-      if (this.store.current.error?.code === MIC_ASLEEP)
-        this.store.dispatch({ type: "clearError" });
+      const code = this.store.current.error?.code;
+      if (code === MIC_ASLEEP || code === MIC_STUCK) this.store.dispatch({ type: "clearError" });
     },
     silent: (health, looks) => this.onSilentMic(health, looks),
+    missing: (looks) => this.onMissingMic(looks),
   });
   private readonly upload: UtteranceUpload;
   /** The direct path for what this device sends (null: this browser cannot, socket only). */
@@ -193,6 +205,12 @@ export class App {
   private awaitingReport = false;
   /** Ends a lesson cut by a drop when no connection came back for it in time. */
   private giveUp: ReturnType<typeof setTimeout> | null = null;
+  /** "End" was sent; the lesson ends here if the server does not answer in time. */
+  private endWait: ReturnType<typeof setTimeout> | null = null;
+  /** The microphone is being opened again (one at a time). */
+  private reopening = false;
+  /** A microphone was opened on this page: only then is one missing worth getting back. */
+  private hadMic = false;
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly hold = new HoldControl({
     state: () => this.store.current,
@@ -487,8 +505,12 @@ export class App {
       const goal = this.lessonGoal();
       const end = () => {
         // cut off: the server cannot hear "end"; it closes the waiting lesson by itself
-        if (this.store.current.lessonInterrupted) void this.onLessonFinished();
-        else this.socket.sendJson({ type: "lesson.end" });
+        if (this.store.current.lessonInterrupted) {
+          void this.onLessonFinished();
+          return;
+        }
+        this.socket.sendJson({ type: "lesson.end" });
+        this.waitForEnd();
       };
       // only lessons of a profile earn or lose XP
       if (this.profileId && !qualified(counts, goal)) {
@@ -705,9 +727,11 @@ export class App {
           },
           onSpeechEnd: (audio, info) => this.onUtterance(audio, info),
           onPreview: (audio) => this.onPreview(audio),
+          onTrackEnded: () => this.onMicLost(),
         },
         { denoise: this.prefs.denoise && !this.withoutFilter },
       );
+      this.hadMic = true;
     }
   }
 
@@ -854,8 +878,26 @@ export class App {
     void this.vision?.sendFrame(); // fresh view in case the teacher needs to look
   }
 
+  /** The learner ended the lesson: if the server does not say it ended, it ends here. The
+   * server closes its side when this socket goes, so nothing is lost either way. */
+  private waitForEnd(): void {
+    this.cancelEndWait();
+    this.endWait = setTimeout(() => {
+      this.endWait = null;
+      if (!this.store.current.lessonActive) return;
+      this.diag("end.local", `connected=${this.socket.isOpen}`);
+      void this.onLessonFinished();
+    }, END_WAIT_MS);
+  }
+
+  private cancelEndWait(): void {
+    if (this.endWait !== null) clearTimeout(this.endWait);
+    this.endWait = null;
+  }
+
   private async onLessonFinished(): Promise<void> {
     this.cancelGiveUp();
+    this.cancelEndWait();
     if (!this.store.current.lessonActive) return;
     this.stopTicking?.();
     this.stopTicking = null;
@@ -973,6 +1015,18 @@ export class App {
         this.toggleChat();
       }
     });
+    // leaving the page (tab closed, app swiped away, page kept in the back-forward cache): the
+    // microphone is let go at once, so a page left behind never holds it from the next visit
+    window.addEventListener("pagehide", () => {
+      const mic = this.mic;
+      this.mic = null;
+      void mic?.destroy();
+    });
+    navigator.mediaDevices?.addEventListener?.("devicechange", () => {
+      if (!this.store.current.lessonActive) return;
+      this.diag("devices", "changed");
+      void this.checkHeadset();
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden || !this.visible) this.avatar?.controls.pause();
       else this.avatar?.controls.resume();
@@ -1000,12 +1054,22 @@ export class App {
    * can start it again: ask for one (any tap resumes it). Otherwise open the microphone anew.
    */
   private reviveMic(health: MicReport, looks: number): void {
-    if (health.audio === "running" || health.audio === "none") {
+    // a microphone that is gone (taken by another page or app, 2026-12-05: "ended" from the
+    // start after a learner left the browser without ending the lesson) only comes back opened
+    // anew, whatever state the audio is in
+    const gone = health.track === "ended" || health.track === "none";
+    if (gone || health.audio === "running" || health.audio === "none") {
+      if (looks >= MIC_STUCK_LOOKS) this.tellMicStuck();
       void this.rebuildMic();
       return;
     }
     this.mic?.wake();
     if (looks < DEAD_LOOKS_TO_TELL) return; // woken quietly: it usually was only starting
+    if (looks >= MIC_STUCK_LOOKS) {
+      this.tellMicStuck();
+      void this.rebuildMic(); // waking was not enough
+      return;
+    }
     this.store.dispatch({
       type: "localError",
       code: MIC_ASLEEP,
@@ -1013,6 +1077,39 @@ export class App {
         "Điện thoại đang tạm dừng micro nên Emma chưa nghe được bạn. " +
         "Chạm vào màn hình một lần để bật lại.",
     });
+  }
+
+  private tellMicStuck(): void {
+    if (this.store.current.error?.code === MIC_STUCK) return;
+    this.diag("mic.stuck");
+    this.store.dispatch({ type: "localError", code: MIC_STUCK, message: MIC_STUCK_VI });
+  }
+
+  /** The microphone was taken away mid-lesson: whatever they were saying is not coming; open
+   * it again at once. Left "talking", every answer of hers was cut as if they spoke over her. */
+  private onMicLost(): void {
+    this.diag("mic.lost", `hidden=${document.hidden}`);
+    this.bargeIn?.onMisfire();
+    this.setLearnerTalking(false);
+    if (this.store.current.lessonActive && !document.hidden) void this.rebuildMic();
+  }
+
+  /** No microphone at all during the lesson (opening it again failed, or a page came back). */
+  private onMissingMic(looks: number): void {
+    if (!this.hadMic) return; // never allowed or never asked: the lesson's own error says so
+    if (looks >= MIC_STUCK_LOOKS) this.tellMicStuck();
+    if (this.reopening || !this.store.current.lessonActive) return;
+    this.reopening = true;
+    void (async () => {
+      try {
+        await this.ensureAudio();
+        await this.currentMic()?.start();
+      } catch (error) {
+        this.diag("mic.reopen_failed", error instanceof Error ? error.message : "unknown");
+      } finally {
+        this.reopening = false;
+      }
+    })();
   }
 
   /**
@@ -1032,12 +1129,22 @@ export class App {
   /** Recreate the microphone pipeline (e.g. noise filter switched) without ending the lesson. */
   private async rebuildMic(): Promise<void> {
     const old = this.mic;
-    if (!old) return;
+    if (!old || this.reopening) return;
+    this.reopening = true;
     this.mic = null;
-    await old.destroy();
-    if (!this.store.current.lessonActive) return;
-    await this.ensureAudio(); // creates a fresh mic with the current preferences
-    await this.currentMic()?.start();
+    this.bargeIn?.onMisfire(); // a sentence cut by the old microphone never ends
+    this.setLearnerTalking(false);
+    try {
+      await old.destroy();
+      if (!this.store.current.lessonActive) return;
+      await this.ensureAudio(); // creates a fresh mic with the current preferences
+      await this.currentMic()?.start();
+    } catch (error) {
+      // no microphone now: the next look (mic.none) tries again and tells the learner
+      this.diag("mic.reopen_failed", error instanceof Error ? error.message : "unknown");
+    } finally {
+      this.reopening = false;
+    }
   }
 
   /** Read through a method so TypeScript does not keep the `null` narrowing across awaits. */

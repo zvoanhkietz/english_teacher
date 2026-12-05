@@ -94,7 +94,8 @@ PASSED_REASONS = (
 )
 # a lesson with any XP line except these was a day of practice (a mission tried and failed is
 # one; so is a lesson rewarded under the old rules)
-NOT_PRACTICE_REASONS = ("mission_abandoned", "abandoned", "migrated")
+# "refund": XP given back by hand for a lesson the app spoiled (not practice either)
+NOT_PRACTICE_REASONS = ("mission_abandoned", "abandoned", "migrated", "refund")
 
 
 def _num(value: object) -> float | None:

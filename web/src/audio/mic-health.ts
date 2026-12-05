@@ -84,6 +84,12 @@ export interface MicWatchDeps {
    * like that (journal 2026-12-02 20:31: 100 s, Emma asked three times) is a broken pipeline.
    */
   readonly silent?: (health: MicReport, looks: number) => void;
+  /**
+   * There is no microphone at all during a lesson (it is being opened again, or that failed),
+   * for `looks` looks in a row. 2026-12-05: a learner's microphone stopped mid-lesson and the
+   * page sent nothing more for four minutes, not even these reports.
+   */
+  readonly missing?: (looks: number) => void;
 }
 
 /** Looks at the microphone every `MIC_CHECK_S` seconds of a lesson. */
@@ -92,6 +98,7 @@ export class MicWatch {
   private wait = FIRST_MIC_CHECK_S;
   private deadLooks = 0;
   private silentLooks = 0;
+  private missingLooks = 0;
 
   constructor(private readonly deps: MicWatchDeps) {}
 
@@ -101,6 +108,7 @@ export class MicWatch {
     this.wait = FIRST_MIC_CHECK_S;
     this.deadLooks = 0;
     this.silentLooks = 0;
+    this.missingLooks = 0;
     this.deps.health();
   }
 
@@ -115,7 +123,13 @@ export class MicWatch {
     this.seconds = 0;
     this.wait = MIC_CHECK_S;
     const health = this.deps.health();
-    if (!health) return;
+    if (!health) {
+      this.missingLooks += 1;
+      this.deps.report("mic.none", `looks=${this.missingLooks}`);
+      this.deps.missing?.(this.missingLooks);
+      return;
+    }
+    this.missingLooks = 0;
     this.deps.report("mic", healthText(health));
     if (health.frames === 0) {
       this.deadLooks += 1;
