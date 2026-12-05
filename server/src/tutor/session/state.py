@@ -99,6 +99,8 @@ class SessionState:
     cued: bool = False
     # the learner pressed "wait": no reply and no silence nudge until they speak or release
     holding: bool = False
+    # the learner's device dropped mid-lesson and the lesson waits for it (she says nothing)
+    disconnected: bool = False
     # a game where one-word answers are normal: no "Go on." after a one-word answer
     short_answers: bool = False
     # she asked the learner to say a given sentence or word: saying just that is a whole answer

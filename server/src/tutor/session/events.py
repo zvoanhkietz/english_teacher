@@ -166,6 +166,21 @@ class LookRequested:
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class ConnectionLost:
+    """The learner's device dropped mid-lesson: the lesson waits for it (main.py ParkedLessons)."""
+
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionBack:
+    """The same learner is connected again after `away_s` seconds: she picks the lesson up."""
+
+    now: float
+    away_s: float
+
+
 Event = (
     LessonStarted
     | LessonEndRequested
@@ -192,4 +207,6 @@ Event = (
     | FaceObserved
     | FaceAwayTimeout
     | LookRequested
+    | ConnectionLost
+    | ConnectionBack
 )

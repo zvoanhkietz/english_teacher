@@ -34,6 +34,7 @@ from tutor.learner.criteria import (
     criteria_for,
     is_scored,
     judge,
+    void_if_dropped,
 )
 from tutor.learner.evaluator import EvalInput, Evaluator
 from tutor.learner.metrics import LessonMetrics, compute_metrics
@@ -347,6 +348,7 @@ def _judged(
         )
     if extra.kind in (CHECKPOINT, FINAL, BREAKTHROUGH):
         result = void_if_read(result, m.saw_text_share)
+    result = void_if_dropped(result, m.drops > 0)
     return MissionOutcome(
         extra.mission_type,
         extra.kind,

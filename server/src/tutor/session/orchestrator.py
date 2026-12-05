@@ -262,6 +262,7 @@ class Orchestrator:
         # how long the next lesson may last (a free talk: learner/free_talk.py), set by the gate
         self._next_limit: float | None = None
         self._lesson_no = 0  # counts lessons: a time limit belongs to the one it was set for
+        self._away_since: float | None = None  # the device dropped then (session/parking.py)
 
     # ---------- inbound ----------
     def dispatch(self, event: ev.Event) -> None:
@@ -575,6 +576,38 @@ class Orchestrator:
         """The device went silent on a connection that never closed (keep_alive.py)."""
         if self.in_lesson:
             self._journal.write("socket.silent", seconds=round(seconds))
+
+    # ---------- the device drops and comes back (session/parking.py) ----------
+    def pause_for_reconnect(self) -> None:
+        """Its socket closed mid-lesson: the lesson waits. Her reply in progress and what the
+        learner was saying are lost with the connection; she says nothing meanwhile."""
+        self._early.drop()
+        self._away_since = time.monotonic()
+        self._journal.write("socket.lost")
+        self.dispatch(ev.ConnectionLost(now=self._away_since))
+
+    def resume_after_reconnect(self) -> int:
+        """The same learner's new socket took this lesson back: what was queued for the old
+        one is dropped, and she welcomes them back. Returns how long they were away (s)."""
+        now = time.monotonic()
+        away = round(now - (self._away_since or now))
+        self._away_since = None
+        self.drop_queued_output()
+        self._playback = Playback()
+        self._journal.write("socket.back", seconds=away)
+        self._recorder.event("reconnected")
+        self.dispatch(ev.ConnectionBack(now=now, away_s=float(away)))
+        return away
+
+    def drop_queued_output(self) -> None:
+        """Nothing written for a socket that is gone reaches the next one."""
+        while not self.outbox.empty():
+            self.outbox.get_nowait()
+
+    def note_dropped(self) -> None:
+        """Nobody came back for it: it closes as dropped, not as given up (learner/grading.py)."""
+        self._journal.write("socket.gave_up")
+        self._recorder.event("dropped")
 
     async def close(self) -> None:
         self._early.drop()

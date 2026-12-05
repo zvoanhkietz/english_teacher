@@ -10,7 +10,7 @@ the roadmap, the XP and the report all read its result.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tutor.learner.challenges import SCORED
 
@@ -126,6 +126,17 @@ class MissionResult:
     why_vi: str = ""  # one line for the learner
     void: bool = False  # Emma did not get through the rounds: not a try, nothing won or lost
     complete: bool = False  # done in full, just short of the pass mark: part of the XP, no loss
+
+
+DROPPED_WHY = "Mất kết nối giữa buổi: buổi này không tính, bạn làm lại được"
+
+
+def void_if_dropped(result: MissionResult, dropped: bool) -> MissionResult:
+    """A lesson whose device dropped and never came back (session/parking.py) is not a try,
+    unless it was passed before the drop: nothing is lost for what the network did."""
+    if not dropped or result.passed:
+        return result
+    return replace(result, void=True, abandoned=False, complete=False, why_vi=DROPPED_WHY)
 
 
 # a conversation mission is passed by talking WELL, not only enough: longer turns from A2 up, and

@@ -46,6 +46,9 @@ class Hello(_Msg):
     headphones: bool = False
     # the app can open a direct path to this Mac for what it sends (see direct_link.py)
     direct: bool = False
+    # its connection dropped in mid-lesson: put it back into that lesson (session/parking.py).
+    # False with a lesson still waiting for this account: that lesson closes now
+    resume: bool = False
 
 
 class LessonStart(_Msg):
@@ -339,6 +342,15 @@ class LessonSaved(_Msg):
     lesson_id: str
 
 
+class LessonResumed(_Msg):
+    """The answer to `hello.resume`: ok, the lesson goes on (she speaks next); not ok, it is
+    over (it waited too long, or ended meanwhile) and the app ends it on its side too."""
+
+    type: Literal["lesson.resumed"] = "lesson.resumed"
+    ok: bool
+    away_s: int = 0
+
+
 class LessonReportReady(_Msg):
     """Grading of a lesson finished (or failed): the client may reload its report."""
 
@@ -475,6 +487,7 @@ ServerMsg = (
     | Level
     | TurnEnd
     | LessonSaved
+    | LessonResumed
     | LessonReportReady
     | RoundResult
     | TalkProgress

@@ -218,3 +218,10 @@ def test_xp_earned_under_the_old_rules_is_placed_on_the_bands_bar():
     assert ef.migrate_level(1_000, 0) == (3, 120)
     assert ef.migrate_level(10_000, 0) == (10, 440)  # more than the bar: full
     assert ef.migrate_level(1_000, 2) == (2, 120)
+
+
+def test_an_exam_that_does_not_count_costs_and_pays_nothing():
+    void = MissionResult(False, 30, 60, void=True)
+    assert ef.mission_changes(void, 100, kind="checkpoint") == ()
+    assert ef.mission_changes(void, 100, kind="placement") == ()
+    assert ef.mission_changes(void, 100, kind="final") == ()

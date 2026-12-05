@@ -178,3 +178,15 @@ def test_a_conversation_carried_but_not_well_enough_is_completed():
     assert not short.complete and not short.passed  # too few turns: that is not carrying it
     assert not judge("free_talk", 1, talk(vi_turns=3)).complete
     assert not judge("free_talk", 1, talk()).complete  # passed
+
+
+def test_a_lesson_cut_off_by_the_connection_is_not_a_try():
+    abandoned = cr.MissionResult(False, 20, 60, abandoned=True, why_vi="Mới chơi 1/6 vòng")
+    dropped = cr.void_if_dropped(abandoned, dropped=True)
+    assert dropped.void and not dropped.abandoned and not dropped.passed
+    assert "Mất kết nối" in dropped.why_vi
+    failed = cr.MissionResult(False, 40, 60)
+    assert cr.void_if_dropped(failed, dropped=True).void
+    passed = cr.MissionResult(True, 80, 60)
+    assert cr.void_if_dropped(passed, dropped=True) == passed  # done before the drop: it counts
+    assert cr.void_if_dropped(abandoned, dropped=False) == abandoned

@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # the account that owns the profiles made before accounts existed, and this Mac's own page
     owner_email: str | None = None
     max_live_lessons: int = Field(default=2, ge=1, le=8)  # lessons with Emma at the same time
+    # how long a lesson whose device dropped waits for it to come back (session/parking.py);
+    # 0: it ends at once, as before
+    reconnect_grace_s: float = Field(default=90.0, ge=0, le=600)
     admin_emails: tuple[str, ...] = ()  # the accounts that may open the admin page
 
     # Claude

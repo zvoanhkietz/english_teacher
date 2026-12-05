@@ -51,6 +51,7 @@ from tutor.protocol import (
     Hello,
     IceServerOut,
     LessonGoal,
+    LessonResumed,
     LessonStart,
     Ping,
     Pong,
@@ -65,6 +66,7 @@ from tutor.protocol import (
 from tutor.session.journal import FileJournal
 from tutor.session.live import LESSON_BUSY_VI, SERVER_BUSY_VI, LiveLessons
 from tutor.session.orchestrator import Engines, Orchestrator
+from tutor.session.parking import ParkedLessons
 from tutor.session.screening import prune_debug_audio
 from tutor.session.state import TurnRules
 from tutor.store.db import Database
@@ -260,6 +262,7 @@ def create_app(
         finally:
             if gpu_log is not None:
                 gpu_log.cancel()
+            await app.state.parked.close_all()  # lessons waiting for their device are saved
             await learner.aclose()
             db.close()
 
@@ -267,6 +270,7 @@ def create_app(
     app.state.settings = settings
     app.state.token = secrets.token_urlsafe(24)
     app.state.live = LiveLessons(settings.max_live_lessons)
+    app.state.parked = ParkedLessons[Orchestrator](settings.reconnect_grace_s)
     turn_token = settings.turn_key_token.get_secret_value() if settings.turn_key_token else ""
     app.state.turn = (
         CloudflareTurn(settings.turn_key_id, turn_token, settings.turn_ttl_s)
@@ -337,15 +341,25 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
     except TutorError:
         await _safe_close(socket, CLOSE_FORBIDDEN)
         return
-    journal = FileJournal(settings.journal_dir) if settings.journal_dir else None
-    orch = Orchestrator(
-        app.state.engines,
-        rules_from(settings),
-        vision=vision_from(settings),
-        journal=journal,
-        debug_audio_dir=settings.debug_audio_dir,
-        recorder=app.state.learner.recorder(),
-    )
+    parked: ParkedLessons[Orchestrator] = app.state.parked
+    resumed: Orchestrator | None = None
+    if hello.resume:
+        resumed = parked.take(account.key)  # its lesson, still waiting for it
+    else:
+        await parked.finish(account.key)  # a fresh page: the lesson left waiting closes now
+    if resumed is not None:
+        orch = resumed
+        orch.drop_queued_output()  # what was written for the old socket never reaches this one
+    else:
+        journal = FileJournal(settings.journal_dir) if settings.journal_dir else None
+        orch = Orchestrator(
+            app.state.engines,
+            rules_from(settings),
+            vision=vision_from(settings),
+            journal=journal,
+            debug_audio_dir=settings.debug_audio_dir,
+            recorder=app.state.learner.recorder(),
+        )
     inbox: Inbox | None = None
     down = DownRoad(
         lambda: inbox.link if inbox is not None else None,
@@ -373,7 +387,13 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
                 },
             )
         )
-        orch.send(StateMsg(state="idle"))
+        if resumed is not None:
+            orch.send(StateMsg(state=orch.state.phase))
+            orch.send(LessonResumed(ok=True, away_s=orch.resume_after_reconnect()))
+        else:
+            orch.send(StateMsg(state="idle"))
+            if hello.resume:  # its lesson waited too long, or ended meanwhile
+                orch.send(LessonResumed(ok=False))
         app.state.live.join(account.key, orch)
         gate = LessonGate(app, account)
         inbox = Inbox(orch, gate)
@@ -405,13 +425,30 @@ async def serve_socket(app: FastAPI, socket: WebSocket) -> None:
                 raise
             host.uncancel()  # cancelled by _let_go_when_silent: an ordinary end
     finally:
-        app.state.live.leave(orch)
         writer.cancel()
         for task in side:
             task.cancel()
         if inbox is not None and inbox.link is not None:
             await inbox.link.close()
+        if orch.in_lesson and parked.grace_s > 0:
+            _park(app, account.key, orch)  # its device may come back to it
+        else:
+            app.state.live.leave(orch)
+            await orch.close()
+
+
+def _park(app: FastAPI, account: str, orch: Orchestrator) -> None:
+    """The socket dropped mid-lesson: the lesson waits for the same account's next socket. It
+    still counts as a lesson going on (/health, the lesson limit), so no deploy cuts it."""
+    orch.pause_for_reconnect()
+
+    async def close() -> None:
+        if orch.in_lesson:
+            orch.note_dropped()
+        app.state.live.leave(orch)
         await orch.close()
+
+    app.state.parked.park(account, orch, close)
 
 
 class LessonGate:

@@ -6,7 +6,15 @@ from dataclasses import dataclass
 
 from tutor.llm.base import UserTurn
 
-EVENT_TYPES = ("lesson_start", "silence", "lesson_end", "face_left", "face_returned", "hint")
+EVENT_TYPES = (
+    "lesson_start",
+    "silence",
+    "lesson_end",
+    "face_left",
+    "face_returned",
+    "hint",
+    "reconnected",
+)
 
 
 @dataclass(frozen=True, slots=True)

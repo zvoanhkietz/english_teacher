@@ -433,6 +433,8 @@ END_AGAIN_AFTER_S = 3.0
 
 
 def _lesson_end(state: SessionState, e: ev.LessonEndRequested) -> Result:
+    if state.disconnected:
+        return _close_now(state)  # ended while they were away (time limit): nobody hears it
     if state.ending:
         if e.now - state.ending_since < END_AGAIN_AFTER_S:
             return state, ()  # a double tap
@@ -753,7 +755,13 @@ def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
     """Nobody speaks. First she helps (Claude: a simpler question), then she asks whether they
     are still there (fixed words), and after one more wait she says goodbye and the lesson
     closes. Before anybody has answered "are you ready?" it is all fixed words."""
-    if state.holding or state.phase != "listening" or state.utterances or state.teacher_busy:
+    if (
+        state.holding
+        or state.disconnected
+        or state.phase != "listening"
+        or state.utterances
+        or state.teacher_busy
+    ):
         return state, ()
     leaves = state.rules.leave_after_s is not None
     if state.silence_nudges >= _nudge_limit(state):
@@ -781,6 +789,8 @@ def _silence(state: SessionState, e: ev.SilenceTimeout) -> Result:
 def _time_up(state: SessionState, e: ev.TimeUp) -> Result:
     """The free talk's time is up: she says goodbye in fixed words once nobody is talking and
     she has finished her turn (the orchestrator asks again each second until she can)."""
+    if state.disconnected:
+        return _close_now(state)  # the time ran out while they were away: no goodbye to hear
     if not _idle_for_event(state) or state.holding:
         return state, ()
     return _leave(state, e.now, TIME_UP_GOODBYE, "time up")
@@ -826,6 +836,8 @@ def _face(state: SessionState, e: ev.FaceObserved) -> Result:
 
 
 def _face_away(state: SessionState, e: ev.FaceAwayTimeout) -> Result:
+    if state.disconnected:
+        return state, ()
     if state.face_present is not False or state.face_left_reported or not _idle_for_event(state):
         return state, ()
     if state.awaiting_ready:  # she has not begun: the question "are you ready?" covers it
@@ -836,6 +848,57 @@ def _face_away(state: SessionState, e: ev.FaceAwayTimeout) -> Result:
 
 def _look(state: SessionState, _: ev.LookRequested) -> Result:
     return replace(state, look_requested=True), (fx.SendClient(VisionRequest()),)
+
+
+# timers that would make her speak or commit a turn while nobody hears her
+_PAUSED_TIMERS = (fx.SILENCE_TIMER, fx.FORCE_COMMIT_TIMER, fx.FACE_AWAY_TIMER, fx.SPEECH_TIMER)
+
+
+def _close_now(state: SessionState) -> Result:
+    """End the lesson at once, without a goodbye nobody would hear."""
+    cancel: tuple[fx.Effect, ...] = (
+        (fx.CancelTeacherTurn(state.turn_id),) if state.teacher_busy else ()
+    )
+    state, effects = _back_to_listening(replace(state, ending=True, utterances=()))
+    return state, (*cancel, *effects)
+
+
+def _connection_lost(state: SessionState, e: ev.ConnectionLost) -> Result:
+    """The device dropped: her reply in progress and what they were saying are lost with it;
+    she says nothing until they are back. A goodbye cut off this way closes the lesson."""
+    if state.disconnected:
+        return state, ()
+    ids = tuple(u.utterance_id for u in state.utterances)
+    drop: tuple[fx.Effect, ...] = (fx.DropAudio(ids),) if ids else ()
+    if state.ending:
+        state, effects = _close_now(state)
+        return state, (*drop, *effects)
+    busy = state.teacher_busy or state.phase in ("thinking", "speaking")
+    cancel: tuple[fx.Effect, ...] = (fx.CancelTeacherTurn(state.turn_id),) if busy else ()
+    state = replace(
+        state,
+        disconnected=True,
+        utterances=(),
+        score=None,
+        forced=False,
+        holding=False,
+        cued=False,
+        teacher_busy=False,
+        answering=(),
+    )
+    state, phase_fx = _phase(state, "listening")
+    timers = tuple(fx.CancelTimer(name) for name in _PAUSED_TIMERS)
+    return state, (*cancel, *drop, *timers, *phase_fx)
+
+
+def _connection_back(state: SessionState, e: ev.ConnectionBack) -> Result:
+    """They are back: she welcomes them in a few words and goes on where they were."""
+    if not state.disconnected:
+        return state, ()
+    state = replace(state, disconnected=False, silence_nudges=0)
+    if state.ending:
+        return state, ()
+    return _start_teacher_turn(state, e.now, event="reconnected", event_seconds=e.away_s)
 
 
 _ALWAYS_HANDLED = (ev.LessonStarted, ev.FrameReceived, ev.FaceObserved)
@@ -866,4 +929,6 @@ _HANDLERS: dict[type[Any], Callable[[SessionState, Any], Result]] = {
     ev.FaceObserved: _face,
     ev.FaceAwayTimeout: _face_away,
     ev.LookRequested: _look,
+    ev.ConnectionLost: _connection_lost,
+    ev.ConnectionBack: _connection_back,
 }

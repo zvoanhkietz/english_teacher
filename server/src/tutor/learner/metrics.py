@@ -43,6 +43,8 @@ class LessonMetrics:
     hints: int = 0
     silences: int = 0
     barge_ins: int = 0
+    # the device dropped and never came back: the lesson closed as dropped (session/parking.py)
+    drops: int = 0
     vi_turns: int = 0
     repeat_requests: int = 0
     unfinished_turns: int = 0
@@ -103,6 +105,7 @@ def compute_metrics(
         hints=events.count("hint"),
         silences=events.count("silence"),
         barge_ins=events.count("barge_in"),
+        drops=events.count("dropped"),
         vi_turns=sum(1 for t in learner if t.lang == "vi"),
         repeat_requests=sum(1 for t in learner if _REPEAT_REQUEST.search(t.text)),
         unfinished_turns=sum(1 for t in learner if not _ENDS_SENTENCE.search(t.text)),

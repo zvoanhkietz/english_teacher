@@ -240,6 +240,8 @@ def is_slip(result: MissionResult, duration_s: float, learner_turns: int) -> boo
 
 def exam_changes(result: MissionResult, kind: str, stake: int) -> tuple[XpChange, ...]:
     """XP for an exam: a fixed prize, a fixed cost; a placement test only pays or is given up."""
+    if result.void:
+        return ()  # not a try (the connection dropped and never came back): nothing either way
     detail = f"{result.score}/{result.threshold}" if result.threshold else ""
     if kind == "placement":
         if result.passed:

@@ -30,6 +30,7 @@ def client(monkeypatch):
         leave_after_s=None,
         stun_servers=(),
         live_needs_course=False,
+        reconnect_grace_s=0.3,  # a lesson waits this long for its device (session/parking.py)
     )
 
     def factory(_s):
@@ -79,7 +80,7 @@ def test_a_device_that_answers_keeps_its_connection(client):
     assert pings >= 10 and code is None
 
 
-def test_a_lesson_on_a_silent_device_ends_and_is_saved(client):
+def test_a_lesson_on_a_silent_device_waits_for_it_then_is_saved(client):
     tok = client.get("/token").json()["token"]
     auth = {"x-tutor-token": tok}
     kiet = client.post("/api/profiles", json={"name": "Kiet"}, headers=auth).json()["data"]
@@ -88,7 +89,7 @@ def test_a_lesson_on_a_silent_device_ends_and_is_saved(client):
         ws.send_text(json.dumps({"type": "lesson.start", "profileId": kiet["id"]}))
         pings, code = pings_until_closed(ws, answer_for_s=0.5)
     assert code == keep_alive.CLOSE_SILENT
-    for _ in range(50):  # saved as the connection closes
+    for _ in range(50):  # saved once nobody came back for it
         page = client.get(f"/api/profiles/{kiet['id']}/lessons", headers=auth).json()["data"]
         if page:
             break
