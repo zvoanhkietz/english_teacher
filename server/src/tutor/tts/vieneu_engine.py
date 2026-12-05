@@ -1,4 +1,6 @@
-"""Vietnamese TTS: VieNeu-TTS v3 Turbo (ONNX, CPU, fp32), streamed and resampled 48k -> 24k."""
+"""Vietnamese TTS: VieNeu-TTS v3 Turbo (fp32), streamed and resampled 48k -> 24k.
+It picks its own device: on the NVIDIA box it runs on CUDA (~1.3 GB of the card, measured
+2026-12-05), elsewhere on the CPU."""
 
 from __future__ import annotations
 

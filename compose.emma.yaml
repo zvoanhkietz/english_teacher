@@ -39,6 +39,10 @@ services:
     env_file: .env
     environment:
       TUTOR_LOG_FILE: /app/data/server.log   # outlives the container, unlike `docker logs`
+      # the 8 GB card was at 7.9 GB in one lesson: cap MLX's cache, let torch release segments
+      # (6.6 -> 5.7 GB over 20 turns, same speed; tutor/gpu_memory.py)
+      TUTOR_MLX_CACHE_MB: "256"
+      PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
     volumes:
       - emma-data:/app/data          # tutor.db, Claude's working dir, lesson logs
       - hf-cache:/hf                 # the models (several GB), fetched once

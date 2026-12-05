@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     # the server log also to this file (rotated, tutor/logging_setup.py); unset: stdout only.
     # compose.emma.yaml sets it: a container's stdout is gone after each deploy
     log_file: Path | None = None
+    # GPU memory (tutor/gpu_memory.py): cap on the buffers MLX keeps cached, in MB (unset: no
+    # cap, as on the Mac; compose.emma.yaml sets 256 for the 8 GB card), and how often the card's
+    # memory is logged while lessons go on (0: never)
+    mlx_cache_mb: int | None = Field(default=None, ge=0)
+    gpu_log_every_s: float = Field(default=60.0, ge=0)
     # learner utterances as WAV on this Mac, to debug turn-taking (set empty to disable)
     debug_audio_dir: Path | None = PROJECT_ROOT / "data" / "debug" / "utterances"
     tts_sample_rate: int = 24000

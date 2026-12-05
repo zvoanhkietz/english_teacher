@@ -27,6 +27,7 @@ from tutor.audio.pron_engine import Wav2VecPronScorer
 from tutor.config import ALLOWED_HOSTS, PROJECT_ROOT, Settings, load_settings
 from tutor.direct_link import DirectLink, DownRoad, quiet_relay_timeouts
 from tutor.errors import Forbidden, ProtocolError, TutorError, ValidationFailed
+from tutor.gpu_memory import limit_mlx_cache, log_while_teaching
 from tutor.keep_alive import CLOSE_SILENT, Heard, keep_alive
 from tutor.learner.access import NO_COURSE, AccessService, Admission
 from tutor.learner.effort import QUALIFIED_MIN_SECONDS, QUALIFIED_MIN_TURNS
@@ -129,6 +130,7 @@ def build_real_engines(settings: Settings) -> Engines:
     from tutor.tts.router import TtsRouter
     from tutor.tts.vieneu_engine import VieneuEngine
 
+    limit_mlx_cache(settings.mlx_cache_mb)  # before Whisper loads: its warm-up fills the cache
     stt = MlxWhisperStt(settings.stt_repo, settings.no_speech_drop, settings.compression_ratio_drop)
     turn = SmartTurnDetector(settings.smart_turn_repo, settings.smart_turn_file)
     en = KokoroEngine(
@@ -248,9 +250,16 @@ def create_app(
         log.info("app.loading_models", fake=settings.fake)
         app.state.engines = await asyncio.to_thread(factory, settings)
         log.info("app.ready", url=f"http://{settings.host}:{settings.port}")
+        gpu_log = None
+        if not settings.fake and settings.gpu_log_every_s:
+            gpu_log = asyncio.create_task(
+                log_while_teaching(app.state.live.lessons_now, settings.gpu_log_every_s)
+            )
         try:
             yield
         finally:
+            if gpu_log is not None:
+                gpu_log.cancel()
             await learner.aclose()
             db.close()
 
