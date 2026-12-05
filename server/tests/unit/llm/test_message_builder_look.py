@@ -22,3 +22,11 @@ def test_the_progress_line_gives_her_the_apps_count_of_the_rounds():
     text = render_ctx(TurnContext(turn=9, elapsed_s=300, progress="6 of 8 rounds marked"))
     assert "mission_progress: 6 of 8 rounds marked" in text
     assert "mission_progress" not in render_ctx(TurnContext(turn=9, elapsed_s=300))
+
+
+def test_a_beginner_line_tells_her_how_to_talk_to_this_learner():
+    text = render_ctx(TurnContext(turn=1, elapsed_s=0, profile="name: Na", how="a beginner: x"))
+    assert "for_this_learner: a beginner: x" in text
+    assert "for_this_learner" not in render_ctx(
+        TurnContext(turn=1, elapsed_s=0, profile="name: Na")
+    )

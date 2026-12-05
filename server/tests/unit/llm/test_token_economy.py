@@ -231,6 +231,14 @@ def test_the_apps_count_decides_when_a_mission_with_rounds_is_done():
     assert "mission_progress" not in build_system_prompt(frozenset(), LessonKind(None))
 
 
+def test_the_beginner_line_of_the_first_ctx_is_a_rule_and_her_thoughts_are_never_spoken():
+    for lesson in (LessonKind(None), LessonKind("quick_fire")):
+        prompt = " ".join(build_system_prompt(frozenset(), lesson).split())
+        assert "for_this_learner line" in prompt
+        # "Na seems lost with the English alone, time to help her in Vietnamese" was spoken aloud
+        assert "never a thought about the learner" in prompt
+
+
 def test_she_writes_for_a_lively_voice_without_bare_sounds():
     # the voice read "Hmm", "Ooh" as odd words; punctuation is what makes it rise and pause
     prompt = build_system_prompt(ALL, LessonKind("story_build"))

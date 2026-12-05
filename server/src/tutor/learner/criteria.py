@@ -264,7 +264,28 @@ BEGINNER_HOW: dict[str, str] = {
         ' answers to choose from ("Is it hot or cold today?"). Choosing one of the two, or a'
         ' yes or no that fits, is a right answer: correct="yes".'
     ),
+    "shadowing": (
+        " Beginner: every sentence stays that short, the last ones too: never join the"
+        " sentences into one long sentence at the end."
+    ),
 }
+
+# How every lesson of an A1 learner is talked, a chat included: in a free chat a beginner still
+# met "What do you eat for breakfast?" and questions about writing code (admin notes #94, #98).
+BEGINNER_LEVEL = "A1"
+BEGINNER_TALK = (
+    "a beginner: ask only questions answered with yes or no, or that give two answers to"
+    ' choose from ("Is your room big or small?"), never "What...?", "Why...?" or "How...?".'
+    " After a question they did not answer, ask an easier one of these, not the same again."
+    " Talk about home, family, food and their day, not about the tasks of their job: they do"
+    " not have those words yet."
+)
+
+
+def beginner_talk(level: str | None) -> str | None:
+    """What Emma is told about talking to a learner of this CEFR `level` in the first <ctx>
+    of a lesson (None: nothing beyond the level rules of her prompt)."""
+    return BEGINNER_TALK if (level or "").upper() == BEGINNER_LEVEL else None
 
 
 def describe_for_teacher(mission_type: str | None, band: int) -> str:

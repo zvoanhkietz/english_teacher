@@ -100,6 +100,17 @@ def test_a_beginner_mission_tells_emma_how_easy_its_questions_are():
         assert "Beginner" not in cr.describe_for_teacher(kind, 1)
 
 
+def test_a_beginner_is_talked_to_in_questions_they_can_answer_in_every_lesson():
+    """In a free chat an A1 learner still met "What do you eat for breakfast?" and questions
+    about writing code (admin notes #94, #98): the level rules of the prompt were not enough."""
+    line = cr.beginner_talk("A1")
+    assert line is not None and "yes or no" in line and "two answers to choose from" in line
+    assert "not about the tasks of their job" in line
+    assert cr.beginner_talk("a1") == line
+    for level in ("A2", "B1", "C1", None, ""):
+        assert cr.beginner_talk(level) is None
+
+
 def test_the_numbers_are_told_to_emma_and_to_the_learner():
     assert "about 110 words" in cr.describe_for_teacher("listen_story", 2)
     assert "normal speed" in cr.describe_for_teacher("listen_story", 2)

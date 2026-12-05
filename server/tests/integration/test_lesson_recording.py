@@ -328,6 +328,29 @@ async def test_emma_is_told_the_apps_count_of_the_rounds_on_every_turn(service):
     await orch.close()
 
 
+async def test_a_beginners_lesson_tells_emma_once_how_to_talk_to_them(service):
+    beginner = await service.create_profile("Na", "adult")
+    await service.update_profile(beginner.id, cefr="A1")
+    orch, llm = make(service, ["Hi Na! Do you like tea?", "Nice! Is your room big or small?"])
+    orch.on_json(LessonStart(type="lesson.start", profile_id=beginner.id))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    orch.on_json(PlaybackIdle(type="playback.idle", turn_id=1))
+    orch.on_binary(*speech("u1"))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    first, second = llm.received[0].text, llm.received[1].text
+    assert "for_this_learner: a beginner" in first and "level: A1" in first
+    assert "for_this_learner" not in second
+    await orch.close()
+    # a learner above A1 is told nothing more than the prompt's level rules
+    other = await service.create_profile("Lan", "adult")
+    await service.update_profile(other.id, cefr="B1")
+    orch, llm = make(service, ["Hi Lan!"])
+    orch.on_json(LessonStart(type="lesson.start", profile_id=other.id))
+    await drain(orch, lambda m: m.get("type") == "turn.end")
+    assert "for_this_learner" not in llm.received[0].text
+    await orch.close()
+
+
 async def test_in_an_exam_the_screen_is_told_and_hint_requests_are_ignored():
     from tutor.learner.sqlite_competency import SqliteCompetencyRepository
     from tutor.learner.sqlite_roadmap import SqliteRoadmapRepository

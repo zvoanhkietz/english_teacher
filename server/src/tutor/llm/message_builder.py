@@ -32,6 +32,9 @@ class TurnContext:
     opened: str | None = None
     # the app's count of the mission's rounds and its score (learner/mission_progress.py)
     progress: str | None = None
+    # how to talk to this learner, when their level asks for more than the prompt's level
+    # rules (learner/criteria.py beginner_talk); first turn only
+    how: str | None = None
 
 
 def escape(text: str) -> str:
@@ -86,6 +89,8 @@ def render_ctx(ctx: TurnContext) -> str:
         lines.append(f"your_look: {escape(ctx.your_look)}")
     if ctx.profile:
         lines.append(f"learner_profile: {escape(ctx.profile)}")
+    if ctx.how:
+        lines.append(f"for_this_learner: {escape(ctx.how)}")
     if ctx.mission:
         lines.append(f"mission: {escape(ctx.mission)}")
     if ctx.progress:

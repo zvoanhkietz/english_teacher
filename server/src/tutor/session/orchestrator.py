@@ -22,7 +22,7 @@ from tutor.audio.stt import SttResult as Transcript
 from tutor.audio.turn_detector import TurnDetector
 from tutor.errors import LlmError, ProtocolError, TutorError
 from tutor.learner.challenges import Round, attempted, model_sentence
-from tutor.learner.criteria import criteria_for, is_scored
+from tutor.learner.criteria import beginner_talk, criteria_for, is_scored
 from tutor.learner.mission_progress import rounds_line
 from tutor.learner.practice import asked_sentence, asks_again, times_said
 from tutor.learner.recorder import LearnerTurnStats, LessonRecorder, LessonStartInfo, NullRecorder
@@ -234,6 +234,7 @@ class Orchestrator:
         self._rounds: tuple[Round, ...] = ()  # the running lesson's rounds, as the app has them
         self._goal_rounds = 0  # rounds its mission asks for (0: not played in rounds)
         self._pass_score: int | None = None  # the score that passes it (None: an exam, a talk)
+        self._how: str | None = None  # how to talk to this learner (a beginner), told once
         self._starting = False  # a recorded lesson is being opened (async)
         self._idle_at: float | None = None  # when the teacher's audio last finished playing
         self._end_while_opening = False  # "end" pressed before the lesson record was open
@@ -359,6 +360,7 @@ class Orchestrator:
         self._lesson_kind = LessonKind(info.mission_type, info.exam)
         self._rounds, self._goal_rounds = (), info.goal_rounds
         self._pass_score = _pass_score(info)
+        self._how = None if info.exam else beginner_talk(info.cefr)  # an exam is not made easier
         if info.exam:  # the screen keeps the chat closed; opening it is reported and counted
             self._chat_open = self._saw_text = False
         if info.lesson_id is not None:
@@ -911,7 +913,9 @@ class Orchestrator:
         """What she is sent: an event, or the learner's words (with how a practice sentence
         sounded, measured first so that she answers knowing it)."""
         progress = rounds_line(self._rounds, self._goal_rounds, self._pass_score)
-        told = replace(effect.ctx, progress=progress)
+        # the turn that briefs her (it carries the profile) also says how to talk to them
+        how = self._how if effect.ctx.profile else None
+        told = replace(effect.ctx, progress=progress, how=how)
         if effect.learner_text is None:
             return event_turn(told, effect.event or "silence", effect.event_seconds, jpeg)
         measured = await self._measure(effect, practice)
