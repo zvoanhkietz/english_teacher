@@ -639,7 +639,7 @@ async def _safe_close(socket: WebSocket, code: int) -> None:
 
 def run() -> None:
     settings = load_settings()
-    configure_logging()
+    configure_logging(log_file=settings.log_file)
     if settings.host not in ALLOWED_HOSTS:
         raise SystemExit("TUTOR_HOST must be 127.0.0.1 or localhost")
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port, log_level="warning")

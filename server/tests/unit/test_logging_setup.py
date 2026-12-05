@@ -1,0 +1,46 @@
+"""The server log can also go to a file (TUTOR_LOG_FILE): Docker's stdout dies with each deploy."""
+
+import logging
+
+import pytest
+import structlog
+
+from tutor.logging_setup import configure_logging
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging():
+    yield
+    structlog.reset_defaults()
+    logging.basicConfig(handlers=[logging.NullHandler()], force=True)
+
+
+def _flush():
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+
+
+def test_our_events_and_libraries_messages_reach_the_file_with_the_date(tmp_path):
+    log_file = tmp_path / "logs" / "server.log"  # its folder is made when missing
+    configure_logging(log_file=log_file)
+
+    structlog.get_logger("tutor.test").info("probe.event", turns=3)
+    logging.getLogger("some.library").warning("a library speaks")
+    _flush()
+
+    text = log_file.read_text(encoding="utf-8")
+    assert "probe.event" in text and "turns=3" in text
+    assert "a library speaks" in text
+    assert text[:4].isdigit() and text[4] == "-"  # dated: a file spans days
+
+
+def test_without_a_file_nothing_is_written_and_lower_levels_are_dropped(tmp_path, capsys):
+    configure_logging(level="WARNING")
+
+    structlog.get_logger("tutor.test").info("quiet.event")
+    structlog.get_logger("tutor.test").warning("loud.event")
+    _flush()
+
+    out = capsys.readouterr().out
+    assert "loud.event" in out and "quiet.event" not in out
+    assert list(tmp_path.iterdir()) == []

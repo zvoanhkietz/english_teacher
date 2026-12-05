@@ -101,6 +101,9 @@ class Settings(BaseSettings):
 
     # local lesson journal (text only, no audio/images) for reviewing and tuning lessons
     journal_dir: Path | None = PROJECT_ROOT / "data" / "logs"
+    # the server log also to this file (rotated, tutor/logging_setup.py); unset: stdout only.
+    # compose.emma.yaml sets it: a container's stdout is gone after each deploy
+    log_file: Path | None = None
     # learner utterances as WAV on this Mac, to debug turn-taking (set empty to disable)
     debug_audio_dir: Path | None = PROJECT_ROOT / "data" / "debug" / "utterances"
     tts_sample_rate: int = 24000
