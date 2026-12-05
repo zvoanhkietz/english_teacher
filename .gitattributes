@@ -1,0 +1,6 @@
+# Files that run inside the Linux containers keep Linux line endings, whatever the checkout's
+# core.autocrlf (Windows): a CRLF in a shell script breaks it.
+*.sh text eol=lf
+Dockerfile* text eol=lf
+compose*.yaml text eol=lf
+deploy/* text eol=lf

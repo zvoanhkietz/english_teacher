@@ -271,8 +271,9 @@ def create_app(
     )
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok"}
+    async def health() -> dict[str, str | int]:
+        # lessons: a deploy (scripts/windows/emma-deploy.ps1) waits for 0 before restarting
+        return {"status": "ok", "lessons": app.state.live.lessons_now()}
 
     @app.get("/token")
     async def token(request: Request) -> JSONResponse:
