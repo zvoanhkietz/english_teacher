@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     # female voice at +0/+1/+2: Ngọc Linh +2, which also speaks ~12% quicker (tts/vieneu_engine).
     voice_en: str = "af_bella"
     voice_en_pitch_semitones: float = 2.0
+    # how much longer her English may be made after it is read, for the slowness a beginner's
+    # pace asks for (tts/stretch.py); 1.0 turns it off and gives a pause after the sentence
+    voice_en_max_stretch: float = Field(default=1.3, ge=1.0, le=1.6)
     voice_vi: str = "Ngọc Linh"
     voice_vi_pitch_semitones: float = 2.0
     # quoted English inside her Vietnamese is said by the English voice (tts/voices.py)

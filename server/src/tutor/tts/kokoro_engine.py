@@ -13,17 +13,24 @@ import structlog
 from tutor.audio.pcm import Audio, pcm16_bytes
 from tutor.threading_utils import SingleThreadModel
 from tutor.tts.base import TtsChunk, WordTiming, speed_of, stream_from_thread, tone_semitones
+from tutor.tts.stretch import stretch
 
 log = structlog.get_logger(__name__)
 SAMPLE_RATE = 24000
 _PUNCT_ONLY = set(".,!?;:—–-…\"'()")
+_SAME = 1e-6  # two speeds this close are the same speed
 
 
 # Below this Kokoro drags its long vowels into a metallic buzz ("Oh" at 0.84x already did,
 # heard by the owner 2026-12-04); 0.89x (her natural rate, raised 2 semitones) was clean.
 MIN_SPEED = 0.89
-# share of the slowness a pace asks for (and Kokoro may not give) that becomes a pause after the
-# sentence instead, capped: a beginner still gets time to take the sentence in
+# The slowness a pace asks for and Kokoro may not read is given to the finished audio instead:
+# it is made longer at the same pitch (tts/stretch.py), up to this much. With the pause alone a
+# beginner heard every word at her natural rate, and found her too fast (2026-12-04/05).
+# 1.0 turns the stretching off.
+MAX_STRETCH = 1.3
+# share of the slowness still missing after that which becomes a pause after the sentence,
+# capped: a beginner still gets time to take the sentence in
 PAUSE_SHARE = 0.5
 MAX_PAUSE_S = 1.0
 
@@ -41,10 +48,18 @@ def kokoro_speed(pace: str, semitones: float) -> float:
     return max(MIN_SPEED, _wanted_speed(pace, semitones))
 
 
-def pause_after_s(seconds: float, pace: str, semitones: float) -> float:
-    """Silence after a sentence of `seconds`, for the slowness Kokoro could not give it."""
-    wanted, got = _wanted_speed(pace, semitones), kokoro_speed(pace, semitones)
-    if got <= wanted:
+def stretch_of(pace: str, semitones: float, limit: float = MAX_STRETCH) -> float:
+    """How much longer the read audio is made, for the slowness Kokoro could not read."""
+    missing = kokoro_speed(pace, semitones) / _wanted_speed(pace, semitones)
+    return max(1.0, min(limit, missing))
+
+
+def pause_after_s(seconds: float, pace: str, semitones: float, limit: float = MAX_STRETCH) -> float:
+    """Silence after a sentence of `seconds`, for the slowness it still lacks when read and
+    stretched."""
+    wanted = _wanted_speed(pace, semitones)
+    got = kokoro_speed(pace, semitones) / stretch_of(pace, semitones, limit)
+    if got <= wanted * (1 + _SAME):
         return 0.0
     return round(min(MAX_PAUSE_S, PAUSE_SHARE * seconds * (got / wanted - 1)), 2)
 
@@ -81,9 +96,12 @@ def word_timings(
 class KokoroEngine:
     sample_rate = SAMPLE_RATE
 
-    def __init__(self, voice: str, pitch_semitones: float = 0.0) -> None:
+    def __init__(
+        self, voice: str, pitch_semitones: float = 0.0, max_stretch: float = MAX_STRETCH
+    ) -> None:
         self._voice = voice
         self._semitones = pitch_semitones
+        self._max_stretch = max_stretch
         self._model = SingleThreadModel("tts-en", lambda: _load(voice))
         self._count = 0
 
@@ -93,17 +111,20 @@ class KokoroEngine:
     def synthesize(self, text: str, pace: str) -> AsyncIterator[TtsChunk]:
         ratio = pitch_ratio(self._semitones + tone_semitones(pace))
         speed = kokoro_speed(pace, self._semitones)  # slower now, sped back up by raise_pitch
+        longer = stretch_of(pace, self._semitones, self._max_stretch)
 
         def produce(pipeline: Any, stop: threading.Event) -> Iterator[TtsChunk]:
             offset = 0.0
             for result in pipeline(text, voice=self._voice, speed=speed):
                 if stop.is_set():
                     return
-                audio = raise_pitch(np.asarray(result.audio, dtype=np.float32), ratio)
-                timings = word_timings(result.tokens, offset, time_scale=1 / ratio)
+                raised = raise_pitch(np.asarray(result.audio, dtype=np.float32), ratio)
+                audio = stretch(raised, longer, SAMPLE_RATE)
+                scale = len(audio) / len(raised) / ratio if len(raised) else 1 / ratio
+                timings = word_timings(result.tokens, offset, time_scale=scale)
                 yield TtsChunk(pcm16_bytes(audio), timings)
                 offset += len(audio) / SAMPLE_RATE
-            pause = pause_after_s(offset, pace, self._semitones)
+            pause = pause_after_s(offset, pace, self._semitones, self._max_stretch)
             if pause > 0 and not stop.is_set():
                 yield TtsChunk(bytes(2 * round(SAMPLE_RATE * pause)))
             self._count += 1
