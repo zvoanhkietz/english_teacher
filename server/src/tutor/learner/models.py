@@ -36,6 +36,9 @@ class Profile:
     goal_set_at: str | None = None
     commit_days: int = 5  # days a week they commit to practise (3..7)
     owner_email: str | None = None  # the account (Cloudflare login) it belongs to
+    # where the starting level came from: "" the placement test, "self" the learner said it,
+    # "admin" an admin placed it (store/migrations.py _V21_LEVEL_SOURCE)
+    level_source: str = ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -38,6 +38,8 @@ SOURCE_PLACEMENT = 0.8  # the placement test: a first guess from one lesson, not
 # an estimate the grader was unsure of starts lower, up to half a band: better to climb than to
 # be placed too high on a first guess
 PLACEMENT_UNSURE_COST = 0.5
+# a placement estimate less sure than this is left out (it placed by nothing but doubt)
+PLACEMENT_SURE = 0.4
 
 HELP_FACTOR = 0.85  # each hint or Vietnamese turn
 HELP_FLOOR = 0.4
@@ -130,6 +132,8 @@ def _from_grader(data: EvidenceInput) -> list[Evidence]:
         trust = SOURCE_PLACEMENT
     out = []
     for e in data.ai.estimates:
+        if data.placement and e.confidence < PLACEMENT_SURE:
+            continue  # too unsure to place anyone by (it was pulled to zero: 2026-12-05)
         weight = trust * (0.5 + 0.5 * e.confidence) * _conditions(e.skill, data)
         value = e.value - (1 - e.confidence) * PLACEMENT_UNSURE_COST if data.placement else e.value
         detail = e.evidence_vi or f"Ước lượng {e.level} ({_WITHIN_VI[e.within]})"

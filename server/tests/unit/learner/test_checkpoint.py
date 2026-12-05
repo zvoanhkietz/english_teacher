@@ -154,3 +154,26 @@ def test_the_final_exam_is_scored_over_six_skills_at_the_goal_band():
     lines = exam_how_to("final", "free_talk", 2)
     assert "từ 70 điểm" in " ".join(lines) and "khung chat" in " ".join(lines)
     assert [r.delta for r in exam_xp_rules("final")] == ["+400", "−100", "−10% học phí"]
+
+
+def test_a_placement_that_shows_too_little_english_is_not_counted():
+    """2026-12-05: a test drowned by the family's talk placed a 7th-grader at A1."""
+    few_english = ck.judge_placement(9, english_turns=3, sure_skills=4)
+    assert few_english.void and not few_english.passed and not few_english.abandoned
+    assert "Chưa xếp lớp được" in few_english.why_vi
+    unsure = ck.judge_placement(9, english_turns=9, sure_skills=1)
+    assert unsure.void
+    assert ck.judge_placement(9, english_turns=9, sure_skills=4).passed is True
+
+
+def test_learners_graded_a_level_above_their_bar_take_the_exam_before_it_is_full():
+    """2026-12-05: two children placed at A1 by a test gone wrong waited for a whole XP bar."""
+    a2_lessons = ((1.5, 1.6, 1.2, 1.4, 1.5), (1.4, 1.1, 1.5, 1.6, 1.3), (0.6, 0.7, 0.5))
+    assert ck.ahead_of(0, a2_lessons) is True  # 2 of the last 3 at A2 or above
+    assert ck.ahead_of(1, a2_lessons) is False
+    assert ck.ahead_of(0, ((1.5, 1.6),)) is False  # one lesson is not enough
+    states = {s: SkillState(0.9, 0.9, 0.8, 6, date(2026, 12, 5), 0) for s in SKILLS}
+    way = ck.breakthrough(states, 0, False, date(2026, 12, 5), None, a2_lessons)
+    assert way is not None and way.ahead and way.open  # skills ready, bar not full
+    slow = ck.breakthrough(states, 0, False, date(2026, 12, 5), None, ())
+    assert slow is not None and not slow.open

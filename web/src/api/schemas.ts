@@ -190,6 +190,8 @@ export const breakthroughSchema = z.object({
   toBand: z.string(),
   open: z.boolean(),
   xpFull: z.boolean(),
+  /** Graded a level above the bar in recent lessons: open without the bar full. */
+  ahead: z.boolean().catch(false).default(false),
   skillsReady: z.boolean(),
   skills: z.array(skillReadySchema).default([]),
   /** Set while waiting after a failed try (ISO date). */
@@ -528,8 +530,8 @@ export interface ProfileInput {
   readonly goalCefr?: string | null;
   readonly goalMonths?: number;
   readonly commitDays?: number;
-  /** Admin only: the level the profile starts at (to try how Emma teaches at it) ... */
+  /** The level the learner says they are at: no placement test (absent: they take it) ... */
   readonly startCefr?: string;
-  /** ... and whether the placement test is skipped (every skill placed at that level). */
-  readonly skipPlacement?: boolean;
+  /** ... and, admin only, fixed there at once (to try how Emma teaches at that level). */
+  readonly fixedLevel?: boolean;
 }

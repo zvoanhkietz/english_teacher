@@ -87,8 +87,8 @@ log = structlog.get_logger(__name__)
 # an admin's profile placed at a level (start_at): this far into it, like a placement test's
 # low result, so a weak first lesson moves it down and a good one up
 ADMIN_START_WITHIN = 0.3
-# its level only guessed (the placement test still to come): this sure of it
-ADMIN_GUESS_CONFIDENCE = 0.3
+# a level the learner told: how sure of it the profile is (its skills are not measured yet)
+SELF_LEVEL_CONFIDENCE = 0.2
 # Emma's own level guess (<level> tag) only sets the level of a profile that has none yet;
 # after that the graded lessons move it (learner/level.py)
 LEVEL_MIN_CONFIDENCE = 0.5
@@ -384,12 +384,17 @@ class LearnerService:
             await self.courses.balance(created.id)  # the free credit
         return created
 
-    async def start_at(self, profile: Profile, cefr: str, placed: bool) -> Profile:
-        """An admin's profile starts at `cefr` (to try how Emma teaches at a level). `placed`:
-        the placement test is skipped, every skill placed at that level, low in it (as a
-        placement test would place them); else the level is only the test's first guess."""
+    async def start_at(self, profile: Profile, cefr: str, fixed: bool) -> Profile:
+        """A new profile starts at `cefr` instead of taking the placement test (2026-12-05: two
+        children who already spoke well were placed at A1 by a test that went wrong).
+
+        Told by the learner (`fixed` False): the level is where their skills are believed to be;
+        nothing is fixed, so the first lessons' measurements move each skill freely, across
+        levels, until it is measured well enough to settle (competency.apply_evidence: about
+        three measurements). Set by an admin to try a level (`fixed`): every skill is placed at
+        once, low in that level, the way a placement test places them."""
         band = CEFR_ORDER.index(cefr)
-        if placed:
+        if fixed:
             competency = self.require_competency()
             states = await competency.states(profile.id)
             settled = {
@@ -402,8 +407,9 @@ class LearnerService:
             }
             await competency.save_states(profile.id, settled)  # the profile's level follows
         else:
-            await self.profiles.set_level(profile.id, cefr, ADMIN_GUESS_CONFIDENCE)
-        log.info("learner.started_at", profile=profile.id, cefr=cefr, placed=placed)
+            await self.profiles.set_level(profile.id, cefr, SELF_LEVEL_CONFIDENCE)
+        await self.profiles.set_level_source(profile.id, "admin" if fixed else "self")
+        log.info("learner.started_at", profile=profile.id, cefr=cefr, fixed=fixed)
         return await self.get_profile(profile.id)
 
     async def update_profile(self, profile_id: str, **changes: Any) -> Profile:

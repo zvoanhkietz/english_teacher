@@ -133,6 +133,9 @@ class CompetencyService:
         today = self._clock().astimezone().date()
         return competency_view(await self._repo.find_states(profile_id), today)
 
+    async def recent_lesson_values(self, profile_id: str, n: int) -> tuple[tuple[float, ...], ...]:
+        return await self._repo.recent_lesson_values(profile_id, n)
+
     async def lesson_evidence(self, lesson_id: str) -> tuple[EvidenceRow, ...]:
         return await self._repo.find_lesson_evidence(lesson_id)
 
@@ -149,6 +152,9 @@ class CompetencyService:
                 return  # measured when it is graded again
             if await self._repo.has_lesson_evidence(lesson.id):
                 return  # graded again: its evidence was counted
+            mission = outcome.mission
+            if mission is not None and mission.kind == PLACEMENT and mission.result.void:
+                return  # a placement that showed too little English measures nothing
             states = await self._repo.find_states(lesson.profile_id)
             data = await self._input(outcome, states)
             rows = await self.record(

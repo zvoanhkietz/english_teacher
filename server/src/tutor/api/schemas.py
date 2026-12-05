@@ -69,10 +69,10 @@ class ProfileIn(_Api):
     goal_cefr: GoalLevel | None = None
     goal_months: int = Field(default=4, ge=1, le=12)
     commit_days: int = Field(default=5, ge=3, le=7)
-    # admin only (a profile to try Emma at a level): the level it starts at, and whether the
-    # placement test is skipped (then every skill is placed at that level)
+    # the level the learner says they are at: no placement test (None: they take it). An admin
+    # may also fix it (to try Emma at a level): every skill placed there at once
     start_cefr: StartLevel | None = None
-    skip_placement: bool = False
+    fixed_level: bool = False
 
 
 class ProfilePatch(_Api):
@@ -455,6 +455,7 @@ class BreakthroughOut(_Api):
     to_band: str  # "B1"
     open: bool
     xp_full: bool
+    ahead: bool  # graded a level above the bar lately: open without the bar full
     skills_ready: bool
     skills: tuple[SkillReadyOut, ...]
     retry_on: str | None  # waiting after a failed try
@@ -465,6 +466,7 @@ class BreakthroughOut(_Api):
             to_band=CEFR_ORDER[b.to_band],
             open=b.open,
             xp_full=b.xp_full,
+            ahead=b.ahead,
             skills_ready=b.skills_ready,
             skills=tuple(
                 SkillReadyOut(

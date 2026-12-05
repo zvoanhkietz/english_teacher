@@ -495,6 +495,13 @@ _V20_CODE_LINKS: tuple[str, ...] = (
     """,
 )
 
+# Where a profile's starting level came from (2026-12-05): "" the placement test (or none yet),
+# "self" told by the learner when the profile was made (no placement test; the skills settle by
+# themselves over the first lessons), "admin" set by an admin to try a level (placed at once).
+_V21_LEVEL_SOURCE: tuple[str, ...] = (
+    "ALTER TABLE profiles ADD COLUMN level_source TEXT NOT NULL DEFAULT ''",
+)
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V1_PROFILES_AND_LESSONS,
     _V2_GRADING,
@@ -516,4 +523,5 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     _V18_AI_USAGE,
     _V19_MISSION_TRIES,
     _V20_CODE_LINKS,
+    _V21_LEVEL_SOURCE,
 )

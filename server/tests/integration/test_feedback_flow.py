@@ -440,31 +440,45 @@ def test_a_sign_of_danger_reaches_the_admin_at_once_and_once_per_kind(client, to
     }
 
 
-def test_an_admin_starts_a_profile_at_a_level_and_skips_the_placement_test(client, token):
-    """To try how Emma teaches at a level (2026-12-05): an admin's new profile placed at B2."""
+def test_an_admin_fixes_a_profile_at_a_level_to_try_it(client, token):
+    """To try how Emma teaches at a level (2026-12-05): every skill placed at B2 at once."""
     admin = as_user(token, ADMIN)
-    body = {"name": "Thử B2", "startCefr": "B2", "skipPlacement": True}
+    body = {"name": "Thử B2", "startCefr": "B2", "fixedLevel": True}
     made = client.post("/api/profiles", json=body, headers=admin)
     assert made.status_code == 201
     profile = made.json()["data"]
     assert profile["cefr"] == "B2"
-    states = client.portal.call(client.app.state.learner.competency.states, profile["id"])
+    learner = client.app.state.learner
+    states = client.portal.call(learner.competency.states, profile["id"])
     assert {s.secured_band for s in states.values()} == {3} and len(states) == 6
     assert all(3.0 <= s.ability < 4.0 for s in states.values())
-    found = client.portal.call(client.app.state.learner.profiles.find_by_id, profile["id"])
-    exams = client.portal.call(client.app.state.learner.exams.view, found)
-    assert exams.placement_open is False  # straight to the lessons once a course is taken
-    guessed = {"name": "Thử A2", "startCefr": "A2"}  # the test still decides, from A2
-    guess = client.post("/api/profiles", json=guessed, headers=admin).json()["data"]
-    assert guess["cefr"] == "A2"
-    found = client.portal.call(client.app.state.learner.profiles.find_by_id, guess["id"])
-    assert client.portal.call(client.app.state.learner.exams.view, found).placement_open is True
+    found = client.portal.call(learner.profiles.find_by_id, profile["id"])
+    assert found.level_source == "admin"
+    assert client.portal.call(learner.exams.view, found).placement_open is False
 
 
-def test_only_an_admin_sets_a_starting_level(client, token):
+def test_a_learner_says_their_level_and_skips_the_placement_test(client, token):
+    """2026-12-05: two children who spoke well were placed at A1 by a test that went wrong.
+    A level said by the learner places nothing yet: the first lessons settle each skill."""
     lan = as_user(token, "lan@example.com")
-    body = {"name": "Lan", "startCefr": "B2", "skipPlacement": True}
+    made = client.post("/api/profiles", json={"name": "Lan", "startCefr": "B1"}, headers=lan)
+    assert made.status_code == 201
+    profile = made.json()["data"]
+    assert profile["cefr"] == "B1"
+    learner = client.app.state.learner
+    found = client.portal.call(learner.profiles.find_by_id, profile["id"])
+    assert found.level_source == "self"
+    assert client.portal.call(learner.exams.view, found).placement_open is False
+    assert client.portal.call(learner.competency.states, profile["id"]) == {}  # nothing fixed
+    unsure = client.post("/api/profiles", json={"name": "Minh"}, headers=lan).json()["data"]
+    found = client.portal.call(learner.profiles.find_by_id, unsure["id"])
+    assert client.portal.call(learner.exams.view, found).placement_open is True
+
+
+def test_only_an_admin_fixes_a_starting_level(client, token):
+    lan = as_user(token, "lan@example.com")
+    body = {"name": "Lan", "startCefr": "B2", "fixedLevel": True}
     assert client.post("/api/profiles", json=body, headers=lan).status_code == 403
     admin = as_user(token, ADMIN)
-    no_level = {"name": "X", "skipPlacement": True}
+    no_level = {"name": "X", "fixedLevel": True}
     assert client.post("/api/profiles", json=no_level, headers=admin).status_code in (400, 422)

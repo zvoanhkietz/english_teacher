@@ -123,6 +123,23 @@ class SqliteCompetencyRepository:
             for r in rows
         )
 
+    async def recent_lesson_values(self, profile_id: str, n: int) -> tuple[tuple[float, ...], ...]:
+        """The grader's values of the skills it judges, for each of the `n` newest lessons that
+        have them, newest first (checkpoint.ahead_of)."""
+        sql = (
+            "SELECT lesson_id, value FROM skill_evidence WHERE profile_id = ?"
+            " AND lesson_id IS NOT NULL AND source IN ('exam', 'ai_free', 'ai_mission')"
+            " AND skill IN ('listening', 'fluency', 'grammar', 'vocabulary', 'interaction')"
+            " ORDER BY id DESC"
+        )
+        rows = await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchall())
+        lessons: dict[str, list[float]] = {}
+        for r in rows:
+            if r["lesson_id"] not in lessons and len(lessons) >= n:
+                continue
+            lessons.setdefault(r["lesson_id"], []).append(float(r["value"]))
+        return tuple(tuple(v) for v in lessons.values())
+
     async def count_evidence(self, profile_id: str) -> int:
         sql = "SELECT COUNT(*) FROM skill_evidence WHERE profile_id = ?"
         return int(await self._db.call(lambda c: c.execute(sql, (profile_id,)).fetchone()[0]))

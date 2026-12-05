@@ -339,7 +339,14 @@ def _judged(
         rounds_played=outcome.rounds_played,
     )
     if extra.kind == PLACEMENT:
-        result = judge_placement(m.learner_turns)
+        from tutor.learner.evidence import PLACEMENT_SURE
+
+        sure = (
+            sum(1 for e in outcome.ai.estimates if e.confidence >= PLACEMENT_SURE)
+            if outcome.ai is not None
+            else None
+        )
+        result = judge_placement(m.learner_turns, m.learner_turns - m.vi_turns, sure)
     elif extra.kind in (FINAL, BREAKTHROUGH):
         result = judge_final(measured or {}, extra.band, m.learner_turns, EXAM_PASS, EXAM_EXCELLENT)
     else:

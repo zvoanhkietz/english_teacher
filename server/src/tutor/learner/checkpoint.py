@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from math import ceil
+from statistics import median
 
 from tutor.learner.challenges import Round
 from tutor.learner.competency import SKILLS, SkillState, at_gate
@@ -26,6 +27,16 @@ RETRY_DAYS = 3  # after a failed exam, the next try opens this many days later
 PASS_EXTRA_ABOVE_TABLE = 10  # exams beyond B2 use the B2 demands with a higher pass mark
 PLACEMENT_TURNS = 8  # learner turns that make a placement test complete
 PLACEMENT_MIN_TURNS = 4  # fewer than this: it was given up
+# A placement that shows too little English places no one (2026-12-05: a test drowned by the
+# family talking and "I can't hear anything" placed a 7th-grader at A1 with zeros): it is not
+# counted and can be taken again. At least this many learner turns in English ...
+PLACEMENT_MIN_ENGLISH_TURNS = 5
+# ... and the grader sure of at least this many skills (learner/evidence.py PLACEMENT_SURE)
+PLACEMENT_MIN_SURE_SKILLS = 3
+PLACEMENT_UNCLEAR_WHY = (
+    "Chưa xếp lớp được: buổi này có quá ít câu tiếng Anh nghe rõ (có thể do tiếng ồn, người "
+    "khác nói chen hoặc micro). Bạn làm lại bài xếp lớp ở chỗ yên tĩnh nhé, không bị trừ gì."
+)
 
 SKILL_VI = {
     "listening": "Nghe",
@@ -174,25 +185,33 @@ def exam_task(skill: str, band: int) -> ExamTask:
 # The test climbs one step at a time and stops climbing where the learner stops coping. Told as
 # one fixed script, it took an A1 child from "what's your name" straight to a 30-second story
 # and a long sentence to read aloud (feedback 2026-12-02: "nhảy từ mức A1 lên câu chuyện kiểu B1").
+# The test climbs to B2-C1 (2026-12-05: its top steps were about A2-B1, and a child was kept
+# on the easy ones, so two children who spoke well were placed at A1)
 PLACEMENT_TASK = ExamTask(
     "free_talk",
     "Placement test",
     "Bài xếp lớp",
-    "A placement test of about 8 minutes, in four parts. It finds their level by climbing: "
-    "every part starts very easy (A1) and gets one step harder only after they manage the "
-    "step before; when they fail a step twice (no answer, an answer in Vietnamese, or they "
-    "say they do not understand), do not climb further in that part, say something kind and "
-    "go on to the next part at the easy step. Never make them fail three times in a row. "
+    "A placement test of about 8 to 10 minutes, in four parts. It finds their level by "
+    "climbing: every part starts easy and goes one step harder each time they manage the step "
+    "before; when they fail a step twice (no answer, an answer in Vietnamese, or they say they "
+    "do not understand), stop climbing in that part, say something kind and go on to the next "
+    "part at its easy step. Never make them fail three times in a row. A child climbs the same "
+    "way: a child who answers easily goes up too; only the topics stay a child's. "
     "1) Warm-up: two questions about them (name, age or what they like). "
-    '2) Reading aloud, each sentence as <drill text="..."/> with "Say:" before it: first '
-    "3-4 words (I like dogs.), then 5-7 words, then 8-11 words only if the second went well. "
-    "3) Listening: first a story of two short sentences with one question whose answer is "
-    "one word; only if they answer it, a story of four or five sentences with two "
-    "questions; only if they answer those, a 30-second story with two questions. "
-    "4) Speaking: first two simple questions about their day; only if they answer in "
-    "sentences, ask them to talk for about a minute about a day they remember well, then "
-    "two follow-up questions that need longer answers. "
-    "With a young child keep to the easy steps unless they are clearly beyond them. "
+    '2) Reading aloud, each sentence as <drill text="..."/> with "Say:" before it: 3-4 words '
+    "(I like dogs.), then 5-7 words, then 8-11 words, then 12-16 words with a linking word "
+    "(because, when, which), each only if the one before went well. "
+    "3) Listening, each step only if they answered the one before: a story of two short "
+    "sentences with one question whose answer is one word; then four or five sentences with "
+    "two questions; then a 30-second story at normal speed with two questions about details; "
+    "then a 45-second talk at natural speed with a twist or an opinion in it, and one question "
+    "they can answer only by understanding why. "
+    "4) Speaking, each step only if they managed the one before: two simple questions about "
+    "their day; then a day they remember well, for about a minute, with two follow-ups; then "
+    'their opinion on something they know, with reasons ("Is it better to ... or ...? Why?"), '
+    "and one doubt of yours they must answer; then a question about something that is not real "
+    'or not simple ("What would you change if ...?", "Some people say ..., what do you '
+    'think?") and ask them to defend their view. '
     "Then thank them and end.",
 )
 
@@ -306,11 +325,22 @@ def exam_criteria(mission_type: str, band: int) -> Criteria:
     return replace(asked, pass_score=score, need_right=right)
 
 
-def judge_placement(learner_turns: int) -> MissionResult:
-    """A placement test measures: it is complete or it was given up, never failed."""
+def judge_placement(
+    learner_turns: int, english_turns: int | None = None, sure_skills: int | None = None
+) -> MissionResult:
+    """A placement test measures: it is complete or it was given up, never failed. One that
+    shows too little English (`english_turns`, or the grader sure of too few skills) is not
+    counted at all: nothing is placed, nothing won or lost, and it can be taken again."""
     if learner_turns < PLACEMENT_MIN_TURNS:
         why = f"Mới nói {learner_turns}/{PLACEMENT_TURNS} lượt"
         return MissionResult(False, learner_turns, PLACEMENT_TURNS, abandoned=True, why_vi=why)
+    unclear = (english_turns is not None and english_turns < PLACEMENT_MIN_ENGLISH_TURNS) or (
+        sure_skills is not None and sure_skills < PLACEMENT_MIN_SURE_SKILLS
+    )
+    if unclear:
+        return MissionResult(
+            False, learner_turns, PLACEMENT_TURNS, void=True, why_vi=PLACEMENT_UNCLEAR_WHY
+        )
     done = learner_turns >= PLACEMENT_TURNS
     why = "Đã xong bài xếp lớp" if done else f"Mới nói {learner_turns}/{PLACEMENT_TURNS} lượt"
     return MissionResult(done, learner_turns, PLACEMENT_TURNS, why_vi=why)
@@ -348,6 +378,8 @@ class Breakthrough:
     xp_full: bool
     skills: tuple[SkillReady, ...]
     retry_on: date | None  # set while a failed try is waited out
+    # their recent lessons were graded a level above the bar (ahead_of): no need to fill it
+    ahead: bool = False
 
     @property
     def skills_ready(self) -> bool:
@@ -355,7 +387,25 @@ class Breakthrough:
 
     @property
     def open(self) -> bool:
-        return self.xp_full and self.skills_ready and self.retry_on is None
+        return (self.xp_full or self.ahead) and self.skills_ready and self.retry_on is None
+
+
+# A learner placed too low (2026-12-05: two children placed at A1 by a placement test that went
+# wrong) waited for a whole XP bar before the exam that moves them up. When the grader puts
+# them a level above their bar in AHEAD_LESSONS of their last AHEAD_OF lessons, the exam opens
+# without the bar full (its skills must still be ready).
+AHEAD_OF = 3
+AHEAD_LESSONS = 2
+
+
+def ahead_of(realm: int, lessons: tuple[tuple[float, ...], ...]) -> bool:
+    """Whether the newest lessons' graded levels (one tuple of skill values per lesson,
+    newest first) are a level above the `realm` bar often enough."""
+    above = 0
+    for values in lessons[:AHEAD_OF]:
+        if values and median(values) >= realm + 1:
+            above += 1
+    return above >= AHEAD_LESSONS
 
 
 def breakthrough(
@@ -364,6 +414,7 @@ def breakthrough(
     xp_full: bool,
     today: date,
     last_failed: date | None,
+    recent: tuple[tuple[float, ...], ...] = (),
 ) -> Breakthrough | None:
     """The breakthrough out of `realm` (None at the top band). It opens once the band's XP bar
     is full and all six skills are measured and at least 70 points into the band."""
@@ -382,7 +433,8 @@ def breakthrough(
         for s in SKILLS
     )
     retry = last_failed + timedelta(days=RETRY_DAYS) if last_failed else None
-    return Breakthrough(realm + 1, xp_full, skills, retry if retry and today < retry else None)
+    waiting = retry if retry and today < retry else None
+    return Breakthrough(realm + 1, xp_full, skills, waiting, ahead_of(realm, recent))
 
 
 def breakthrough_task(band: int) -> ExamTask:

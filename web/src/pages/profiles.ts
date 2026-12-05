@@ -69,9 +69,9 @@ export function readProfileForm(raw: {
   readonly goalCefr?: string;
   readonly goalMonths?: string;
   readonly commitDays?: string;
-  /** Admin only: "" (the placement test decides) or a level to start at. */
+  /** "" (the placement test decides) or the level they say they are at. */
   readonly startCefr?: string;
-  readonly skipPlacement?: boolean;
+  readonly fixedLevel?: boolean;
 }): { ok: true; input: ProfileInput } | { ok: false; message: string } {
   const name = raw.name.trim();
   if (!name) return { ok: false, message: "Bạn nhập tên giúp mình nhé." };
@@ -88,49 +88,63 @@ export function readProfileForm(raw: {
       goalCefr: GOAL_LEVELS.some((g) => g.code === raw.goalCefr) ? (raw.goalCefr ?? null) : null,
       goalMonths: GOAL_MONTHS.includes(Number(raw.goalMonths)) ? Number(raw.goalMonths) : 4,
       commitDays: clampCommitDays(Number(raw.commitDays ?? DEFAULT_COMMIT_DAYS)),
-      ...startOf(raw.startCefr, raw.skipPlacement === true),
+      ...startOf(raw.startCefr, raw.fixedLevel === true),
     },
   };
 }
 
-/** Levels an admin can start a profile at, to try how Emma teaches there. */
-export const START_LEVELS = ["A1", "A2", "B1", "B2", "C1"] as const;
+/**
+ * The level a learner says they are at when the profile is made: no placement test then
+ * (2026-12-05: learners who already spoke well were placed at A1 by a test that went wrong).
+ * The first lessons settle each skill where it really is, up or down.
+ */
+export const START_LEVELS = [
+  { code: "A1", label: "A1 · Chào hỏi, nói tên tuổi, vài câu đơn giản" },
+  { code: "A2", label: "A2 · Nói câu ngắn về bản thân, gia đình, việc hằng ngày" },
+  { code: "B1", label: "B1 · Kể chuyện đã qua, nói lý do, trò chuyện chủ đề quen thuộc" },
+  { code: "B2", label: "B2 · Nói lưu loát, nêu và bảo vệ ý kiến" },
+  { code: "C1", label: "C1 · Diễn đạt tự nhiên, chính xác như người dùng thành thạo" },
+] as const;
 
-function startOf(level: string | undefined, skip: boolean): Partial<ProfileInput> {
-  if (!START_LEVELS.some((l) => l === level)) return {};
-  return { startCefr: level, skipPlacement: skip };
+function startOf(level: string | undefined, fixed: boolean): Partial<ProfileInput> {
+  if (!START_LEVELS.some((l) => l.code === level)) return {};
+  return fixed ? { startCefr: level, fixedLevel: true } : { startCefr: level };
 }
 
-/** Admin only: "Bắt đầu ở trình độ [..]" and "Bỏ qua bài xếp lớp". */
-function startFields(): { row: HTMLElement; level: HTMLSelectElement; skip: HTMLInputElement } {
+/** "Trình độ hiện tại", and for an admin "Giữ cố định" (to try how Emma teaches at a level). */
+function startFields(admin: boolean): {
+  row: HTMLElement;
+  level: HTMLSelectElement;
+  fixed: HTMLInputElement | null;
+} {
   const level = el("select", { name: "startCefr", "data-testid": "start-cefr" }, [
-    el("option", { value: "", text: "Để bài xếp lớp quyết định" }),
-    ...START_LEVELS.map((l) => el("option", { value: l, text: l })),
+    el("option", { value: "", text: "Chưa biết, làm bài xếp lớp" }),
+    ...START_LEVELS.map((l) => el("option", { value: l.code, text: l.label })),
   ]);
-  const skip = el("input", {
-    type: "checkbox",
-    name: "skipPlacement",
-    "data-testid": "skip-placement",
-  });
-  skip.checked = true;
-  const skipRow = el("label", { class: "field check" }, [
-    skip,
-    el("span", { text: "Bỏ qua bài xếp lớp" }),
-  ]);
-  skipRow.hidden = true;
-  level.addEventListener("change", () => {
-    skipRow.hidden = level.value === "";
-  });
-  const row = el("div", { class: "field admin-start" }, [
-    el("span", { class: "field-label", text: "Trình độ bắt đầu (admin)" }),
+  const children: Node[] = [
+    el("span", { class: "field-label", text: "Trình độ tiếng Anh hiện tại" }),
     level,
-    skipRow,
     el("span", {
       class: "field-hint",
-      text: "Để thử Emma dạy ở một trình độ. Bỏ qua bài xếp lớp: mọi kỹ năng bắt đầu ở trình độ này.",
+      text:
+        "Chọn mức gần đúng nhất thì không cần làm bài xếp lớp; vài buổi đầu Emma tự chỉnh lại " +
+        'cho đúng. Không chắc thì chọn "Chưa biết".',
     }),
-  ]);
-  return { row, level, skip };
+  ];
+  let fixed: HTMLInputElement | null = null;
+  if (admin) {
+    fixed = el("input", { type: "checkbox", name: "fixedLevel", "data-testid": "fixed-level" });
+    const fixedRow = el("label", { class: "field check" }, [
+      fixed,
+      el("span", { text: "Giữ cố định trình độ này (admin, để thử)" }),
+    ]);
+    fixedRow.hidden = true;
+    level.addEventListener("change", () => {
+      fixedRow.hidden = level.value === "";
+    });
+    children.push(fixedRow);
+  }
+  return { row: el("div", { class: "field start-level" }, children), level, fixed };
 }
 
 /** Levels a learner can aim for, with what each means. */
@@ -272,7 +286,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
   goal.value = "10";
   const target = goalFields("B1", 4);
   const commit = commitField(DEFAULT_COMMIT_DAYS);
-  const start = account().isAdmin ? startFields() : null;
+  const start = startFields(account().isAdmin);
   const problem = el("p", { class: "form-error", role: "alert" });
   problem.hidden = true;
   const submit = el("button", { class: "primary", type: "submit", text: "Tạo hồ sơ" });
@@ -290,7 +304,7 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
     target.row,
     field("Mỗi ngày", goal),
     commit.row,
-    ...(start ? [start.row] : []),
+    start.row,
     problem,
     el("div", { class: "form-actions" }, buttons),
   ]);
@@ -305,8 +319,8 @@ function profileForm(vm: ProfilesView, on: ProfilesHandlers): HTMLElement {
       goalCefr: target.level.value,
       goalMonths: target.months.value,
       commitDays: commit.select.value,
-      startCefr: start?.level.value,
-      skipPlacement: start?.skip.checked,
+      startCefr: start.level.value,
+      fixedLevel: start.fixed?.checked === true,
     });
     problem.hidden = result.ok;
     if (result.ok) on.onCreate(result.input);

@@ -101,17 +101,20 @@ describe("who is learning", () => {
     expect(root.querySelector("form")).toBeNull();
   });
 
-  it("lets an admin start a profile at a level and skip the placement test", () => {
-    const base = { name: "Thử B2", kind: "adult", occupation: "", interests: "", goal: "10" };
-    const read = readProfileForm({ ...base, startCefr: "B2", skipPlacement: true });
-    expect(read).toMatchObject({ ok: true, input: { startCefr: "B2", skipPlacement: true } });
+  it("lets a learner say their level instead of the placement test", () => {
+    const base = { name: "Như", kind: "child", occupation: "", interests: "", goal: "10" };
+    const read = readProfileForm({ ...base, startCefr: "B1" });
+    expect(read).toMatchObject({ ok: true, input: { startCefr: "B1" } });
+    expect(read.ok && "fixedLevel" in read.input).toBe(false);
+    const fixed = readProfileForm({ ...base, startCefr: "B2", fixedLevel: true });
+    expect(fixed).toMatchObject({ ok: true, input: { startCefr: "B2", fixedLevel: true } });
     const none = readProfileForm({ ...base, startCefr: "" });
     expect(none.ok && "startCefr" in none.input).toBe(false); // the placement test decides
-    const odd = readProfileForm({ ...base, startCefr: "Z9", skipPlacement: true });
+    const odd = readProfileForm({ ...base, startCefr: "Z9", fixedLevel: true });
     expect(odd.ok && "startCefr" in odd.input).toBe(false);
   });
 
-  it("shows the starting level only to an admin", () => {
+  it("asks everyone their level; only an admin may fix it", () => {
     const draw = (isAdmin: boolean) => {
       setAccount({ email: "a@x.vn", local: false, logoutUrl: null, isAdmin });
       const root = document.createElement("div");
@@ -125,15 +128,18 @@ describe("who is learning", () => {
       });
       return root;
     };
+    const learner = draw(false);
+    const level = learner.querySelector('[data-testid="start-cefr"]') as HTMLSelectElement;
+    expect(level.options[0]?.textContent).toBe("Chưa biết, làm bài xếp lớp");
+    expect(level.options.length).toBe(6);
+    expect(learner.querySelector('[data-testid="fixed-level"]')).toBeNull();
     const admin = draw(true);
-    const level = admin.querySelector('[data-testid="start-cefr"]') as HTMLSelectElement;
-    expect(level).not.toBeNull();
-    const skip = admin.querySelector('[data-testid="skip-placement"]') as HTMLInputElement;
-    expect(skip.closest("label")?.hidden).toBe(true); // only once a level is chosen
-    level.value = "B1";
-    level.dispatchEvent(new Event("change"));
-    expect(skip.closest("label")?.hidden).toBe(false);
-    expect(draw(false).querySelector('[data-testid="start-cefr"]')).toBeNull();
+    const fixed = admin.querySelector('[data-testid="fixed-level"]') as HTMLInputElement;
+    expect(fixed.closest("label")?.hidden).toBe(true); // only once a level is chosen
+    const adminLevel = admin.querySelector('[data-testid="start-cefr"]') as HTMLSelectElement;
+    adminLevel.value = "B1";
+    adminLevel.dispatchEvent(new Event("change"));
+    expect(fixed.closest("label")?.hidden).toBe(false);
     setAccount(LOCAL_ME);
   });
 

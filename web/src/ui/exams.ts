@@ -4,7 +4,7 @@
  * Also what to say when a skill is sinking. Pure view functions + small renderers (server: learner/checkpoint.py).
  */
 
-import type { Checkin, Exams, GameSummary } from "../api/schemas";
+import type { Breakthrough, Checkin, Exams, GameSummary } from "../api/schemas";
 import { amountEl } from "./amounts";
 import { skillLabel } from "./competency";
 import { el } from "./dom";
@@ -98,6 +98,13 @@ export interface BreakthroughView {
   readonly threshold: number | null;
 }
 
+/** The XP condition: the bar full, or not needed because they already speak a level above. */
+function xpLine(way: Breakthrough, bar: string): string {
+  if (way.xpFull) return "Thanh XP: đầy";
+  if (way.ahead) return "Bạn đang nói ở mức cao hơn: được thi sớm, không cần đầy thanh XP";
+  return `Thanh XP: ${bar}`;
+}
+
 /** The way into the next band; null at the top (or with nothing from the server). */
 export function breakthroughView(
   exams: Exams | null,
@@ -114,8 +121,8 @@ export function breakthroughView(
     from: realm || "A1",
     to: way.toBand,
     open: way.open,
-    xpText: way.xpFull ? "Thanh XP: đầy" : `Thanh XP: ${bar}`,
-    xpFull: way.xpFull,
+    xpText: xpLine(way, bar),
+    xpFull: way.xpFull || way.ahead,
     skillsText: `Kỹ năng đủ ngưỡng: ${ready}/${way.skills.length}`,
     skillsReady: way.skillsReady,
     missing: way.skills

@@ -28,7 +28,8 @@ from tutor.store.db import Database
 MAX_FACTS_PER_PROFILE = 30
 _PROFILE_COLUMNS = (
     "id, name, kind, created_at, avatar, occupation, interests, daily_goal_min, cefr,"
-    " cefr_confidence, keep_audio, goal_cefr, goal_months, goal_set_at, commit_days, owner_email"
+    " cefr_confidence, keep_audio, goal_cefr, goal_months, goal_set_at, commit_days, owner_email,"
+    " level_source"
 )
 _LESSON_COLUMNS = (
     "id, profile_id, started_at, ended_at, duration_s, status, mission_id, learner_turns,"
@@ -118,6 +119,10 @@ class SqliteProfileRepository:
     async def set_level(self, profile_id: str, cefr: str, confidence: float) -> None:
         sql = "UPDATE profiles SET cefr = ?, cefr_confidence = ? WHERE id = ?"
         await self._db.call(lambda c: c.execute(sql, (cefr, confidence, profile_id)))
+
+    async def set_level_source(self, profile_id: str, source: str) -> None:
+        sql = "UPDATE profiles SET level_source = ? WHERE id = ?"
+        await self._db.call(lambda c: c.execute(sql, (source, profile_id)))
 
     async def delete(self, profile_id: str) -> bool:
         sql = "DELETE FROM profiles WHERE id = ?"

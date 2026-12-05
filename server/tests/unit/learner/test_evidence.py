@@ -214,3 +214,12 @@ def test_listening_evidence_assumes_reading_until_the_app_says_otherwise():
     )
     assert unknown["listening"].weight == pytest.approx(closed["listening"].weight * 0.3)
     assert half["listening"].weight == pytest.approx(closed["listening"].weight * 0.65)
+
+
+def test_an_unsure_placement_estimate_places_no_one():
+    """2026-12-05: unsure estimates of a disturbed placement test were pulled to zero (A1)."""
+    data = dict(exam=True, placement=True, mission_type="free_talk")
+    unsure = lesson_evidence(EvidenceInput(metrics(), report("A1", "low", 0.2), **data))
+    assert by_skill(unsure, "exam") == {}
+    sure = by_skill(lesson_evidence(EvidenceInput(metrics(), report("B1", "mid", 0.8), **data)))
+    assert set(sure) >= {"grammar", "vocabulary"} and sure["grammar"].value > 2.0

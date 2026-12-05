@@ -79,7 +79,13 @@ Be strict. Between two levels choose the lower one. Only language the learner pr
 themselves counts, not words repeated after Emma or read from her model sentence. A few correct \
 simple sentences are A1-A2 whatever the topic. Leave a skill OUT when the lesson shows too \
 little of it (speaking skills: fewer than about five learner sentences; listening: nothing \
-Emma said that they had to understand to answer).
+Emma said that they had to understand to answer). \
+In a placement test (an EXAM mission that measures a new learner's level), too little to \
+judge is never a low level: when the test was disturbed (other people talking, noise, the \
+learner saying they cannot hear, lines that make no sense) or showed little of a skill, give \
+that skill a confidence below 0.4 or leave it out (2026-12-05: a 7th-grader who spoke well \
+was placed at A1 by a test drowned in her family's talk). The test climbs from easy to hard: \
+judge each skill by the hardest step the learner managed, not by the easy first steps.
 - listening: they understood Emma at her speed: answers fit what was asked, no asking to \
 repeat, to slow down or for Vietnamese. A1 single familiar words and very slow simple \
 questions; A2 short clear questions on everyday topics; B1 the main points of clear standard \

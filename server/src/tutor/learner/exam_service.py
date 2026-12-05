@@ -15,6 +15,7 @@ import structlog
 
 from tutor.errors import ValidationFailed
 from tutor.learner.checkpoint import (
+    AHEAD_OF,
     BREAKTHROUGH,
     PLACEMENT,
     PLACEMENT_TASK,
@@ -66,12 +67,17 @@ class ExamService:
         states = await self._competency.states(profile.id)
         realm, full = await self.bar_of(profile)
         failed = (await self._repo.last_failed_exams(profile.id, BREAKTHROUGH)).get("")
-        way = breakthrough(states, realm, full, today, local_day(failed) if failed else None)
+        recent = await self._competency.recent_lesson_values(profile.id, AHEAD_OF)
+        way = breakthrough(
+            states, realm, full, today, local_day(failed) if failed else None, recent
+        )
         placed = any(st.secured_band is not None for st in states.values())
         taken = await self._repo.count_exams(profile.id, PLACEMENT, "done")
         # one being played, or played and not graded yet: a second one must not be opened
         waiting = await self._repo.count_exams(profile.id, PLACEMENT, "active")
-        return ExamsView(not placed and taken == 0 and waiting == 0, way)
+        # a learner who said their level (or was placed by an admin) skips the test
+        told = profile.level_source != ""
+        return ExamsView(not placed and not told and taken == 0 and waiting == 0, way)
 
     async def may_take(self, profile: Profile, mission: Mission) -> bool:
         """A breakthrough opened earlier may still be taken: still open, for the same band."""

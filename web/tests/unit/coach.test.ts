@@ -832,6 +832,7 @@ describe("Coach", () => {
           toBand: "B1",
           open: true,
           xpFull: true,
+          ahead: false,
           skillsReady: true,
           skills: [ready],
           retryOn: null,

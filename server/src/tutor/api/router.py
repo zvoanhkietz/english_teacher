@@ -68,11 +68,10 @@ async def list_profiles(request: Request, service: Service) -> dict[str, Any]:
 @router.post("/profiles", status_code=201)
 async def create_profile(request: Request, body: ProfileIn, service: Service) -> dict[str, Any]:
     account = account_of(request)
-    trial = body.start_cefr is not None or body.skip_placement
-    if trial and not is_admin(account, request.app.state.settings.admin_emails):
-        raise Forbidden("only an admin sets a starting level or skips the placement test")
-    if body.skip_placement and body.start_cefr is None:
-        raise ValidationFailed("skipping the placement test needs a starting level")
+    if body.fixed_level and not is_admin(account, request.app.state.settings.admin_emails):
+        raise Forbidden("only an admin fixes a starting level")
+    if body.fixed_level and body.start_cefr is None:
+        raise ValidationFailed("a fixed level needs a starting level")
     profile = await service.create_profile(
         body.name,
         body.kind,
@@ -86,7 +85,7 @@ async def create_profile(request: Request, body: ProfileIn, service: Service) ->
         None if account.local else account.email,
     )
     if body.start_cefr is not None:
-        profile = await service.start_at(profile, body.start_cefr, placed=body.skip_placement)
+        profile = await service.start_at(profile, body.start_cefr, fixed=body.fixed_level)
     return ok(ProfileOut.of(profile))
 
 

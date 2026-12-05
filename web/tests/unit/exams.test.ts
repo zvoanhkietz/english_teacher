@@ -79,6 +79,7 @@ const exams: Exams = {
     toBand: "B1",
     open: false,
     xpFull: false,
+    ahead: false,
     skillsReady: false,
     skills: [
       ready("listening", 180),
@@ -145,6 +146,16 @@ describe("exams on the home page", () => {
     expect(card.textContent).toContain("Khoảng 8 phút");
     (card.querySelector("[data-testid=placement-start]") as HTMLButtonElement).click();
     expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it("lets a learner who already speaks a level above take the exam before the bar is full", () => {
+    const way = exams.breakthrough as NonNullable<Exams["breakthrough"]>;
+    const ahead = breakthroughView(
+      { placement: false, breakthrough: { ...way, ahead: true } },
+      bar,
+    );
+    expect(ahead?.xpText).toBe("Bạn đang nói ở mức cao hơn: được thi sớm, không cần đầy thanh XP");
+    expect(ahead?.xpFull).toBe(true); // the XP condition is met; the skills still decide
   });
 
   it("shows what the breakthrough still waits for, and opens it once everything is there", () => {
