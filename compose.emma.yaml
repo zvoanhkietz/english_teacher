@@ -42,6 +42,9 @@ services:
       # the 8 GB card was at 7.9 GB in one lesson: cap MLX's cache, let torch release segments
       # (6.6 -> 5.7 GB over 20 turns, same speed; tutor/gpu_memory.py)
       TUTOR_MLX_CACHE_MB: "256"
+      # lessons with Emma at the same time (one per account; the Mac keeps 2). 4 was judged safe
+      # on this card from the measurements of 2026-12-05; gpu.memory in the log tells how it fares
+      TUTOR_MAX_LIVE_LESSONS: "4"
       PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
     volumes:
       - emma-data:/app/data          # tutor.db, Claude's working dir, lesson logs

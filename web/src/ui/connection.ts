@@ -9,6 +9,8 @@ import { el } from "./dom";
 import { lineIcon } from "./icons";
 
 export const OFFLINE_TEXT = "Mất kết nối với Emma. Đang thử lại…";
+/** Mid-lesson the lesson waits for them on the server (session/parking.py): say so. */
+export const LESSON_WAITS_TEXT = "Mất kết nối. Emma đang chờ bạn, buổi học sẽ tiếp tục…";
 export const BACK_TEXT = "Đã kết nối lại";
 export const OFFLINE_AFTER_MS = 3000;
 export const BACK_FOR_MS = 2000;
@@ -71,11 +73,12 @@ export class ConnectionBanner {
   }
 }
 
-export function paintBanner(banner: HTMLElement, state: BannerState): void {
+export function paintBanner(banner: HTMLElement, state: BannerState, inLesson = false): void {
   banner.hidden = state === "hidden";
   banner.dataset.state = state;
+  const offline = inLesson ? LESSON_WAITS_TEXT : OFFLINE_TEXT;
   banner.replaceChildren(
-    ...(state === "offline" ? [lineIcon("offline", 18), el("span", { text: OFFLINE_TEXT })] : []),
+    ...(state === "offline" ? [lineIcon("offline", 18), el("span", { text: offline })] : []),
     ...(state === "back" ? [lineIcon("online", 18), el("span", { text: BACK_TEXT })] : []),
   );
 }

@@ -97,6 +97,12 @@ const serverJson = z.discriminatedUnion("type", [
   // every few seconds: the connection is alive (answered with a pong; ws/client.ts)
   z.object({ type: z.literal("ping") }),
   z.object({ type: z.literal("lesson.saved"), lessonId: z.string() }),
+  // the answer to hello.resume: the lesson cut by a drop goes on (ok), or it is over
+  z.object({
+    type: z.literal("lesson.resumed"),
+    ok: z.boolean(),
+    awayS: z.number().int().default(0),
+  }),
   z.object({ type: z.literal("lesson.report_ready"), lessonId: z.string() }),
   z.object({
     type: z.literal("round.result"),
@@ -174,7 +180,15 @@ export interface SpeechAudio {
 }
 
 export type ClientJson =
-  | { type: "hello"; clientVersion: string; token: string; headphones: boolean; direct?: boolean }
+  | {
+      type: "hello";
+      clientVersion: string;
+      token: string;
+      headphones: boolean;
+      direct?: boolean;
+      /** This device's lesson was cut by a drop: put it back into it (server parking.py). */
+      resume?: boolean;
+    }
   | { type: "rtc.answer"; sdp: string }
   /** The socket is slow and the direct path did not open: offer it again with the relay. */
   | { type: "rtc.relay" }

@@ -10,6 +10,7 @@ import {
   ConnectionBanner,
   isBusy,
   OFFLINE_TEXT,
+  LESSON_WAITS_TEXT,
   paintBanner,
   showNotice,
 } from "../../src/ui/connection";
@@ -135,6 +136,8 @@ describe("the connection strip", () => {
     expect(strip.dataset.state).toBe("back");
     paintBanner(strip, "hidden");
     expect(strip.hidden).toBe(true);
+    paintBanner(strip, "offline", true); // mid-lesson: the lesson waits for them
+    expect(strip.textContent).toBe(LESSON_WAITS_TEXT);
   });
 });
 

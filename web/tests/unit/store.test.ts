@@ -111,12 +111,28 @@ describe("store reducer", () => {
     ).toBe(s);
   });
 
+  it("a dropped lesson is picked up again, or ends, as the server says", () => {
+    let s = reduce(initialState, { type: "connection", value: "connected" });
+    s = reduce(s, { type: "lesson", active: true });
+    s = reduce(s, { type: "connection", value: "connecting" });
+    expect(s.lessonInterrupted).toBe(true);
+    s = reduce(s, { type: "connection", value: "connected" });
+    expect(s.lessonInterrupted).toBe(true); // connected again, but not yet back in the lesson
+    s = server(s, { type: "lesson.resumed", ok: true, awayS: 12 });
+    expect(s).toMatchObject({ lessonActive: true, lessonInterrupted: false });
+    const idle = reduce(initialState, { type: "connection", value: "disconnected" });
+    expect(idle.lessonInterrupted).toBe(false); // nothing to come back to
+  });
+
   it("handles local actions", () => {
     let s = reduce(initialState, { type: "connection", value: "connected" });
     s = reduce(s, { type: "lesson", active: true });
     expect(s.lessonActive).toBe(true);
     s = reduce(s, { type: "connection", value: "disconnected" });
-    expect(s.lessonActive).toBe(false);
+    // a drop does not end the lesson: it waits on the server for this device to come back
+    expect(s).toMatchObject({ lessonActive: true, lessonInterrupted: true });
+    s = reduce(s, { type: "lesson", active: false });
+    expect(s).toMatchObject({ lessonActive: false, lessonInterrupted: false });
     s = reduce(s, { type: "headphones", value: true });
     s = reduce(s, { type: "toggleMetrics" });
     s = reduce(s, { type: "localError", code: "x", message: "m" });

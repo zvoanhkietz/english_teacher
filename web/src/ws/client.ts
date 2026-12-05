@@ -27,6 +27,8 @@ export interface SocketDeps {
   readonly direct?: DirectChannel | undefined;
   /** ms clock for the audio's duplicate check (default: performance.now). */
   readonly now?: () => number;
+  /** Asked as each socket opens: a lesson was cut by the drop and wants itself back. */
+  readonly resume?: () => boolean;
 }
 
 /** Sent on the socket itself, always: they set the connection up, or show that it still works. */
@@ -122,6 +124,7 @@ export class TutorSocket {
         token,
         headphones: this.headphones,
         direct: this.deps.direct !== undefined,
+        resume: this.deps.resume?.() ?? false,
       });
       this.handlers.onOpen();
     };

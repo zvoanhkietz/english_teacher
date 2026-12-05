@@ -569,6 +569,72 @@ describe("App", () => {
     }
   });
 
+  it("a lesson cut by a drop asks for itself back and goes on", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, layout, open, ws, sockets, micApi } = setup();
+      await open();
+      layout.startButton.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.store.current.lessonActive).toBe(true);
+      ws().onclose?.({ code: 1006 });
+      expect(app.store.current).toMatchObject({ lessonActive: true, lessonInterrupted: true });
+      expect(micApi.pause).toHaveBeenCalled(); // nobody hears them meanwhile
+      await vi.advanceTimersByTimeAsync(600);
+      const again = sockets[1] as FakeWs;
+      again.readyState = 1;
+      again.onopen?.();
+      expect(again.json()[0]).toMatchObject({ type: "hello", resume: true });
+      const starts = micApi.start.mock.calls.length;
+      again.server({ type: "lesson.resumed", ok: true, awayS: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.store.current).toMatchObject({ lessonActive: true, lessonInterrupted: false });
+      expect(micApi.start.mock.calls.length).toBe(starts + 1); // listening again
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a lesson the server closed meanwhile ends here too, and says why", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, layout, open, ws, sockets } = setup();
+      await open();
+      layout.startButton.click();
+      await vi.advanceTimersByTimeAsync(0);
+      ws().onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(600);
+      const again = sockets[1] as FakeWs;
+      again.readyState = 1;
+      again.onopen?.();
+      again.server({ type: "state", state: "idle" });
+      again.server({ type: "lesson.resumed", ok: false, awayS: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.store.current.lessonActive).toBe(false);
+      expect(app.store.current.error?.code).toBe("lesson_dropped");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives the dropped lesson up after the server's wait, if no connection came back", async () => {
+    vi.useFakeTimers();
+    try {
+      const { app, layout, open, ws } = setup();
+      await open();
+      layout.startButton.click();
+      await vi.advanceTimersByTimeAsync(0);
+      ws().onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(99_000);
+      expect(app.store.current.lessonActive).toBe(true); // still waiting
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(app.store.current.lessonActive).toBe(false);
+      expect(app.store.current.error?.code).toBe("lesson_dropped");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the live connection only while a lesson can need it", async () => {
     vi.useFakeTimers();
     try {

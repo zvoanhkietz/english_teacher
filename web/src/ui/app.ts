@@ -13,7 +13,7 @@ import type { CameraHandle } from "../camera/camera";
 import { VisionLink } from "../camera/vision-link";
 import { AVATARS, type AvatarPreset, BACKGROUNDS } from "../config";
 import { LoopMeter } from "../perf/load-meter";
-import type { ServerJson, SpeechAudio } from "../protocol";
+import type { ServerJson, ServerOf, SpeechAudio } from "../protocol";
 import { defaultPreferences, type Preferences } from "../state/preferences";
 import { Store, type UiState } from "../state/store";
 import { TutorSocket } from "../ws/client";
@@ -100,6 +100,16 @@ const DEAD_LOOKS_TO_TELL = 2;
 const DIAG_DETAIL_MAX = 400;
 /** Looks at a microphone that delivers pure silence before it is opened again, unfiltered. */
 const SILENT_LOOKS_TO_REOPEN = 3;
+/**
+ * A lesson cut by a drop waits this long here for the connection to come back: a little longer
+ * than the server keeps it (server config reconnect_grace_s, 90 s), so the server decides.
+ */
+export const RESUME_GIVE_UP_MS = 100_000;
+/** The error shown when a lesson cut by a drop could not be picked up again. */
+export const LESSON_DROPPED = "lesson_dropped";
+const LESSON_DROPPED_VI =
+  "Mất kết nối quá lâu nên buổi học đã dừng. Phần đã học vẫn được lưu, nhiệm vụ còn dở " +
+  "không bị tính là bỏ dở. Bạn bắt đầu buổi mới nhé.";
 
 export class App {
   readonly store = new Store();
@@ -181,6 +191,8 @@ export class App {
   private visible = true;
   /** A lesson was saved and its grade is still to come (told over the connection). */
   private awaitingReport = false;
+  /** Ends a lesson cut by a drop when no connection came back for it in time. */
+  private giveUp: ReturnType<typeof setTimeout> | null = null;
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly hold = new HoldControl({
     state: () => this.store.current,
@@ -239,6 +251,7 @@ export class App {
           setTimeout(fn, ms);
         },
         direct: this.direct ?? undefined,
+        resume: () => this.store.current.lessonActive && this.store.current.lessonInterrupted,
       },
     );
     let wasInLesson = false;
@@ -291,6 +304,10 @@ export class App {
       // start on this screen and say why; the rest of the app keeps working
       void this.onLessonFinished();
       this.deps.onBusy?.(msg.code, busyText(msg.code, msg.messageVi));
+      return;
+    }
+    if (msg.type === "lesson.resumed") {
+      this.onResumed(msg);
       return;
     }
     if (msg.type === "ready" && msg.lessonGoal) this.goal = msg.lessonGoal;
@@ -827,6 +844,7 @@ export class App {
   }
 
   private async onLessonFinished(): Promise<void> {
+    this.cancelGiveUp();
     if (!this.store.current.lessonActive) return;
     this.stopTicking?.();
     this.stopTicking = null;
@@ -865,7 +883,37 @@ export class App {
     this.queue?.reset();
     this.upload.reset(); // what was on its way is lost with the connection
     void this.mic?.pause();
+    if (this.store.current.lessonActive && this.giveUp === null) {
+      // the lesson waits on the server; the next socket asks for it back (hello.resume)
+      this.giveUp = setTimeout(() => {
+        this.giveUp = null;
+        if (this.store.current.lessonInterrupted) void this.dropLesson();
+      }, RESUME_GIVE_UP_MS);
+    }
     this.store.dispatch({ type: "connection", value: willRetry ? "connecting" : "disconnected" });
+  }
+
+  /** The server's answer after a drop: back in the very same lesson, or it is over. */
+  private onResumed(msg: ServerOf<"lesson.resumed">): void {
+    this.cancelGiveUp();
+    this.diag("lesson.resumed", msg.ok ? `away=${msg.awayS}s` : "over");
+    if (!msg.ok) {
+      void this.dropLesson();
+      return;
+    }
+    this.store.dispatch({ type: "server", msg });
+    if (!document.hidden) void this.mic?.start(); // she speaks next: they are heard again
+  }
+
+  /** A lesson cut by a drop could not go on: end it here too and say why. */
+  private async dropLesson(): Promise<void> {
+    await this.onLessonFinished();
+    this.store.dispatch({ type: "localError", code: LESSON_DROPPED, message: LESSON_DROPPED_VI });
+  }
+
+  private cancelGiveUp(): void {
+    if (this.giveUp !== null) clearTimeout(this.giveUp);
+    this.giveUp = null;
   }
 
   private bindControls(): void {

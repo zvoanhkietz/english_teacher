@@ -207,7 +207,9 @@ attachPullToRefresh(shell.page, {
   onRefresh: () => location.reload(),
 });
 
-const banner = new ConnectionBanner((state) => paintBanner(shell.banner, state));
+const banner = new ConnectionBanner((state) =>
+  paintBanner(shell.banner, state, app.store.current.lessonInterrupted),
+);
 let lessonActive = false;
 app.store.subscribe((state) => {
   // only a connection that is needed can be "lost"

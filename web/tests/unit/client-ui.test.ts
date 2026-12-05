@@ -94,6 +94,7 @@ describe("TutorSocket", () => {
       token: "tok",
       headphones: true,
       direct: false, // no direct path in this browser
+      resume: false, // no lesson cut by a drop
     });
     ws.onmessage?.({ data: '{"type":"turn.pending"}' });
     expect(handlers.onJson).toHaveBeenCalledWith({ type: "turn.pending" });

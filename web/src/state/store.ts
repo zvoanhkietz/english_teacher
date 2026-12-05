@@ -36,6 +36,11 @@ export type WaitingFor = "ready" | "answer" | "bye";
 export interface UiState {
   readonly connection: Connection;
   readonly lessonActive: boolean;
+  /**
+   * The connection dropped mid-lesson: the lesson waits on the server for this device
+   * (server session/parking.py) and goes on once `lesson.resumed` says so.
+   */
+  readonly lessonInterrupted: boolean;
   readonly phase: Phase;
   readonly pending: boolean;
   /** The learner pressed "Đợi đã": Emma waits until they speak or release it. */
@@ -59,6 +64,7 @@ export interface UiState {
 export const initialState: UiState = {
   connection: "idle",
   lessonActive: false,
+  lessonInterrupted: false,
   phase: "idle",
   pending: false,
   holding: false,
@@ -164,6 +170,9 @@ function onServer(state: UiState, msg: ServerJson): UiState {
       };
     case "error":
       return { ...state, error: { code: msg.code, message: msg.messageVi } };
+    case "lesson.resumed":
+      // back in the lesson; one that is over is ended by the app (ui/app.ts)
+      return { ...state, lessonInterrupted: false };
     default:
       return state;
   }
@@ -172,17 +181,33 @@ function onServer(state: UiState, msg: ServerJson): UiState {
 export function reduce(state: UiState, action: Action): UiState {
   switch (action.type) {
     case "connection":
+      // a drop does not end the lesson: it waits for this device (cleared by lesson.resumed)
       return {
         ...state,
         connection: action.value,
-        lessonActive: action.value === "connected" ? state.lessonActive : false,
+        lessonInterrupted:
+          state.lessonInterrupted || (action.value !== "connected" && state.lessonActive),
       };
     case "server":
       return onServer(state, action.msg);
     case "lesson":
       return action.active
-        ? { ...state, lessonActive: true, captions: [], corrections: [], error: null }
-        : { ...state, lessonActive: false, holding: false, slowLink: false, waitingFor: null };
+        ? {
+            ...state,
+            lessonActive: true,
+            lessonInterrupted: false,
+            captions: [],
+            corrections: [],
+            error: null,
+          }
+        : {
+            ...state,
+            lessonActive: false,
+            lessonInterrupted: false,
+            holding: false,
+            slowLink: false,
+            waitingFor: null,
+          };
     case "headphones":
       return { ...state, headphones: action.value };
     case "learnerSpeaking":
