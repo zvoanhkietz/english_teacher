@@ -112,7 +112,7 @@ def talk(**more) -> MissionFacts:
 
 
 def test_enough_turns_of_one_word_do_not_pass_a_conversation():
-    assert judge("free_talk", 1, talk()).passed  # A2: eight turns, 40%, good turns
+    assert judge("free_talk", 1, talk()).passed  # A2: eight turns, 35%, good turns
     short = judge("free_talk", 1, talk(mean_turn_words=3.0))
     assert not short.passed and "trung bình 3 từ (cần 5)" in short.why_vi
     weak = judge("free_talk", 1, talk(interaction=0.8))  # still A1 in a conversation at A2

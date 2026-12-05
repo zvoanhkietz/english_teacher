@@ -78,7 +78,7 @@ def test_before_the_last_spare_round_it_says_what_that_round_decides():
 # A conversation mission asks for turns AND for a share of the talking. Emma only knew the
 # turns: she said "you've had six turns" and asked about stopping, the screen said the goal
 # was reached, and the mission had not passed: "bạn nói 34% thời gian (cần 35%)" (2026-12-05).
-A1_TALK = criteria_for("free_talk", 0)  # 6 turns, 35% of the talking, 2 Vietnamese turns
+A1_TALK = criteria_for("free_talk", 0)  # 6 turns, 30% of the talking, 2 Vietnamese turns
 
 
 def _talk(
@@ -98,11 +98,11 @@ def test_the_live_share_is_the_reports_sum_with_her_goodbye_counted():
 
 
 def test_enough_turns_with_too_little_talking_has_not_passed_yet():
-    line = talk_line(_talk(17, 5.0, 24), A1_TALK, 0)
+    line = talk_line(_talk(17, 3.0, 24), A1_TALK, 0)
     assert line == (
-        "not passed yet: the learner talks too little (33% of the talking, 35% passes)."
-        " So far: 17 of 6 learner turns; with your goodbye counted, 33% of the talking is the"
-        " learner's, 35% passes"
+        "not passed yet: the learner talks too little (23% of the talking, 30% passes)."
+        " So far: 17 of 6 learner turns; with your goodbye counted, 23% of the talking is the"
+        " learner's, 30% passes"
     )
 
 
@@ -121,7 +121,7 @@ def test_with_the_numbers_reached_the_rest_is_judged_after_the_lesson():
     line = talk_line(_talk(6, 6.0, 20), A1_TALK, 0)
     assert line == (
         "the numbers are reached (6 of 6 learner turns; with your goodbye counted, 38% of the"
-        " talking is the learner's, 35% passes); how well they talked is judged after the lesson"
+        " talking is the learner's, 30% passes); how well they talked is judged after the lesson"
     )
 
 
@@ -153,7 +153,7 @@ def test_a_turn_the_learner_went_on_with_is_counted_once():
 
 
 def test_the_screen_is_told_what_is_missing_in_the_words_of_the_verdict():
-    assert talk_missing_vi(_talk(17, 5.0, 24), A1_TALK, 0) == "bạn nói 33% thời gian (cần 35%)"
+    assert talk_missing_vi(_talk(17, 3.0, 24), A1_TALK, 0) == "bạn nói 23% thời gian (cần 30%)"
     assert talk_missing_vi(_talk(2, 6.0, 10), A1_TALK, 0) == "nói 2/6 lượt"
     assert talk_missing_vi(_talk(6, 6.0, 20), A1_TALK, 0) == ""
     short = talk_missing_vi(_talk(6, 6.0, 20, words="Yes"), A1_TALK, 0)

@@ -75,9 +75,11 @@ TABLE: dict[str, tuple[Criteria, ...]] = {
         Criteria(5, 75, part_words=25),
     ),
     "clarify": _rows(Criteria(4, 60), Criteria(5, 65), Criteria(6, 70), Criteria(6, 75)),
+    # A1 30%, A2 35% (decided 2026-12-05): at 35% and 40%, half the A1 and over a third of the
+    # A2 conversations of real learners fell short, mostly because Emma's turns are long
     "free_talk": _rows(
-        Criteria(0, 0, turns=6, talk_share=0.35, max_vi_turns=2),
-        Criteria(0, 0, turns=8, talk_share=0.40, max_vi_turns=1),
+        Criteria(0, 0, turns=6, talk_share=0.30, max_vi_turns=2),
+        Criteria(0, 0, turns=8, talk_share=0.35, max_vi_turns=1),
         Criteria(0, 0, turns=10, talk_share=0.45),
         Criteria(0, 0, turns=12, talk_share=0.50),
     ),

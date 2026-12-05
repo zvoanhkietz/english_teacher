@@ -81,7 +81,10 @@ def test_a_conversation_passes_when_the_learner_carries_it():
     few = judge("free_talk", 1, talk(learner_turns=6))
     assert not few.passed and "6/8 lượt" in few.why_vi
     quiet = judge("free_talk", 1, talk(talk_share=0.3))
-    assert not quiet.passed and "30%" in quiet.why_vi and "40%" in quiet.why_vi
+    assert not quiet.passed and "30%" in quiet.why_vi and "35%" in quiet.why_vi
+    # A1 30%, A2 35% (2026-12-05): a beginner at 32% has talked enough
+    assert judge("free_talk", 0, talk(learner_turns=6, talk_share=0.32)).passed
+    assert not judge("free_talk", 1, talk(talk_share=0.32)).passed
     assert not judge("free_talk", 2, talk(vi_turns=1)).passed  # B1: no Vietnamese at all
     assert judge("free_talk", 1, talk(vi_turns=1)).passed  # A2 allows one
     missed = judge("role_play", 1, talk(goal_reached=False))
