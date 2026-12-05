@@ -658,6 +658,7 @@ export class App {
         (playing) => {
           this.bargeIn?.onPlayingChange(playing);
           if (playing) this.heardEmma();
+          else this.noteDry(out);
         },
         (turnId, segmentId) => this.segmentStarted(turnId, segmentId),
       );
@@ -673,6 +674,12 @@ export class App {
         headphones: () => this.store.current.headphones,
       });
     }
+  }
+
+  /** Her voice ran dry mid-sentence (a late piece): how often, for the lesson journal. */
+  private noteDry(out: AudioOut): void {
+    const dry = out.takeDry?.();
+    if (dry && dry.count > 0) this.diag("dry", `n=${dry.count} ms=${dry.ms}`);
   }
 
   private async ensureMic(): Promise<void> {

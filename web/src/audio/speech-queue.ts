@@ -16,6 +16,8 @@ export interface AudioOut {
   /** Milliseconds of audio played since the current segment started. */
   playedMsSince(startMarker: number): number;
   now(): number;
+  /** How often her voice ran dry mid-sentence since the last call (audio/playout.ts). */
+  takeDry?(): { count: number; ms: number };
 }
 
 interface Current {

@@ -33,6 +33,11 @@ log = structlog.get_logger(__name__)
 # a beat of silence before the turn's main request, so the ear knows the question is coming
 # (learners with weak listening lost it among her other sentences, 2026-12-04)
 ASK_PAUSE_MS = 600
+# her voice goes to the device in pieces of at least this much audio (a voice that streams in
+# small pieces, VieNeu: 0.12-0.3 s each, 2026-12-05) ...
+FRAME_MIN_MS = 500
+# ... unless the first piece held has waited this long (a slow voice is not slowed further)
+FRAME_HOLD_S = 0.25
 
 
 @dataclass
@@ -207,21 +212,30 @@ class TeacherTurn:
     async def _speak_segment(self, segment: Segment, seg_id: int) -> None:
         seq = 0
         pause_ms = ASK_PAUSE_MS if segment.ask and seg_id > 0 else 0
-        pending: TtsChunk | None = self._silence(pause_ms) if pause_ms else None
+        held: list[TtsChunk] = [self._silence(pause_ms)] if pause_ms else []
+        held_since: float | None = None
         base = with_tone(self._io.pace(), self._tone)
         pace = slower(base) if segment.ask else base
         t0 = time.monotonic()
         try:
             async for chunk in self._tts.synthesize(segment, pace):
+                now = time.monotonic()
                 if self.outcome.first_tts_ms is None:
-                    self.outcome.first_tts_ms = round((time.monotonic() - t0) * 1000)
-                if pending is not None:
-                    self._send_chunk(pending, segment, seg_id, seq, last=False)
+                    self.outcome.first_tts_ms = round((now - t0) * 1000)
+                held.append(_later(chunk, pause_ms))
+                held_since = held_since if held_since is not None else now
+                # her Vietnamese comes in pieces of 0.12-0.3 s: each one late on the socket was a
+                # stutter on the device. Pieces of about half a second, never held long.
+                if self._ms(held) >= FRAME_MIN_MS or now - held_since >= FRAME_HOLD_S:
+                    self._send_chunk(_joined(held), segment, seg_id, seq, last=False)
                     seq += 1
-                pending = _later(chunk, pause_ms)
+                    held, held_since = [], None
         except TutorError as exc:
             self._report(exc)
-        self._send_chunk(pending or TtsChunk(b""), segment, seg_id, seq, last=True)
+        self._send_chunk(_joined(held), segment, seg_id, seq, last=True)
+
+    def _ms(self, chunks: list[TtsChunk]) -> float:
+        return sum(len(c.pcm16) for c in chunks) / 2 / self._tts.sample_rate * 1000
 
     def _silence(self, ms: int) -> TtsChunk:
         return TtsChunk(bytes(2 * self._tts.sample_rate * ms // 1000))
@@ -251,6 +265,13 @@ class TeacherTurn:
             self.outcome.first_audio_at = time.monotonic()
             self.outcome.first_audio_ms = self._since_start()
             self._io.on_first_audio()
+
+
+def _joined(chunks: list[TtsChunk]) -> TtsChunk:
+    """Pieces of one segment as one (their word timings already count from its start)."""
+    if len(chunks) == 1:
+        return chunks[0]
+    return TtsChunk(b"".join(c.pcm16 for c in chunks), tuple(w for c in chunks for w in c.words))
 
 
 def _later(chunk: TtsChunk, ms: int) -> TtsChunk:
