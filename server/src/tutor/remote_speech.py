@@ -19,12 +19,16 @@ from tutor.audio.turn_detector import SAMPLE_RATE, WINDOW_SECONDS
 from tutor.errors import SttError, TtsError
 from tutor.speech import wire
 from tutor.tts.base import TtsChunk
+from tutor.tts.phrase_cache import PHRASES
 
 log = structlog.get_logger(__name__)
 
 CONNECT_TIMEOUT_S = 2.0  # the service is on this machine: slower than this, it is not there
 CHECK_TIMEOUT_S = 2.0
 CHECK_EVERY_S = 2.0
+# misses in a row before the service counts as down: one slow answer while four lessons keep
+# the app busy must not refuse new lessons ("Emma is starting")
+DOWN_AFTER_MISSES = 3
 STT_MAX_SECONDS = 30  # Whisper reads no more of one utterance
 State = Literal["ok", "down", "mismatch"]
 
@@ -38,6 +42,7 @@ class SpeechClient:
             timeout=httpx.Timeout(timeout_s, connect=CONNECT_TIMEOUT_S),
         )
         self.state: State = "down"
+        self._misses = 0
 
     async def check(self) -> State:
         """Ask the service whether it is up and speaks this contract."""
@@ -48,11 +53,19 @@ class SpeechClient:
         except (httpx.HTTPError, ValueError):
             body = None
         if not isinstance(body, dict) or body.get("status") != "ok":
-            self.state = "down"
+            self._misses += 1
+            if before != "ok" or self._misses >= DOWN_AFTER_MISSES:
+                self.state = "down"
         elif body.get("contract") != wire.CONTRACT:
+            self._misses = 0
             self.state = "mismatch"
         else:
+            self._misses = 0
             self.state = "ok"
+        if self.state == "ok" and before != "ok":
+            # back after a restart, maybe with other voices (a speech-only deploy no longer
+            # restarts the app): her cached greetings and cues are read again
+            PHRASES.clear()
         if self.state != before:
             event = log.error if self.state == "mismatch" else log.info
             event("speech.state", state=self.state, was=before, contract=wire.CONTRACT)

@@ -17,8 +17,8 @@
     3. anything else waits (exits, tries next time) while a lesson is going on: /health reports
        "lessons"; asked again after the build, just before the restart. Commits pushed
        meanwhile are not deployed one by one: once nobody is in a lesson, the newest is.
-       A commit message holding [force-deploy] (any commit since the one running) deploys at
-       once, lessons or not: their devices reconnect when Emma is back.
+       A commit message with a line ending in [force-deploy] (any commit since the one
+       running) deploys at once, lessons or not: their devices reconnect when Emma is back.
     4. pull --ff-only, build what changed, restart it (web, speech, caddy, app in that order),
        wait for /health, remember the commit
     5. build or start fails: back to the previous commit, the same services rebuilt and
@@ -55,6 +55,9 @@ $PausedPath = Join-Path $StateDir 'deploy.paused'
 $MaxLogBytes = 5MB
 $RetryFailedAfterMinutes = 60  # a commit that failed while Emma is down is tried again this late
 $ForceMarker = '[force-deploy]'  # in a commit message: deploy even while lessons go on
+# ...only where a line ends with it (the subject's end, or a line of its own): a message that
+# talks about the marker in prose ("[force-deploy]. Coming from...") does not force anything
+$ForcePattern = '\[force-deploy\][[:space:]]*$'
 $Services = @('web', 'speech', 'caddy', 'app')  # the order they are restarted in
 $Built = @('web', 'speech', 'app')              # those with an image of their own
 $Servers = @('speech', 'caddy', 'app')          # those that keep running (web is a job)
@@ -210,7 +213,7 @@ function Short([string]$Sha) { if ($Sha.Length -ge 7) { $Sha.Substring(0, 7) } e
 # the newest commit in base..new whose message holds the force marker, or '' when none does
 function Find-ForcedBy([string]$Base, [string]$New) {
     if ($Base -eq $New) { return '' }
-    $hits = Get-ToolOutput 'git' @('log', '--format=%H', '--fixed-strings', "--grep=$ForceMarker", "$Base..$New")
+    $hits = Get-ToolOutput 'git' @('log', '--format=%H', '--extended-regexp', "--grep=$ForcePattern", "$Base..$New")
     if (-not $hits) { return '' }
     return ($hits -split "`n")[0].Trim()
 }

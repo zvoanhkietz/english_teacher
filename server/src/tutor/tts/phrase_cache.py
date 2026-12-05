@@ -57,6 +57,10 @@ class PhraseCache:
         while len(self._lines) > self._limit:
             self._lines.popitem(last=False)
 
+    def clear(self) -> None:
+        """Forget every line: the voices may have changed (the speech service restarted)."""
+        self._lines.clear()
+
     def __len__(self) -> int:
         return len(self._lines)
 
